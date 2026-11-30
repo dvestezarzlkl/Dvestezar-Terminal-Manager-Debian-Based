@@ -2,6 +2,8 @@
 
 ## v2.17.0
 
+- FIX JBLibs 1.2.36 (#3685): lokální SambaVault CIFS mounty čekají při bootu na `smbd.service` (`x-systemd.requires=smbd.service`). Po běžném SysApps Update jednorázově použij SFTP Manager `a` (Apply aktuální konfigurace), který idempotentně doplní závislost do existujících spravovaných záznamů `/etc/fstab` bez odpojení funkčních pointů; cizí CIFS a bind mounty se nemění. Další restart již používá trvalou závislost systemd.
+
 - ADD Firewall Manager 0.12.0 zavádí bezpečný lifecycle centrální firewall politiky `desired -> delivered -> waiting_for_apply -> applied` s deterministickým SHA-256 efektivní central policy pro každý host. Revision zůstává audit/UI metadata; hash je autorita pro stav.
 - ADD Hub schema 010 přidává `firewall_policy_meta` a per-host `firewall_policy_host_state` s desired/delivered/applied hash/revision/time, apply status/error a read-only stavovým povrchem pro budoucí web UI.
 - ADD trusted `HubFirewallPolicyAdmin` zapisuje pouze `origin=central` přes typované host/group/all targety, ACL capability `firewall.policy.write`, validaci pravidel/VPN referencí a optimistic `expected_revision`. Obecný SQL writer ani vzdálený Apply neexistuje.
