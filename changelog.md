@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.18.0
+
+- ADD Firewall Manager 0.13.0 / Node-RED Manager 1.1.0: každá lokální Node-RED instance má bezpečnou firewall vazbu podle stabilního `system_user`; správce ji může otevřít jak z detailu instance, tak z Firewall Manager -> Node-RED porty.
+- ADD `firewall.json` config v3 ukládá pouze enable/disable, explicitní ANY nebo seznam IPv4/IPv6 CIDR. Destination port se neukládá duplicitně; při Preview/Apply se vždy načte z aktuální konfigurace Node-RED instance. Config v1/v2 se migruje v paměti, Save zapisuje v3, takže starší klient fail-closed neodhodí nové vazby.
+- SAFETY prázdný seznam CIDR nikdy neznamená ANY. Povolená vazba bez zdroje, chybějící Node-RED instance, neplatný port nebo kolize generovaného rule ID blokují materializaci fail-closed. Změna instance/portu mezi Preview a potvrzením Apply operaci zruší.
+- SAFETY Node-RED editor ani Hub nikdy nevolají UFW Apply/reload. Vazba se materializuje na běžná TCP host-local pravidla a živý firewall se mění pouze přes stávající guarded Apply s preview, zálohou, dry-run, rollbackem a SSH ACK.
+- HUB host-local `firewall_rules` publikuje už materializovaná Node-RED pravidla, takže Hub vidí skutečný aktuální port a CIDR bez druhého zdroje pravdy.
+- TEST pokrývá migraci v2->v3, multi-CIDR IPv4/IPv6, explicitní ANY, změnu portu, disabled policy, orphan fail-closed, collision guard a Hub publish.
+
 ## v2.17.0
 
 - FIX JBLibs 1.2.36 (#3685): lokální SambaVault CIFS mounty čekají při bootu na `smbd.service` (`x-systemd.requires=smbd.service`). Po běžném SysApps Update jednorázově použij SFTP Manager `a` (Apply aktuální konfigurace), který idempotentně doplní závislost do existujících spravovaných záznamů `/etc/fstab` bez odpojení funkčních pointů; cizí CIFS a bind mounty se nemění. Další restart již používá trvalou závislost systemd.

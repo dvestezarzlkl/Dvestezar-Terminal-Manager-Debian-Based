@@ -7,12 +7,13 @@ from __future__ import annotations
 
 from libs.app.hub.models import HubContext, HubFirewallRule, HubProviderSnapshot
 from libs.app.menus.app_40_firewall.config import load_config
+from libs.app.menus.app_40_firewall.node_red_access import resolve_node_red_access
 
 HUB_PROVIDER_KEY = "firewall_rules"
 
 
 def hub_collect(context: HubContext) -> HubProviderSnapshot:
-    cfg = load_config()
+    cfg = resolve_node_red_access(load_config())
     items = tuple(
         HubFirewallRule(
             rule_uid=rule.rule_id,

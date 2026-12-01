@@ -23,6 +23,10 @@ from .handover_mail import (
 )
 from .nd_menu import nd_menu
 from libs.app.update_instance import update_instance_node_red
+from libs.app.menus.app_40_firewall.menu_node_red import (
+    NodeRedFirewallInstanceMenu,
+    node_red_firewall_status,
+)
 
 from libs.JBLibs.helper import getLogger
 log = getLogger(__name__)
@@ -83,6 +87,13 @@ class menuEdit_edit_nodeInstance(nd_menu):
         self.menu.extend([
             c_menu_item(TXT_MENU_INSTN_tit_ch,'t',self.change_title),
             c_menu_item(TXT_MENU_INSTN_p_ch,'p',self.change_port,atRight=str(self.cfg.port)),
+            c_menu_item(
+                text_color(TXT_MENU_INSTN_FIREWALL, en_color.BRIGHT_CYAN),
+                'fw',
+                NodeRedFirewallInstanceMenu(),
+                data=self.selectedSystemUSer,
+                atRight=node_red_firewall_status(self.selectedSystemUSer),
+            ),
             c_menu_item(TXT_MENU_INSTN_HANDOVER_RECIPIENT,'hr',self.change_handover_recipient,atRight=handover_recipient),
             c_menu_item(text_color(TXT_MENU_INSTN_HANDOVER_SEND, en_color.BRIGHT_CYAN),'hm',self.send_handover_protocol),
             c_menu_item(TXT_MENU_INSTN_bkg,'b',self.backup_node_instance),

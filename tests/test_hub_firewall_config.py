@@ -54,7 +54,7 @@ def legacy_file(path: Path, *, name: str = "openvpn-jb", ip: str = "10.8.88.1") 
 
 
 class HubFirewallConfigTests(unittest.TestCase):
-    def test_save_load_is_atomic_v2_normalized_and_private(self):
+    def test_save_load_is_atomic_v3_normalized_and_private(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "firewall.json"
             server = FirewallVpnServer(
@@ -86,7 +86,7 @@ class HubFirewallConfigTests(unittest.TestCase):
             )
             save_config(cfg, path)
             loaded = load_config(path)
-            self.assertEqual(loaded.version, 2)
+            self.assertEqual(loaded.version, 3)
             self.assertEqual(loaded.vpn_servers[0], server)
             self.assertEqual(loaded.rules[0].source, "10.8.89.12/32")
             self.assertEqual(loaded.rules[0].vpn_server_id, server.server_id)
@@ -94,7 +94,7 @@ class HubFirewallConfigTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             self.assertFalse(any(p.suffix == ".tmp" for p in path.parent.iterdir()))
             parsed = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(parsed["version"], 2)
+            self.assertEqual(parsed["version"], 3)
             self.assertIn("vpn_servers", parsed)
             self.assertNotIn("openvpn_server_name", parsed)
 
@@ -127,7 +127,7 @@ class HubFirewallConfigTests(unittest.TestCase):
                 },
             ],
         })
-        self.assertEqual(cfg.version, 2)
+        self.assertEqual(cfg.version, 3)
         self.assertEqual(len(cfg.vpn_servers), 1)
         server = cfg.vpn_servers[0]
         self.assertEqual((server.name, server.ip, server.mask, server.interface),
@@ -140,7 +140,7 @@ class HubFirewallConfigTests(unittest.TestCase):
             path = Path(tmp) / "firewall.json"
             save_config(cfg, path)
             parsed = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(parsed["version"], 2)
+            self.assertEqual(parsed["version"], 3)
             self.assertEqual(parsed["rules"][1]["dst_ports"], "80,443,8080-8090")
 
     def test_rejects_symlink_invalid_ports_and_unknown_config_version(self):
@@ -194,7 +194,7 @@ class HubFirewallConfigTests(unittest.TestCase):
             legacy_file(path)
             inspection = inspect_before_rules(before_rules())
             cfg = import_legacy(path, inspection)
-        self.assertEqual(cfg.version, 2)
+        self.assertEqual(cfg.version, 3)
         self.assertEqual(len(cfg.vpn_servers), 1)
         server = cfg.vpn_servers[0]
         kinds = [rule.kind for rule in cfg.rules]

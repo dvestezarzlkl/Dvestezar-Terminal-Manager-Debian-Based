@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager - Debian Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.17.0
+v2.18.0
 
 [ENG](readme_en.md)
 
@@ -40,6 +40,7 @@ Hlavní menu automaticky načte každý plugin, který obsahuje `menu.py`, takž
 ### Firewall Manager (UFW) — desired-state editor + chráněný ruční Apply
 
 - lokální verzovaná konfigurace `/etc/jb_sys_apps/firewall.json`: standardní INPUT/FORWARD/OUTPUT pravidla, source/destination IP/CIDR, TCP/UDP zdrojové i cílové porty a rozhraní
+- Node-RED porty lze svázat se stabilní identitou systémového uživatele instance a povolit z více IPv4/IPv6 CIDR nebo explicitního ANY; port se vždy bere z aktuální konfigurace instance a živý UFW se mění jen ručním guarded Apply
 - VPN BAN správa po serverech: seznam OpenVPN serverů -> BAN pravidla konkrétního serveru, včetně expirace a legacy forward-isolation vazby
 - preview a Apply pracují se stejným pure compilerem; SysApps vlastní pouze označené OpenVPN, Hard Source Allow a Standard Firewall bloky a ostatní obsah `before.rules`/ `before6.rules` zachovává
 - ruční Apply vytváří zálohu, předem aktivuje nezávislý systemd rollback, provede syntax/dry-run validaci, atomický zápis a teprve potom `ufw reload` nebo chráněné `ufw enable`

@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager – Debian-Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.17.0
+v2.18.0
 
 [CZ](readme.md)
 
@@ -18,6 +18,7 @@ The main menu automatically loads every plugin that contains a `menu.py` entry p
 ### Firewall Manager (UFW) — desired-state editor + guarded manual Apply
 
 - Versioned local `/etc/jb_sys_apps/firewall.json` supports standard INPUT/FORWARD/OUTPUT rules, source/destination IP/CIDR, TCP/UDP source and destination ports, and interfaces.
+- Node-RED ports can be bound to the instance system-user identity and allowed from multiple IPv4/IPv6 CIDRs or explicit ANY; the destination port is always resolved from the current instance configuration and live UFW changes only through guarded manual Apply.
 - VPN BAN management is server-scoped: select an OpenVPN server, then manage only that server's BAN rules and expiry.
 - Preview and Apply use the same pure compiler. SysApps owns only marked OpenVPN, Hard Source Allow and Standard Firewall blocks while preserving all unrelated `before.rules` / `before6.rules` content.
 - Manual Apply creates a backup, pre-arms an independent systemd rollback, validates generated actions and UFW dry-run, performs atomic file replacement, then reloads or guarded-enables UFW.
