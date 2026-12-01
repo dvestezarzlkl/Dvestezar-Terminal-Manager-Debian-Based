@@ -64,6 +64,8 @@ from .hub_sync import (
     sync_local_rules_best_effort,
 )
 from .menu_rules import FirewallRulesMenu
+from .menu_node_red import NodeRedFirewallListMenu
+from .node_red_access import resolve_node_red_access
 from .policy import FirewallPolicyError, inspect_before_rules
 from .ufw_console import (
     UfwAddPort,
@@ -80,7 +82,7 @@ _BEFORE6_RULES = Path("/etc/ufw/before6.rules")
 
 
 class menu(c_menu):
-    _VERSION_ = "0.12.0"
+    _VERSION_ = "0.13.0"
     ESC_is_quit = True
     minMenuWidth = 78
 
@@ -157,6 +159,11 @@ class menu(c_menu):
                 text_color(TXT_FW_EDIT_RULES, en_color.BRIGHT_CYAN),
                 "e",
                 FirewallRulesMenu(),
+            ),
+            c_menu_item(
+                text_color(TXT_FW_NODE_RED_PORTS, en_color.BRIGHT_CYAN),
+                "n",
+                NodeRedFirewallListMenu(),
             ),
             c_menu_title_label(
                 text_color(TXT_FW_RUNTIME_SECTION, en_color.BRIGHT_YELLOW)
@@ -255,7 +262,8 @@ class menu(c_menu):
         CandidateResult | None,
     ]:
         cfg = load_config()
-        compiled, result4, result6 = self._build_preview_for_config(cfg)
+        effective = resolve_node_red_access(cfg)
+        compiled, result4, result6 = self._build_preview_for_config(effective)
         return cfg, compiled, result4, result6
 
     def _print_preview(
@@ -297,7 +305,7 @@ class menu(c_menu):
     def preview_composed_policy(self, selItem: c_menu_item) -> onSelReturn:
         """Preview central + host-local effective desired state without Apply."""
         try:
-            local = load_config()
+            local = resolve_node_red_access(load_config())
             central = load_central_policy_update()
             machine_id = str(
                 getattr(getattr(app_cfg, "machineInfo", None), "machine_id", "")
@@ -417,13 +425,14 @@ class menu(c_menu):
         central = None
         try:
             local_cfg = load_config()
+            resolved_local_cfg = resolve_node_red_access(local_cfg)
             central = load_central_policy_update()
             machine_id = str(
                 getattr(getattr(app_cfg, "machineInfo", None), "machine_id", "")
                 or ""
             )
             composed = compose_firewall_policy(
-                local_cfg,
+                resolved_local_cfg,
                 central,
                 machine_id=machine_id,
             )
@@ -469,6 +478,8 @@ class menu(c_menu):
             # Both sources the operator confirmed must still be identical.
             if load_config() != local_cfg:
                 return onSelReturn().errRet(TXT_FW_APPLY_CONFIG_CHANGED)
+            if resolve_node_red_access(local_cfg) != resolved_local_cfg:
+                return onSelReturn().errRet(TXT_FW_APPLY_NODE_RED_CHANGED)
             current_central = load_central_policy_update()
             current_identity = (
                 (current_central.policy_hash, current_central.policy_revision)

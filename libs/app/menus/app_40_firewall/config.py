@@ -24,8 +24,9 @@ from libs.app import g_def as defs
 from .policy import FirewallPolicyError, UfwInspection, read_legacy_config
 
 CONFIG_NAME = "firewall.json"
-CONFIG_VERSION = 2
+CONFIG_VERSION = 3
 _LEGACY_CONFIG_VERSION = 1
+_PREVIOUS_CONFIG_VERSION = 2
 _RULE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _SERVER_ID_RE = _RULE_ID_RE
 _IFACE_RE = re.compile(r"^[a-zA-Z0-9_.+-]{1,15}$")
@@ -71,10 +72,19 @@ class FirewallRule:
 
 
 @dataclass(frozen=True)
+class FirewallNodeRedAccess:
+    system_user: str
+    enabled: bool = False
+    allow_any: bool = False
+    sources: tuple[str, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
 class FirewallConfig:
     version: int = CONFIG_VERSION
     vpn_servers: tuple[FirewallVpnServer, ...] = field(default_factory=tuple)
     rules: tuple[FirewallRule, ...] = field(default_factory=tuple)
+    node_red_access: tuple[FirewallNodeRedAccess, ...] = field(default_factory=tuple)
 
 
 def config_path(*, create_dir: bool = False) -> Path:
@@ -265,6 +275,55 @@ def normalize_vpn_server(
     )
 
 
+_NODE_RED_USER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_MAX_NODE_RED_SOURCES = 256
+
+
+def normalize_node_red_access(
+    data: Mapping[str, Any] | FirewallNodeRedAccess,
+) -> FirewallNodeRedAccess:
+    raw = asdict(data) if isinstance(data, FirewallNodeRedAccess) else dict(data)
+    system_user = str(raw.get("system_user") or "").strip()
+    if not _NODE_RED_USER_RE.fullmatch(system_user):
+        raise FirewallConfigError("Invalid Node-RED system user.")
+
+    enabled = raw.get("enabled", False)
+    allow_any = raw.get("allow_any", False)
+    if type(enabled) is not bool or type(allow_any) is not bool:
+        raise FirewallConfigError("Node-RED enabled/allow_any must be boolean.")
+
+    sources_raw = raw.get("sources", ())
+    if not isinstance(sources_raw, (list, tuple)):
+        raise FirewallConfigError("Invalid Node-RED source list.")
+    if len(sources_raw) > _MAX_NODE_RED_SOURCES:
+        raise FirewallConfigError("Too many Node-RED source networks.")
+
+    sources: list[str] = []
+    seen: set[str] = set()
+    for value in sources_raw:
+        source = _network(value, "Node-RED source", required=True)
+        if source in seen:
+            raise FirewallConfigError("Duplicate Node-RED source network.")
+        seen.add(source)
+        sources.append(source)
+
+    if allow_any and sources:
+        raise FirewallConfigError(
+            "Node-RED ANY source cannot be combined with CIDR sources."
+        )
+    if enabled and not allow_any and not sources:
+        raise FirewallConfigError(
+            "Enabled Node-RED firewall binding requires an explicit source policy."
+        )
+
+    return FirewallNodeRedAccess(
+        system_user=system_user,
+        enabled=enabled,
+        allow_any=allow_any,
+        sources=tuple(sources),
+    )
+
+
 def _legacy_server_id(name: str, ip: str, mask: object, interface: str) -> str:
     seed = f"legacy-vpn\0{name}\0{ip}\0{mask}\0{interface}"
     return sha256(seed.encode("utf-8")).hexdigest()[:32]
@@ -355,6 +414,12 @@ def normalize_config(data: Mapping[str, Any] | FirewallConfig) -> FirewallConfig
     version = raw.get("version", _LEGACY_CONFIG_VERSION)
     if version == _LEGACY_CONFIG_VERSION:
         raw = _migrate_v1(raw)
+    elif version == _PREVIOUS_CONFIG_VERSION:
+        raw = {
+            **raw,
+            "version": CONFIG_VERSION,
+            "node_red_access": raw.get("node_red_access", []),
+        }
     elif version != CONFIG_VERSION:
         raise FirewallConfigError("Unsupported firewall config version.")
 
@@ -394,10 +459,21 @@ def normalize_config(data: Mapping[str, Any] | FirewallConfig) -> FirewallConfig
         if rule.kind == "vpn_ban" and not rule.vpn_server_id:
             raise FirewallConfigError("VPN BAN rule requires a VPN server.")
 
+    node_red_raw = raw.get("node_red_access", ())
+    if not isinstance(node_red_raw, (list, tuple)):
+        raise FirewallConfigError("Invalid Node-RED firewall binding list.")
+    node_red_access = tuple(
+        normalize_node_red_access(item) for item in node_red_raw
+    )
+    node_red_users = [item.system_user for item in node_red_access]
+    if len(node_red_users) != len(set(node_red_users)):
+        raise FirewallConfigError("Duplicate Node-RED firewall binding.")
+
     return FirewallConfig(
         version=CONFIG_VERSION,
         vpn_servers=servers,
         rules=rules,
+        node_red_access=node_red_access,
     )
 
 def load_config(path: Path | None = None) -> FirewallConfig:
@@ -550,6 +626,45 @@ def delete_vpn_server(config: FirewallConfig, server_id: str) -> FirewallConfig:
     })
 
 
+def set_node_red_access(
+    config: FirewallConfig,
+    access: FirewallNodeRedAccess,
+) -> FirewallConfig:
+    cfg = normalize_config(config)
+    normalized = normalize_node_red_access(access)
+    items = [
+        normalized if item.system_user == normalized.system_user else item
+        for item in cfg.node_red_access
+    ]
+    if not any(
+        item.system_user == normalized.system_user
+        for item in cfg.node_red_access
+    ):
+        items.append(normalized)
+    return normalize_config({
+        **asdict(cfg),
+        "node_red_access": [asdict(item) for item in items],
+    })
+
+
+def delete_node_red_access(
+    config: FirewallConfig,
+    system_user: str,
+) -> FirewallConfig:
+    cfg = normalize_config(config)
+    user = str(system_user or "").strip()
+    items = [
+        item for item in cfg.node_red_access
+        if item.system_user != user
+    ]
+    if len(items) == len(cfg.node_red_access):
+        raise FirewallConfigError("Node-RED firewall binding was not found.")
+    return normalize_config({
+        **asdict(cfg),
+        "node_red_access": [asdict(item) for item in items],
+    })
+
+
 def vpn_server(config: FirewallConfig, server_id: str) -> FirewallVpnServer:
     try:
         return next(
@@ -564,10 +679,13 @@ def merge_config(base: FirewallConfig, incoming: FirewallConfig) -> FirewallConf
     right = normalize_config(incoming)
     server_ids = {item.server_id for item in left.vpn_servers}
     rule_ids = {item.rule_id for item in left.rules}
+    node_red_users = {item.system_user for item in left.node_red_access}
     if any(item.server_id in server_ids for item in right.vpn_servers):
         raise FirewallConfigError("Duplicate VPN server ID during import.")
     if any(item.rule_id in rule_ids for item in right.rules):
         raise FirewallConfigError("Duplicate firewall rule ID during import.")
+    if any(item.system_user in node_red_users for item in right.node_red_access):
+        raise FirewallConfigError("Duplicate Node-RED binding during import.")
     return normalize_config({
         "version": CONFIG_VERSION,
         "vpn_servers": [
@@ -578,11 +696,15 @@ def merge_config(base: FirewallConfig, incoming: FirewallConfig) -> FirewallConf
             *(asdict(item) for item in left.rules),
             *(asdict(item) for item in right.rules),
         ],
+        "node_red_access": [
+            *(asdict(item) for item in left.node_red_access),
+            *(asdict(item) for item in right.node_red_access),
+        ],
     })
 
 
 def import_legacy(path: Path, inspection: UfwInspection | None = None) -> FirewallConfig:
-    """Convert one old OpenVPN JSON/JS policy into config v2."""
+    """Convert one old OpenVPN JSON/JS policy into current config format."""
     legacy = read_legacy_config(path)
     server = normalize_vpn_server({
         "server_id": new_server_id(),
