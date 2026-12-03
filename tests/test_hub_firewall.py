@@ -136,6 +136,32 @@ class HubFirewallCollectorTests(unittest.TestCase):
                 screen._apply_runtime_state(),
             )
 
+    def test_apply_runtime_state_detects_ipv6_only_change(self):
+        screen = firewall_menu.menu()
+        cfg = FirewallConfig()
+        compiled = compile_firewall(cfg)
+        with patch.object(
+            firewall_menu, "load_config", return_value=cfg
+        ), patch.object(
+            firewall_menu, "load_central_policy_update", return_value=None
+        ), patch.object(
+            firewall_menu,
+            "compose_firewall_policy",
+            return_value=SimpleNamespace(config=cfg),
+        ), patch.object(
+            screen,
+            "_build_preview_for_config",
+            return_value=(
+                compiled,
+                SimpleNamespace(changed=False),
+                SimpleNamespace(changed=True),
+            ),
+        ):
+            self.assertIn(
+                firewall_menu.TXT_FW_APPLY_STATE_PENDING,
+                screen._apply_runtime_state(),
+            )
+
     def test_native_console_uses_shared_terminal_dispatcher(self):
         screen = firewall_menu.menu()
         rules = (
