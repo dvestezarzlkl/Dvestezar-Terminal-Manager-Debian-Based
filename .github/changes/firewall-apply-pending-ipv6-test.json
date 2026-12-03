@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "commit_message": "test: cover IPv6-only pending Firewall Apply",
+  "replacements": [
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "    def test_apply_runtime_state_marks_invalid_effective_policy_as_error(self):\n        screen = firewall_menu.menu()\n        with patch.object(\n            firewall_menu,\n            \"load_config\",\n            side_effect=FirewallConfigError(\"orphan\"),\n        ):\n            self.assertIn(\n                firewall_menu.TXT_FW_APPLY_STATE_ERROR,\n                screen._apply_runtime_state(),\n            )\n\n    def test_native_console_uses_shared_terminal_dispatcher(self):",
+      "new": "    def test_apply_runtime_state_marks_invalid_effective_policy_as_error(self):\n        screen = firewall_menu.menu()\n        with patch.object(\n            firewall_menu,\n            \"load_config\",\n            side_effect=FirewallConfigError(\"orphan\"),\n        ):\n            self.assertIn(\n                firewall_menu.TXT_FW_APPLY_STATE_ERROR,\n                screen._apply_runtime_state(),\n            )\n\n    def test_apply_runtime_state_detects_ipv6_only_change(self):\n        screen = firewall_menu.menu()\n        cfg = FirewallConfig()\n        compiled = compile_firewall(cfg)\n        with patch.object(\n            firewall_menu, \"load_config\", return_value=cfg\n        ), patch.object(\n            firewall_menu, \"load_central_policy_update\", return_value=None\n        ), patch.object(\n            firewall_menu,\n            \"compose_firewall_policy\",\n            return_value=SimpleNamespace(config=cfg),\n        ), patch.object(\n            screen,\n            \"_build_preview_for_config\",\n            return_value=(\n                compiled,\n                SimpleNamespace(changed=False),\n                SimpleNamespace(changed=True),\n            ),\n        ):\n            self.assertIn(\n                firewall_menu.TXT_FW_APPLY_STATE_PENDING,\n                screen._apply_runtime_state(),\n            )\n\n    def test_native_console_uses_shared_terminal_dispatcher(self):",
+      "expected": 1
+    }
+  ]
+}
