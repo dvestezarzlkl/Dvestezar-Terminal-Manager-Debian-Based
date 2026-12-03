@@ -14,6 +14,7 @@ from libs.app.menus.app_40_firewall import menu as firewall_menu
 from libs.app.menus.app_40_firewall.compiler import build_candidate, compile_firewall
 from libs.app.menus.app_40_firewall.config import (
     FirewallConfig,
+    FirewallConfigError,
     FirewallRule,
     FirewallVpnServer,
 )
