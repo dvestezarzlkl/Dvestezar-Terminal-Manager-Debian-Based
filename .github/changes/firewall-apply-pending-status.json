@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "commit_message": "SysApps 2.18.1: show pending Firewall Apply state",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "class menu(c_menu):\n    _VERSION_ = \"0.13.0\"\n    ESC_is_quit = True\n    minMenuWidth = 78\n\n    def onShowMenu(self) -> None:",
+      "new": "class menu(c_menu):\n    _VERSION_ = \"0.13.1\"\n    ESC_is_quit = True\n    minMenuWidth = 78\n\n    def _apply_runtime_state(self) -> str:\n        \"\"\"Compare effective desired policy with the currently loaded UFW files.\"\"\"\n        try:\n            local = resolve_node_red_access(load_config())\n            central = load_central_policy_update()\n            machine_id = str(\n                getattr(getattr(app_cfg, \"machineInfo\", None), \"machine_id\", \"\")\n                or \"\"\n            )\n            composed = compose_firewall_policy(\n                local,\n                central,\n                machine_id=machine_id,\n            )\n            _, result4, result6 = self._build_preview_for_config(\n                composed.config\n            )\n        except (\n            OSError,\n            UnicodeError,\n            FirewallPolicyError,\n            FirewallConfigError,\n            FirewallCentralPolicyError,\n            FirewallCompositionError,\n        ):\n            return text_color(\n                TXT_FW_APPLY_STATE_ERROR,\n                en_color.BRIGHT_RED,\n                bold=True,\n            )\n\n        changed = result4.changed or bool(result6 and result6.changed)\n        if changed:\n            return text_color(\n                TXT_FW_APPLY_STATE_PENDING,\n                en_color.BRIGHT_YELLOW,\n                bold=True,\n            )\n        return text_color(\n            TXT_FW_APPLY_STATE_CURRENT,\n            en_color.BRIGHT_GREEN,\n        )\n\n    def onShowMenu(self) -> None:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "            c_menu_item(\n                text_color(TXT_FW_APPLY, en_color.BRIGHT_YELLOW),\n                \"a\",\n                self.apply_rules,\n            ),",
+      "new": "            c_menu_item(\n                text_color(TXT_FW_APPLY, en_color.BRIGHT_YELLOW),\n                \"a\",\n                self.apply_rules,\n                atRight=self._apply_runtime_state(),\n            ),",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/lng/default.py",
+      "old": "TXT_FW_APPLY = \"Apply effective local + Hub firewall policy (guarded)\"\nTXT_FW_DISABLE = \"Disable UFW\"",
+      "new": "TXT_FW_APPLY = \"Apply effective local + Hub firewall policy (guarded)\"\nTXT_FW_APPLY_STATE_PENDING = \"CHANGES PENDING\"\nTXT_FW_APPLY_STATE_CURRENT = \"UP TO DATE\"\nTXT_FW_APPLY_STATE_ERROR = \"ERROR / CANNOT COMPARE\"\nTXT_FW_DISABLE = \"Disable UFW\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/lng/cs-CZ.py",
+      "old": "TXT_FW_APPLY = \"Aplikovat efektivní lokální + Hub firewall politiku (chráněný Apply)\"\nTXT_FW_DISABLE = \"Vypnout UFW\"",
+      "new": "TXT_FW_APPLY = \"Aplikovat efektivní lokální + Hub firewall politiku (chráněný Apply)\"\nTXT_FW_APPLY_STATE_PENDING = \"ČEKAJÍ ZMĚNY\"\nTXT_FW_APPLY_STATE_CURRENT = \"AKTUÁLNÍ\"\nTXT_FW_APPLY_STATE_ERROR = \"CHYBA / NELZE POROVNAT\"\nTXT_FW_DISABLE = \"Vypnout UFW\"",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "        self.assertEqual(firewall_menu.menu._VERSION_, \"0.13.0\")\n        screen = firewall_menu.menu()\n        with patch.object(\n            firewall_menu,\n            \"inspect_ufw_service\",\n            return_value=SimpleNamespace(\n                detected=True, status=\"active\", version=\"0.36\"\n            ),\n        ):\n            screen.onShowMenu()\n        actionable = [item for item in screen.menu if getattr(item, \"choice\", \"\")]\n        self.assertEqual(actionable[0].choice, \"e\")\n        self.assertEqual(\n            [item.choice for item in actionable],\n            [\"e\", \"n\", \"a\", \"d\", \"u\", \"i\", \"s\", \"p\", \"c\", \"l\"],\n        )",
+      "new": "        self.assertEqual(firewall_menu.menu._VERSION_, \"0.13.1\")\n        screen = firewall_menu.menu()\n        with patch.object(\n            firewall_menu,\n            \"inspect_ufw_service\",\n            return_value=SimpleNamespace(\n                detected=True, status=\"active\", version=\"0.36\"\n            ),\n        ), patch.object(\n            screen,\n            \"_apply_runtime_state\",\n            return_value=\"UP TO DATE\",\n        ):\n            screen.onShowMenu()\n        actionable = [item for item in screen.menu if getattr(item, \"choice\", \"\")]\n        self.assertEqual(actionable[0].choice, \"e\")\n        self.assertEqual(\n            [item.choice for item in actionable],\n            [\"e\", \"n\", \"a\", \"d\", \"u\", \"i\", \"s\", \"p\", \"c\", \"l\"],\n        )\n        apply_item = next(item for item in actionable if item.choice == \"a\")\n        self.assertEqual(apply_item.atRight, \"UP TO DATE\")",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "        self.assertTrue(hasattr(firewall_menu.menu, \"manage_native_ufw_rules\"))\n\n    def test_native_console_uses_shared_terminal_dispatcher(self):",
+      "new": "        self.assertTrue(hasattr(firewall_menu.menu, \"manage_native_ufw_rules\"))\n\n    def test_apply_runtime_state_reflects_effective_live_diff(self):\n        screen = firewall_menu.menu()\n        cfg = FirewallConfig()\n        compiled = compile_firewall(cfg)\n        for changed, expected in (\n            (True, firewall_menu.TXT_FW_APPLY_STATE_PENDING),\n            (False, firewall_menu.TXT_FW_APPLY_STATE_CURRENT),\n        ):\n            with self.subTest(changed=changed), patch.object(\n                firewall_menu, \"load_config\", return_value=cfg\n            ), patch.object(\n                firewall_menu, \"load_central_policy_update\", return_value=None\n            ), patch.object(\n                firewall_menu,\n                \"compose_firewall_policy\",\n                return_value=SimpleNamespace(config=cfg),\n            ), patch.object(\n                screen,\n                \"_build_preview_for_config\",\n                return_value=(\n                    compiled,\n                    SimpleNamespace(changed=changed),\n                    None,\n                ),\n            ):\n                self.assertIn(expected, screen._apply_runtime_state())\n\n    def test_apply_runtime_state_marks_invalid_effective_policy_as_error(self):\n        screen = firewall_menu.menu()\n        with patch.object(\n            firewall_menu,\n            \"load_config\",\n            side_effect=FirewallConfigError(\"orphan\"),\n        ):\n            self.assertIn(\n                firewall_menu.TXT_FW_APPLY_STATE_ERROR,\n                screen._apply_runtime_state(),\n            )\n\n    def test_native_console_uses_shared_terminal_dispatcher(self):",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "(firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version=\"0.13.0\"), \"c\"),",
+      "new": "(firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version=\"0.13.1\"), \"c\"),",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/AGENTS.md",
+      "old": "- Module 0.13.0 owns host-local desired state",
+      "new": "- Module 0.13.1 owns host-local desired state",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/cfg.py",
+      "old": "VERSION = \"2.18.0\"",
+      "new": "VERSION = \"2.18.1\"",
+      "expected": 1
+    },
+    {
+      "path": "readme.md",
+      "old": "v2.18.0",
+      "new": "v2.18.1",
+      "expected": 1
+    },
+    {
+      "path": "readme_en.md",
+      "old": "v2.18.0",
+      "new": "v2.18.1",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "# Changelog\n\n## v2.18.0",
+      "new": "# Changelog\n\n## v2.18.1\n\n- FIX Firewall Manager 0.13.1: hlavní položka chráněného Apply nyní zobrazuje dynamický stav `ČEKAJÍ ZMĚNY` / `AKTUÁLNÍ` podle skutečného diffu efektivní lokální + Hub policy proti aktuálně načteným UFW `before.rules` / `before6.rules`. Uložení pravidla tím není zaměnitelné za jeho aplikaci.\n- SAFETY stav Apply se nikam nepersistuje ani necachuje; při každém vykreslení menu se přepočítá stejnou read-only kompozicí a candidate diffem jako Preview/Apply. Neplatná efektivní policy (např. orphan Node-RED binding) se zobrazí jako `CHYBA / NELZE POROVNAT` a žádný UFW mutation se nespouští.\n\n## v2.18.0",
+      "expected": 1
+    }
+  ]
+}
