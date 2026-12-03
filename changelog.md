@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.18.1
+
+- FIX Firewall Manager 0.13.1: hlavní položka chráněného Apply nyní zobrazuje dynamický stav `ČEKAJÍ ZMĚNY` / `AKTUÁLNÍ` podle skutečného diffu efektivní lokální + Hub policy proti aktuálně načteným UFW `before.rules` / `before6.rules`. Uložení pravidla tím není zaměnitelné za jeho aplikaci.
+- SAFETY stav Apply se nikam nepersistuje ani necachuje; při každém vykreslení menu se přepočítá stejnou read-only kompozicí a candidate diffem jako Preview/Apply. Neplatná efektivní policy (např. orphan Node-RED binding) se zobrazí jako `CHYBA / NELZE POROVNAT` a žádný UFW mutation se nespouští.
+
 ## v2.18.0
 
 - ADD Firewall Manager 0.13.0 / Node-RED Manager 1.1.0: každá lokální Node-RED instance má bezpečnou firewall vazbu podle stabilního `system_user`; správce ji může otevřít jak z detailu instance, tak z Firewall Manager -> Node-RED porty.
