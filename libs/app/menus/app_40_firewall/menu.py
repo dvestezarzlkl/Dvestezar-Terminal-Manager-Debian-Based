@@ -82,9 +82,52 @@ _BEFORE6_RULES = Path("/etc/ufw/before6.rules")
 
 
 class menu(c_menu):
-    _VERSION_ = "0.13.0"
+    _VERSION_ = "0.13.1"
     ESC_is_quit = True
     minMenuWidth = 78
+
+    def _apply_runtime_state(self) -> str:
+        """Compare effective desired policy with the currently loaded UFW files."""
+        try:
+            local = resolve_node_red_access(load_config())
+            central = load_central_policy_update()
+            machine_id = str(
+                getattr(getattr(app_cfg, "machineInfo", None), "machine_id", "")
+                or ""
+            )
+            composed = compose_firewall_policy(
+                local,
+                central,
+                machine_id=machine_id,
+            )
+            _, result4, result6 = self._build_preview_for_config(
+                composed.config
+            )
+        except (
+            OSError,
+            UnicodeError,
+            FirewallPolicyError,
+            FirewallConfigError,
+            FirewallCentralPolicyError,
+            FirewallCompositionError,
+        ):
+            return text_color(
+                TXT_FW_APPLY_STATE_ERROR,
+                en_color.BRIGHT_RED,
+                bold=True,
+            )
+
+        changed = result4.changed or bool(result6 and result6.changed)
+        if changed:
+            return text_color(
+                TXT_FW_APPLY_STATE_PENDING,
+                en_color.BRIGHT_YELLOW,
+                bold=True,
+            )
+        return text_color(
+            TXT_FW_APPLY_STATE_CURRENT,
+            en_color.BRIGHT_GREEN,
+        )
 
     def onShowMenu(self) -> None:
         title = c_menu_block_items(blockColor=en_color.BRIGHT_CYAN)
@@ -172,6 +215,7 @@ class menu(c_menu):
                 text_color(TXT_FW_APPLY, en_color.BRIGHT_YELLOW),
                 "a",
                 self.apply_rules,
+                atRight=self._apply_runtime_state(),
             ),
             c_menu_item(
                 text_color(TXT_FW_DISABLE, en_color.BRIGHT_RED),

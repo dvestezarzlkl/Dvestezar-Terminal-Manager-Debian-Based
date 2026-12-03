@@ -14,6 +14,7 @@ from libs.app.menus.app_40_firewall import menu as firewall_menu
 from libs.app.menus.app_40_firewall.compiler import build_candidate, compile_firewall
 from libs.app.menus.app_40_firewall.config import (
     FirewallConfig,
+    FirewallConfigError,
     FirewallRule,
     FirewallVpnServer,
 )
@@ -71,7 +72,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
     def test_active_menu_prioritizes_edit_and_explicit_guarded_runtime_actions(self):
         self.assertEqual(firewall_menu._HUB_PROVIDER_KEY_, "ufw")
         self.assertTrue(callable(firewall_menu.hub_collect))
-        self.assertEqual(firewall_menu.menu._VERSION_, "0.13.0")
+        self.assertEqual(firewall_menu.menu._VERSION_, "0.13.1")
         screen = firewall_menu.menu()
         with patch.object(
             firewall_menu,
@@ -79,6 +80,10 @@ class HubFirewallCollectorTests(unittest.TestCase):
             return_value=SimpleNamespace(
                 detected=True, status="active", version="0.36"
             ),
+        ), patch.object(
+            screen,
+            "_apply_runtime_state",
+            return_value="UP TO DATE",
         ):
             screen.onShowMenu()
         actionable = [item for item in screen.menu if getattr(item, "choice", "")]
@@ -87,9 +92,76 @@ class HubFirewallCollectorTests(unittest.TestCase):
             [item.choice for item in actionable],
             ["e", "n", "a", "d", "u", "i", "s", "p", "c", "l"],
         )
+        apply_item = next(item for item in actionable if item.choice == "a")
+        self.assertEqual(apply_item.atRight, "UP TO DATE")
         self.assertTrue(hasattr(firewall_menu.menu, "apply_rules"))
         self.assertTrue(hasattr(firewall_menu.menu, "disable_runtime"))
         self.assertTrue(hasattr(firewall_menu.menu, "manage_native_ufw_rules"))
+
+    def test_apply_runtime_state_reflects_effective_live_diff(self):
+        screen = firewall_menu.menu()
+        cfg = FirewallConfig()
+        compiled = compile_firewall(cfg)
+        for changed, expected in (
+            (True, firewall_menu.TXT_FW_APPLY_STATE_PENDING),
+            (False, firewall_menu.TXT_FW_APPLY_STATE_CURRENT),
+        ):
+            with self.subTest(changed=changed), patch.object(
+                firewall_menu, "load_config", return_value=cfg
+            ), patch.object(
+                firewall_menu, "load_central_policy_update", return_value=None
+            ), patch.object(
+                firewall_menu,
+                "compose_firewall_policy",
+                return_value=SimpleNamespace(config=cfg),
+            ), patch.object(
+                screen,
+                "_build_preview_for_config",
+                return_value=(
+                    compiled,
+                    SimpleNamespace(changed=changed),
+                    None,
+                ),
+            ):
+                self.assertIn(expected, screen._apply_runtime_state())
+
+    def test_apply_runtime_state_marks_invalid_effective_policy_as_error(self):
+        screen = firewall_menu.menu()
+        with patch.object(
+            firewall_menu,
+            "load_config",
+            side_effect=FirewallConfigError("orphan"),
+        ):
+            self.assertIn(
+                firewall_menu.TXT_FW_APPLY_STATE_ERROR,
+                screen._apply_runtime_state(),
+            )
+
+    def test_apply_runtime_state_detects_ipv6_only_change(self):
+        screen = firewall_menu.menu()
+        cfg = FirewallConfig()
+        compiled = compile_firewall(cfg)
+        with patch.object(
+            firewall_menu, "load_config", return_value=cfg
+        ), patch.object(
+            firewall_menu, "load_central_policy_update", return_value=None
+        ), patch.object(
+            firewall_menu,
+            "compose_firewall_policy",
+            return_value=SimpleNamespace(config=cfg),
+        ), patch.object(
+            screen,
+            "_build_preview_for_config",
+            return_value=(
+                compiled,
+                SimpleNamespace(changed=False),
+                SimpleNamespace(changed=True),
+            ),
+        ):
+            self.assertIn(
+                firewall_menu.TXT_FW_APPLY_STATE_PENDING,
+                screen._apply_runtime_state(),
+            )
 
     def test_native_console_uses_shared_terminal_dispatcher(self):
         screen = firewall_menu.menu()
@@ -106,7 +178,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
             ctx.fnPrefix = kwargs["fnPrefix"]
             header_rows = list(kwargs["header"](ctx))
             self.assertIn(
-                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.13.0"), "c"),
+                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.13.1"), "c"),
                 header_rows,
             )
             self.assertIn(
