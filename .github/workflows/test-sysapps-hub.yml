@@ -17,7 +17,9 @@ on:
       - "libs/app/menus/app_12_swap/**"
       - "libs/app/menus/app_20_node_red/**"
       - "libs/app/menus/app_40_firewall/**"
+      - "libs/app/menus/app_30_ssh/**"
       - "tests/test_hub_*.py"
+      - "tests/test_ssh_security_hub.py"
       - "tests/test_settings_package.py"
       - "tests/test_service_host.py"
       - "tests/test_disk_hub_provider.py"
@@ -50,7 +52,9 @@ on:
       - "libs/app/menus/app_12_swap/**"
       - "libs/app/menus/app_20_node_red/**"
       - "libs/app/menus/app_40_firewall/**"
+      - "libs/app/menus/app_30_ssh/**"
       - "tests/test_hub_*.py"
+      - "tests/test_ssh_security_hub.py"
       - "tests/test_settings_package.py"
       - "tests/test_service_host.py"
       - "tests/test_disk_hub_provider.py"
@@ -138,6 +142,7 @@ jobs:
             libs/app/menus/app_40_firewall/menu_vpn.py \
             libs/app/menus/app_40_firewall/menu_rules.py \
             libs/app/menus/app_40_firewall/menu.py \
+            libs/app/menus/app_30_ssh/security_summary.py \
             libs/app/menus/menuBoss.py \
             libs/app/c_cfg.py \
             tests/test_hub_config_package.py \
@@ -153,7 +158,8 @@ jobs:
             tests/test_node_red_hub_provider.py \
             tests/test_hub_firewall.py \
             tests/test_hub_firewall_apply.py \
-            tests/test_hub_firewall_ack.py
+            tests/test_hub_firewall_ack.py \
+            tests/test_ssh_security_hub.py
 
       - name: Run Hub and central settings tests
         env:
@@ -178,7 +184,8 @@ jobs:
             tests.test_node_red_hub_provider \
             tests.test_hub_firewall \
             tests.test_hub_firewall_apply \
-            tests.test_hub_firewall_ack
+            tests.test_hub_firewall_ack \
+            tests.test_ssh_security_hub
 
       - name: Verify version and provider contracts
         run: |
