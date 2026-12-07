@@ -53,6 +53,7 @@ jobs:
             venv_run.py \
             libs/app/network_lists.py \
             libs/app/menus/app_30_ssh/headless.py \
+            libs/app/menus/app_30_ssh/hub_provider.py \
             libs/app/menus/app_30_ssh/security_policy.py \
             libs/app/menus/app_30_ssh/totp_manager.py \
             libs/app/menus/app_30_ssh/menu_network_lists.py \
