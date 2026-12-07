@@ -11,6 +11,7 @@ from .ssh_menu import ssh_menu, sshMenu_data
 from .menu_user_edit import menu_user_edit
 from .menu_root_security import menu_root_security
 from .security_summary import summarize_account
+from .totp_manager import user_enabled as totp_user_enabled
 
 
 _USER_WIDTH = 20
@@ -75,7 +76,10 @@ class menu_admin_security(ssh_menu):
         rows = []
         needle = self.filterText.casefold().strip()
         for state in inspect_admin_accounts():
-            summary = summarize_account(state)
+            summary = summarize_account(
+                state,
+                totp_required=totp_user_enabled(state.username),
+            )
             haystack = " ".join((
                 summary.username,
                 summary.role,
