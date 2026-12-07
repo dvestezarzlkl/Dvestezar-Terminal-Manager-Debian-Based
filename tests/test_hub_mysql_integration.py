@@ -25,6 +25,11 @@ from libs.app.hub.firewall_policy_admin import (
     HubFirewallPolicyRevisionConflict,
 )
 from libs.app.hub.models import HubCentralFirewallRule
+from libs.app.hub.network_lists_store import HubNetworkListsConflict
+from libs.app.hub.policy_decisions import (
+    list_policy_decisions,
+    sync_policy_decision,
+)
 from libs.app.hub.schema import HubSchemaManager, table_identifier
 from libs.app.hub.settings import HubSettings
 
@@ -53,8 +58,8 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 cursor.execute(f"DROP DATABASE IF EXISTS `{cls.settings.database}`")
             connection.commit()
         version = cls.database.initialize_or_upgrade_schema()
-        if version != 11:
-            raise AssertionError(f"Expected schema version 11, got {version}")
+        if version != 13:
+            raise AssertionError(f"Expected schema version 13, got {version}")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -302,6 +307,75 @@ class HubMySqlIntegrationTests(unittest.TestCase):
         ]
         self.assertEqual([row.account.username for row in rows], ["dvestezar"])
 
+    def test_policy_decision_schema_012_roundtrip(self) -> None:
+        host = self._host("decision-host", "decision-host")
+        self.database.sync_core(host)
+        hosts = table_identifier(self.settings, "hosts")
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        with self.database.connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT id FROM {hosts} WHERE machine_id=%s",
+                    (host.machine_id,),
+                )
+                host_id = int(cursor.fetchone()[0])
+                self.assertTrue(sync_policy_decision(
+                    cursor,
+                    self.settings,
+                    host_id=host_id,
+                    policy_key="firewall",
+                    status="rejected",
+                    policy_hash="a" * 64,
+                    policy_revision=9,
+                    reason="maintenance access",
+                    decided_at=now,
+                    now=now,
+                ))
+            connection.commit()
+
+        with self.database.connect() as connection:
+            with connection.cursor() as cursor:
+                decisions = list_policy_decisions(
+                    cursor,
+                    self.settings,
+                    policy_key="firewall",
+                )
+        self.assertIn(host.machine_id, decisions)
+        self.assertEqual(decisions[host.machine_id][0], "rejected")
+        self.assertEqual(decisions[host.machine_id][2], 9)
+
+    def test_shared_network_lists_schema_013_roundtrip_and_revision_guard(self) -> None:
+        first = self.database.replace_shared_network_lists(
+            expected_revision=0,
+            lists=(
+                HubNetworkList("home", ("203.0.113.8/32",)),
+                HubNetworkList("vpn", ("10.8.88.0/23", "2001:db8::/64")),
+            ),
+            updated_by="test:integration",
+        )
+        self.assertEqual(first.revision, 1)
+        self.assertEqual([item.name for item in first.lists], ["home", "vpn"])
+
+        loaded = self.database.get_shared_network_lists()
+        self.assertEqual(loaded.revision, 1)
+        self.assertEqual(loaded.policy_hash, first.policy_hash)
+        self.assertEqual(loaded.lists, first.lists)
+
+        with self.assertRaises(HubNetworkListsConflict):
+            self.database.replace_shared_network_lists(
+                expected_revision=0,
+                lists=(HubNetworkList("work", ("192.0.2.0/24",)),),
+                updated_by="test:stale",
+            )
+
+        second = self.database.replace_shared_network_lists(
+            expected_revision=1,
+            lists=(HubNetworkList("work", ("192.0.2.0/24",)),),
+            updated_by="test:integration",
+        )
+        self.assertEqual(second.revision, 2)
+        self.assertNotEqual(second.policy_hash, first.policy_hash)
+
     def test_optional_005_group_migration_and_user_owned_membership(self) -> None:
         # A separate fixture database protects unrelated Hub installation data.
         old_settings = replace(
@@ -323,7 +397,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             before = db.check_status()
             self.assertEqual(before.state, HubState.READY)
             self.assertEqual(before.schema_version, 4)
-            self.assertEqual(before.latest_schema_version, 11)
+            self.assertEqual(before.latest_schema_version, 13)
             self.assertEqual(before.message, "ready")
             db.sync_core(self._host("new-host", "new-host"))
 
@@ -403,7 +477,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 check = HubSchemaManager(old_settings).check(connection)
                 self.assertFalse(check.current)
                 self.assertEqual(check.current_version, 3)
-                self.assertEqual(check.latest_version, 11)
+                self.assertEqual(check.latest_version, 13)
             db.initialize_or_upgrade_schema()
             migrations = table_identifier(old_settings, "schema_migrations")
             with db.connect() as connection:
