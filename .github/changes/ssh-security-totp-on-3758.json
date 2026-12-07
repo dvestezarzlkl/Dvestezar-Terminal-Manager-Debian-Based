@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "commit_message": "Accept enforced TOTP state in SSH Hub inventory",
+  "replacements": [
+    {
+      "path": "libs/app/hub/database.py",
+      "expected": 1,
+      "old": "            if item.totp_state not in {\"OFF\", \"NONE\", \"UNSAFE\", \"PAMOFF\", \"READY\"}:\n",
+      "new": "            if item.totp_state not in {\"OFF\", \"NONE\", \"UNSAFE\", \"PAMOFF\", \"READY\", \"ON\"}:\n"
+    }
+  ]
+}
