@@ -855,6 +855,7 @@ def apply_local_config(
         seconds=rollback_seconds,
         runner=runner,
     )
+    touch_runtime_operation()
     ssh_paths = _discover_ssh_paths(runner=runner)
     require_ack = (
         not was_active
@@ -897,6 +898,7 @@ def apply_local_config(
             check=True,
             timeout=30,
         )
+        touch_runtime_operation()
         mutation_started = True
         runner(
             [ufw, "reload"] if was_active else [ufw, "--force", "enable"],
