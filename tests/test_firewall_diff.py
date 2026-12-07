@@ -4,7 +4,7 @@ import unittest
 
 from libs.app.menus.app_40_firewall.compiler import build_candidate, compile_firewall
 from libs.app.menus.app_40_firewall.config import FirewallConfig, FirewallRule
-from libs.app.menus.app_40_firewall.firewall_diff import firewall_rule_diff
+from libs.app.menus.app_40_firewall.firewall_diff import firewall_candidate_diff
 
 
 
@@ -49,11 +49,12 @@ class FirewallDiffTests(unittest.TestCase):
             compile_firewall(old).ipv4,
             allow_openvpn=True,
         ).content
-        diff = firewall_rule_diff(
+        candidate = build_candidate(
             current,
             compile_firewall(new).ipv4,
             allow_openvpn=True,
         )
+        diff = firewall_candidate_diff(candidate)
 
         self.assertEqual(diff.total_changes, 2)
         self.assertEqual(
@@ -82,12 +83,13 @@ class FirewallDiffTests(unittest.TestCase):
             compiled.ipv4,
             allow_openvpn=True,
         ).content
-
-        diff = firewall_rule_diff(
+        candidate = build_candidate(
             current,
             compiled.ipv4,
             allow_openvpn=True,
         )
+
+        diff = firewall_candidate_diff(candidate)
         self.assertEqual(diff.total_changes, 0)
         self.assertEqual(diff.entries, ())
 
