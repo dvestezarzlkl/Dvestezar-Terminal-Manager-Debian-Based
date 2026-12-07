@@ -90,7 +90,7 @@ _BEFORE6_RULES = Path("/etc/ufw/before6.rules")
 
 
 class menu(c_menu):
-    _VERSION_ = "0.14.0"
+    _VERSION_ = "0.14.1"
     ESC_is_quit = True
     minMenuWidth = 78
 
