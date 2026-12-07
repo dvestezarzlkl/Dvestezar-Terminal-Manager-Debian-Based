@@ -37,6 +37,7 @@ from .firewall_policy_store import (
 )
 from .network_lists_store import (
     load_network_lists_update,
+    network_lists_hash,
     replace_network_lists as replace_shared_network_lists,
 )
 from .policy_decisions import list_policy_decisions, sync_policy_decision
@@ -593,13 +594,32 @@ class HubDatabase:
                         generated_at=_utc_aware(now),
                     )
                     status = snapshot.items[0]
-                    remote_updates = ()
-                    if update.revision > 0 and (
-                        status.hub_revision != update.revision
-                        or status.hub_hash != update.policy_hash
-                        or status.local_hash != update.policy_hash
-                    ):
+                    if status.local_hash != network_lists_hash(status.lists):
+                        raise ValueError("Network-list provider local hash mismatch.")
+
+                    if status.dirty:
+                        if status.hub_revision != update.revision:
+                            raise RuntimeError(
+                                "Network-list revision conflict: local base "
+                                f"{status.hub_revision}, Hub {update.revision}."
+                            )
+                        update = replace_shared_network_lists(
+                            cursor,
+                            self.settings,
+                            expected_revision=status.hub_revision,
+                            lists=status.lists,
+                            updated_by=f"host:{machine_id}",
+                            now=now,
+                        )
                         remote_updates = (update,)
+                    else:
+                        remote_updates = ()
+                        if update.revision > 0 and (
+                            status.hub_revision != update.revision
+                            or status.hub_hash != update.policy_hash
+                            or status.local_hash != update.policy_hash
+                        ):
+                            remote_updates = (update,)
                     self._upsert_source(
                         cursor,
                         host_id,
