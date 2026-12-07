@@ -72,6 +72,16 @@ class UserPasswordPolicyTests(unittest.TestCase):
         self.assertIn("KbdInteractiveAuthentication no", rendered)
         self.assertIn("AuthenticationMethods publickey", rendered)
 
+    def test_disabled_mode_remains_recoverable_with_missing_named_list(self):
+        policy = upp.UserPasswordPolicy(
+            upp.MODE_DISABLED,
+            ("deleted-list",),
+            (),
+        )
+        with patch.object(upp.pwd, "getpwnam", return_value=self._user()):
+            rendered = upp.render_sshd("alice", policy)
+        self.assertIn("PasswordAuthentication no", rendered)
+
     def test_sources_reject_zero_prefix(self):
         policy = upp.UserPasswordPolicy(
             upp.MODE_SOURCES,
