@@ -356,23 +356,26 @@ def apply_root_policy(
         validate_effective(policy, runner=runner)
         _reload_sshd(runner=runner)
         if not acknowledge(token, expires):
-            _cancel_rollback(unit, runner=runner)
             _restore(paths, backup, existed, runner=runner)
+            _cancel_rollback(unit, runner=runner)
             return ApplyResult("ROLLED_BACK", str(backup))
-        _cancel_rollback(unit, runner=runner)
         live = paths.managed_sshd.read_text(encoding="utf-8")
         if sha256(live.encode("utf-8")).digest() != sha256(candidate.encode("utf-8")).digest():
-            _restore(paths, backup, existed, runner=runner)
             raise RootSshPolicyError("Managed sshd configuration changed before finalization.")
         validate_effective(policy, runner=runner)
+        _cancel_rollback(unit, runner=runner)
         return ApplyResult("APPLIED", str(backup))
     except Exception:
-        _cancel_rollback(unit, runner=runner)
         if mutation_started:
             try:
                 _restore(paths, backup, existed, runner=runner)
             except Exception:
-                pass
+                # Keep the independent systemd rollback armed if manual restore fails.
+                raise
+            else:
+                _cancel_rollback(unit, runner=runner)
+        else:
+            _cancel_rollback(unit, runner=runner)
         raise
     finally:
         if token:
