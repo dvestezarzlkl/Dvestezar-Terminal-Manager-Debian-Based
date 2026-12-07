@@ -249,6 +249,8 @@ class HubFirewallCollectorTests(unittest.TestCase):
         ) as preview, patch.object(
             screen, "_print_preview"
         ) as render, patch.object(
+            screen, "_print_pending_diff"
+        ) as render_diff, patch.object(
             firewall_menu, "confirm", return_value=False
         ) as ask, patch.object(
             firewall_menu, "apply_local_config"
@@ -258,6 +260,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
         compose.assert_called_once()
         preview.assert_called_once_with(cfg)
         render.assert_called_once_with(compiled, result4, None)
+        render_diff.assert_called_once_with(compiled)
         ask.assert_called_once()
         apply.assert_not_called()
 
