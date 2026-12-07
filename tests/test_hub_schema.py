@@ -172,7 +172,7 @@ class HubSchemaTests(unittest.TestCase):
         from libs.app.hub.menu import HubSettingsMenu
 
         # Existing schema 11 -> 12 must still require the fleet/backup warning.
-        status = SimpleNamespace(schema_version=12, latest_schema_version=12)
+        status = SimpleNamespace(schema_version=11, latest_schema_version=12)
         with patch("libs.app.hub.menu.confirm", side_effect=[True, False]) as ask, patch(
             "libs.app.hub.menu.hub_runtime.refresh_status", return_value=status
         ), patch("libs.app.hub.menu.hub_runtime.initialize_schema") as apply:
@@ -234,7 +234,7 @@ class HubSchemaTests(unittest.TestCase):
         status = HubStatus(
             HubState.READY,
             "ready",
-            schema_version=11,
+            schema_version=12,
             latest_schema_version=12,
         )
         with patch.object(hub_menu.hub_runtime, "status", status):
