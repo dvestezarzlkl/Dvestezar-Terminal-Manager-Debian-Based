@@ -363,12 +363,18 @@ def acquire_interactive_lock_with_recovery(
             return None
 
         recent = owner.operation_recent
+        legacy_recent = (
+            not owner.metadata_valid
+            and identity.age_seconds < RECENT_OPERATION_SECONDS
+        )
         choices = [
             select_item(TXT_RUNTIME_LOCK_WAIT, "w", "wait"),
         ]
         message = None
         if recent:
             message = TXT_RUNTIME_LOCK_RECENT
+        elif legacy_recent:
+            message = TXT_RUNTIME_LOCK_RECENT_LEGACY
         else:
             choices.extend([
                 select_item(TXT_RUNTIME_LOCK_SOFT, "s", "soft"),
