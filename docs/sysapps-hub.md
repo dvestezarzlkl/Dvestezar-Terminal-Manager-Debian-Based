@@ -49,6 +49,7 @@ Aktuální migrace:
 - `008_firewall_vpn_servers.sql`: katalog VPN serverů a reference pravidel na stabilní VPN UID.
 - `009_firewall_rule_order.sql`: explicitní `position` pro deterministické pořadí central policy.
 - `010_firewall_policy_state.sql`: central policy revision metadata a per-host desired/delivered/applied stav pro bezpečný web/UI lifecycle bez vzdáleného Apply.
+- `011_ssh_security_accounts.sql`: sanitizovaný per-host/per-user efektivní SSH administrátorský audit a risk metadata bez secrets.
 
 ## Datové sady
 
@@ -63,6 +64,7 @@ Aktuální migrace:
 - `firewall_rules` / `firewall_vpn_servers`: host-local i centrální desired-state s explicitním ownership/target scope.
 - `firewall_policy_meta`: globální central writer revision a audit identity posledního writeru.
 - `firewall_policy_host_state`: pro každý host desired/delivered/applied hash+revision+čas, poslední Apply status/error; tento stav je určen i pro budoucí web UI.
+- `ssh_security_accounts`: sanitizovaný efektivní SSH stav administrátorských účtů hostu včetně role, key count, password/TOTP stavu, efektivních autentizačních metod a risk klasifikace.
 
 Pole `hosts.name` a `hosts.description` jsou **user-owned**, v budoucím centrálním UI editovatelná, ale lokální SysApps je nikdy neposílá ani nepřepisuje. `name = NULL` znamená zobrazit `COALESCE(NULLIF(name,''),NULLIF(fqdn,''),hostname)`; FQDN se tedy nekopíruje do uživatelského názvu. `description` ukládá surový Markdown jako `TEXT`, při převodu do HTML jej UI musí bezpečně sanitizovat. Pole `auto_sync_enabled` hlásí skutečný stav `systemctl is-enabled jb-sysapps-hub.timer`, nikoli legacy `HUB_AUTO_SYNC`, a samo neprokazuje úspěšný hodinový běh. Při chybě detekce je hodnota neznámá (`NULL`) a dříve známá hodnota v DB se nemaže. Při změně režimu přes menu proběhne best-effort synchronizace core inventáře, aby vypnutí timeru nezůstalo bez zpětné aktualizace.
 
@@ -88,7 +90,15 @@ Per-host stav:
 
 Delivery ACK vzniká až po úspěšném lokálním validovaném atomickém cache zápisu. Web/Hub/timer nemá a nesmí získat endpoint/capability pro UFW Apply/reload/enable/disable ani pro fresh-SSH token. Jedinou aktivační cestou je explicitní lokální Firewall Manager Apply na cílovém hostu se stávajícím preview/backup/rollback/dry-run/token guardem. Detailní UI kontrakt je v [firewall-central-policy-ui-contract.md](firewall-central-policy-ui-contract.md).
 
-Hesla, bcrypt hashe, Node-RED credentials, SMTP hesla a privátní klíče se do Hubu neukládají.
+### SSH security inventář (schema 011)
+
+Schema 011 přidává `ssh_security_accounts` jako čistě read-only inventář efektivního administrátorského SSH stavu. Headless provider `ssh_security_accounts` publikuje pouze sanitizovaná metadata: username, roli UID0/sudo, počet aktivních `authorized_keys`, stav Unix hesla, managed TOTP stav, efektivní `PubkeyAuthentication` / `PasswordAuthentication` / `KbdInteractiveAuthentication` / `AuthenticationMethods`, u UID0 také `PermitRootLogin`, managed sudo NOPASSWD a odvozený risk `OK/WARN/CRIT/UNK` s krátkým důvodem.
+
+Do Hubu se neposílá obsah klíčů ani fingerprinty, password hash, TOTP secret, recovery codes ani obsah root source allowlistů. Úspěšný snapshot nahrazuje pouze řádky daného hostu; chyba collectoru zachová poslední úspěšná data stejně jako ostatní providery. Provider deklaruje `min_schema_version=11`, takže klient se schema 010 dál synchronizuje bez tohoto datasetu.
+
+Interaktivní Hub menu nabízí read-only přehled napříč servery, primárně řazený `CRIT -> WARN -> UNK -> OK`, s filtrem a stránkováním. Je to auditní povrch; žádná položka z něj nemění sshd, PAM, účet ani heslo.
+
+Hesla, password hashe, bcrypt hashe, TOTP secrety/recovery codes, SSH key material, Node-RED credentials, SMTP hesla a privátní klíče se do Hubu neukládají.
 
 ## Neinteraktivní sběr a plánovač
 
