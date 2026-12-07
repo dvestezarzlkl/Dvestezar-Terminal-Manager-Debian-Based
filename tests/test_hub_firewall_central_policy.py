@@ -62,6 +62,33 @@ class HubFirewallCentralPolicyTests(unittest.TestCase):
             ),
         )
 
+    def test_host_state_reports_rejected_only_for_exact_desired_revision(self):
+        from libs.app.hub.models import HubFirewallPolicyHostState
+
+        rejected = HubFirewallPolicyHostState(
+            machine_id="machine-a",
+            hostname="host-a",
+            desired_hash="a" * 64,
+            desired_revision=12,
+            delivered_hash="a" * 64,
+            delivered_revision=12,
+            applied_hash="b" * 64,
+            applied_revision=11,
+            decision_status="rejected",
+            decision_hash="a" * 64,
+            decision_revision=12,
+            decision_reason="Would remove maintenance access",
+        )
+        self.assertEqual(rejected.state, "rejected")
+        self.assertEqual(
+            replace(rejected, decision_revision=11).state,
+            "waiting_for_apply",
+        )
+        self.assertEqual(
+            replace(rejected, decision_hash="c" * 64).state,
+            "waiting_for_apply",
+        )
+
     def test_policy_hash_ignores_delivery_metadata_but_tracks_policy_content(self):
         update = self._update()
         first = firewall_policy_hash(update)
