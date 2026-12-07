@@ -76,7 +76,9 @@ def initialize_user(username: str) -> None:
     except KeyError as exc:
         raise TotpManagerError(f"Unknown user: {username}") from exc
     if username == "root":
-        raise TotpManagerError("Root TOTP is managed only together with the guarded root SSH policy.")
+        raise TotpManagerError(
+            "Root TOTP activation is not enabled yet; keep root on guarded key-only source restriction."
+        )
     if not package_installed():
         raise TotpManagerError("Install libpam-google-authenticator first.")
     result = subprocess.run([
@@ -297,6 +299,7 @@ def _validate_effective(username: str, *, runner: Runner) -> None:
         if sep:
             values[key.strip().lower()] = value.strip()
     expected = {
+        "usepam": "yes",
         "pubkeyauthentication": "yes",
         "passwordauthentication": "no",
         "kbdinteractiveauthentication": "yes",
@@ -372,13 +375,14 @@ def enable_user(
             purpose="ssh-user-totp",
             env=env,
         )
+        mutation_started = True
         _atomic_write(paths.pam_sshd, pam_candidate, 0o644)
         _atomic_write(paths.sshd_group, sshd_candidate, 0o644)
-        mutation_started = True
-        _ensure_group(username, runner=runner)
         runner(["sshd", "-t"], check=True, timeout=15)
-        _validate_effective(username, runner=runner)
         _reload(runner=runner)
+        # Only after both PAM and sshd are valid/live may membership activate TOTP.
+        _ensure_group(username, runner=runner)
+        _validate_effective(username, runner=runner)
         if not acknowledge(token, expires):
             _restore(
                 username,
