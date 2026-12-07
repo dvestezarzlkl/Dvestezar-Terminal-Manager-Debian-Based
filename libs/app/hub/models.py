@@ -136,6 +136,7 @@ class HubNetworkListsStatus:
     hub_hash: str = ""
     dirty: bool = False
     last_error: str = ""
+    lists: tuple[HubNetworkList, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
