@@ -20,6 +20,11 @@ import threading
 import time
 from typing import Callable, Iterator, TypeVar
 
+from libs.app.lng.default import *
+from libs.JBLibs.helper import loadLng
+
+loadLng()
+
 
 LOCK_PATH = Path("/tmp/jb_sys_apps.lock")
 METADATA_VERSION = 1
@@ -290,6 +295,121 @@ def terminate_lock_owner(
     if not owner_still_matches(owner, path):
         raise RuntimeLockError("Lock owner identity changed or is not a verified SysApps process.")
     os.kill(owner.identity.pid, signal.SIGKILL if force else signal.SIGTERM)
+
+
+def _format_age(seconds: float | None) -> str:
+    if seconds is None:
+        return "-"
+    total = max(0, int(seconds))
+    hours, rem = divmod(total, 3600)
+    minutes, secs = divmod(rem, 60)
+    if hours:
+        return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+    return f"{minutes:02d}:{secs:02d}"
+
+
+def _wait_for_reacquire(path: Path, seconds: float) -> InteractiveRuntimeLock | None:
+    deadline = time.monotonic() + max(0.0, seconds)
+    while time.monotonic() < deadline:
+        lock, _ = try_acquire_interactive_lock(path)
+        if lock is not None:
+            return lock
+        time.sleep(0.5)
+    lock, _ = try_acquire_interactive_lock(path)
+    return lock
+
+
+def acquire_interactive_lock_with_recovery(
+    path: Path = LOCK_PATH,
+) -> InteractiveRuntimeLock | None:
+    """Acquire the interactive lock or offer guarded recovery of a verified owner."""
+    from libs.JBLibs.term import getKey
+
+    while True:
+        lock, owner = try_acquire_interactive_lock(path)
+        if lock is not None:
+            return lock
+
+        print()
+        print(TXT_RUNTIME_LOCK_TITLE)
+        if owner is None:
+            print(TXT_RUNTIME_LOCK_UNKNOWN_OWNER)
+            return None
+
+        identity = owner.identity
+        print(f"{TXT_RUNTIME_LOCK_PID:<24}: {identity.pid}")
+        print(f"{TXT_RUNTIME_LOCK_USER:<24}: {identity.user}")
+        print(f"{TXT_RUNTIME_LOCK_SESSION:<24}: {identity.session}")
+        print(f"{TXT_RUNTIME_LOCK_TTY:<24}: {identity.tty or '-'}")
+        print(f"{TXT_RUNTIME_LOCK_AGE:<24}: {_format_age(identity.age_seconds)}")
+        if owner.operation:
+            print(f"{TXT_RUNTIME_LOCK_OPERATION:<24}: {owner.operation}")
+            print(f"{TXT_RUNTIME_LOCK_OPERATION_AGE:<24}: {_format_age(owner.operation_age_seconds)}")
+            print(f"{TXT_RUNTIME_LOCK_HEARTBEAT:<24}: {_format_age(owner.heartbeat_age_seconds)}")
+
+        if not owner_still_matches(owner, path):
+            print(TXT_RUNTIME_LOCK_UNVERIFIED)
+            return None
+
+        recent = owner.operation_recent
+        print()
+        if recent:
+            print(TXT_RUNTIME_LOCK_RECENT)
+            print(TXT_RUNTIME_LOCK_WAIT)
+            print(TXT_RUNTIME_LOCK_QUIT)
+            choice = getKey(forKeys="wq").strip().lower()
+        else:
+            print(TXT_RUNTIME_LOCK_WAIT)
+            print(TXT_RUNTIME_LOCK_SOFT)
+            print(TXT_RUNTIME_LOCK_FORCE)
+            print(TXT_RUNTIME_LOCK_QUIT)
+            choice = getKey(forKeys="wskq").strip().lower()
+
+        if choice == "q":
+            return None
+
+        if choice == "w":
+            recovered = _wait_for_reacquire(path, 15.0)
+            if recovered is not None:
+                print(TXT_RUNTIME_LOCK_RECOVERED)
+                return recovered
+            continue
+
+        if choice == "s":
+            try:
+                terminate_lock_owner(owner, path=path)
+            except RuntimeLockError:
+                print(TXT_RUNTIME_LOCK_CHANGED)
+                continue
+            print(TXT_RUNTIME_LOCK_SOFT_SENT.format(
+                pid=identity.pid,
+                seconds=int(SOFT_STOP_WAIT_SECONDS),
+            ))
+            recovered = _wait_for_reacquire(path, SOFT_STOP_WAIT_SECONDS)
+            if recovered is not None:
+                print(TXT_RUNTIME_LOCK_RECOVERED)
+                return recovered
+            print(TXT_RUNTIME_LOCK_SOFT_FAILED)
+            continue
+
+        if choice == "k":
+            confirmation = input(
+                TXT_RUNTIME_LOCK_FORCE_PROMPT.format(pid=identity.pid)
+            ).strip()
+            if confirmation != f"KILL {identity.pid}":
+                print(TXT_RUNTIME_LOCK_FORCE_CANCELLED)
+                continue
+            try:
+                terminate_lock_owner(owner, force=True, path=path)
+            except RuntimeLockError:
+                print(TXT_RUNTIME_LOCK_CHANGED)
+                continue
+            print(TXT_RUNTIME_LOCK_FORCE_SENT.format(pid=identity.pid))
+            recovered = _wait_for_reacquire(path, 5.0)
+            if recovered is not None:
+                print(TXT_RUNTIME_LOCK_RECOVERED)
+                return recovered
+            continue
 
 
 class InteractiveRuntimeLock:
