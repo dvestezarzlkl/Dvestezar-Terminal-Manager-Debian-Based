@@ -8,6 +8,7 @@ on:
       - "libs/app/menus/app_30_ssh/**"
       - "libs/app/menus/app_40_firewall/ack.py"
       - "tests/test_ssh_admin_security.py"
+      - "tests/test_ssh_security_hub.py"
       - "tests/test_hub_firewall_ack.py"
       - "venv_run.py"
       - ".github/workflows/test-ssh-admin-security.yml"
@@ -20,6 +21,7 @@ on:
       - "libs/app/menus/app_30_ssh/**"
       - "libs/app/menus/app_40_firewall/ack.py"
       - "tests/test_ssh_admin_security.py"
+      - "tests/test_ssh_security_hub.py"
       - "tests/test_hub_firewall_ack.py"
       - "venv_run.py"
       - ".github/workflows/test-ssh-admin-security.yml"
@@ -55,6 +57,7 @@ jobs:
             libs/app/menus/app_30_ssh/headless.py \
             libs/app/menus/app_30_ssh/hub_provider.py \
             libs/app/menus/app_30_ssh/security_policy.py \
+            libs/app/menus/app_30_ssh/security_summary.py \
             libs/app/menus/app_30_ssh/totp_manager.py \
             libs/app/menus/app_30_ssh/menu_network_lists.py \
             libs/app/menus/app_30_ssh/menu_root_security.py \
@@ -64,11 +67,13 @@ jobs:
             libs/app/menus/app_30_ssh/menu.py \
             libs/app/menus/app_40_firewall/ack.py \
             tests/test_ssh_admin_security.py \
+            tests/test_ssh_security_hub.py \
             tests/test_hub_firewall_ack.py
       - name: Run SSH security regressions
         run: |
           python -m unittest -v \
             tests.test_ssh_admin_security \
+            tests.test_ssh_security_hub \
             tests.test_hub_firewall_ack
       - name: Verify versions
         run: |
@@ -78,7 +83,17 @@ jobs:
           cfg = Path("libs/app/cfg.py").read_text(encoding="utf-8")
           menu = Path("libs/app/menus/app_30_ssh/menu.py").read_text(encoding="utf-8")
           jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert re.search(r'^VERSION = "2.19.0"$', cfg, re.M)
+          assert re.search(r'^VERSION = "2.20.0"
+          assert re.search(r'_VERSION_: str = "1.2.0"', menu)
+          assert re.search(r'^__version__ = "1.2.40"
+          PY
+, cfg, re.M)
+          assert re.search(r'_VERSION_: str = "1.1.0"', menu)
+          assert re.search(r'^__version__ = "1.2.38"$', jblibs, re.M)
+          PY
+, jblibs, re.M)
+          PY
+, cfg, re.M)
           assert re.search(r'_VERSION_: str = "1.1.0"', menu)
           assert re.search(r'^__version__ = "1.2.38"$', jblibs, re.M)
           PY

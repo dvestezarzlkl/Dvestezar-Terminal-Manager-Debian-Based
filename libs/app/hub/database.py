@@ -21,6 +21,8 @@ from .models import (
     HubProviderSnapshot,
     HubProviderSyncResult,
     HubService,
+    HubSshSecurityAccount,
+    HubSshSecurityAccountRecord,
     HubState,
     HubStatus,
 )
@@ -37,6 +39,7 @@ from .settings import HubSettings
 _PTUUID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _DEVICE_NAME_RE = re.compile(r"^[A-Za-z0-9._:+-]{1,128}$")
 _SERVICE_SOURCE_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_SSH_USERNAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*[$]?$")
 _FIREWALL_RULE_UID_RE = re.compile(r"^[0-9a-f]{32}$")
 _FIREWALL_INTERFACE_RE = re.compile(r"^[a-zA-Z0-9_.+-]{0,15}$")
 _CORE_SERVICE_KEYS = ("ssh", "webmin", "ispconfig")
@@ -356,6 +359,8 @@ class HubDatabase:
             return self._sync_disk_provider(machine_id, snapshot)
         if snapshot.dataset == "service":
             return self._sync_service_provider(machine_id, snapshot)
+        if snapshot.dataset == "ssh_security_accounts":
+            return self._sync_ssh_security_accounts_provider(machine_id, snapshot)
         if snapshot.dataset == "firewall_rules":
             return self._sync_firewall_rules_provider(machine_id, snapshot)
         if snapshot.dataset == "firewall_vpn_servers":
@@ -651,6 +656,155 @@ class HubDatabase:
             with connection.cursor() as cursor:
                 return list_policy_host_states(cursor, self.settings)
 
+
+    def _sync_ssh_security_accounts_provider(
+        self,
+        machine_id: str,
+        snapshot: HubProviderSnapshot,
+    ) -> HubProviderSyncResult:
+        """Replace the sanitized effective SSH administrator inventory for one host."""
+        if snapshot.source_key != "ssh_security_accounts":
+            raise ValueError("Invalid SSH security provider key.")
+        normalized: list[HubSshSecurityAccount] = []
+        seen: set[str] = set()
+        for item in snapshot.items:
+            if not isinstance(item, HubSshSecurityAccount):
+                raise TypeError("Invalid SSH security Hub provider item.")
+            if not _SSH_USERNAME_RE.fullmatch(item.username) or item.username in seen:
+                raise ValueError("Invalid or duplicate SSH security username.")
+            seen.add(item.username)
+            if item.role not in {"UID0", "SUDO", "ADMIN"}:
+                raise ValueError("Invalid SSH security role.")
+            if (
+                isinstance(item.authorized_keys, bool)
+                or not isinstance(item.authorized_keys, int)
+                or not 0 <= item.authorized_keys <= 65535
+            ):
+                raise ValueError("Invalid SSH authorized-key count.")
+            if item.password_state not in {"LOCK", "SET", "NONE", "N/A"}:
+                raise ValueError("Invalid SSH password state.")
+            if item.totp_state not in {"OFF", "NONE", "UNSAFE", "PAMOFF", "READY", "ON"}:
+                raise ValueError("Invalid SSH TOTP state.")
+            for value in (
+                item.pubkey_auth,
+                item.password_auth,
+                item.kbd_interactive_auth,
+            ):
+                if value not in {"yes", "no", "unknown"}:
+                    raise ValueError("Invalid effective SSH authentication state.")
+            if len(item.authentication_methods) > 128:
+                raise ValueError("SSH AuthenticationMethods exceeds column limit.")
+            if len(item.permit_root_login) > 32:
+                raise ValueError("SSH PermitRootLogin exceeds column limit.")
+            if item.risk not in {"OK", "WARN", "CRIT", "UNK"}:
+                raise ValueError("Invalid SSH security risk.")
+            if len(item.risk_reason) > 255:
+                raise ValueError("SSH security risk reason exceeds column limit.")
+            normalized.append(item)
+
+        table = table_identifier(self.settings, "ssh_security_accounts")
+        now = _utc_now()
+        with self.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    host_id = self._host_id(cursor, machine_id)
+                    cursor.execute(
+                        f"DELETE FROM {table} WHERE host_id=%s",
+                        (host_id,),
+                    )
+                    if normalized:
+                        cursor.executemany(
+                            f"INSERT INTO {table} "
+                            "(host_id, username, role, authorized_keys, password_state, "
+                            "totp_state, pubkey_auth, password_auth, "
+                            "kbd_interactive_auth, authentication_methods, "
+                            "permit_root_login, sudo_nopasswd, risk, risk_reason, "
+                            "last_seen_at) "
+                            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                            [
+                                (
+                                    host_id,
+                                    item.username,
+                                    item.role,
+                                    item.authorized_keys,
+                                    item.password_state,
+                                    item.totp_state,
+                                    item.pubkey_auth,
+                                    item.password_auth,
+                                    item.kbd_interactive_auth,
+                                    item.authentication_methods,
+                                    item.permit_root_login,
+                                    1 if item.sudo_nopasswd else 0,
+                                    item.risk,
+                                    item.risk_reason,
+                                    now,
+                                )
+                                for item in normalized
+                            ],
+                        )
+                    self._upsert_source(
+                        cursor, host_id, snapshot.source_key, "ok", len(normalized)
+                    )
+                connection.commit()
+                return HubProviderSyncResult(len(normalized))
+            except Exception:
+                connection.rollback()
+                raise
+
+    def list_ssh_security_accounts(
+        self,
+        risk: str = "",
+    ) -> tuple[HubSshSecurityAccountRecord, ...]:
+        """Read-only central inventory surface for future Hub UI/API."""
+        normalized_risk = str(risk or "").strip().upper()
+        if normalized_risk and normalized_risk not in {"OK", "WARN", "CRIT", "UNK"}:
+            raise ValueError("Invalid SSH security risk filter.")
+        accounts = table_identifier(self.settings, "ssh_security_accounts")
+        hosts = table_identifier(self.settings, "hosts")
+        where = ""
+        params: tuple = ()
+        if normalized_risk:
+            where = " WHERE a.risk=%s"
+            params = (normalized_risk,)
+        sql = (
+            "SELECT h.machine_id,h.hostname,h.fqdn,h.service_host,"
+            "a.username,a.role,a.authorized_keys,a.password_state,a.totp_state,"
+            "a.pubkey_auth,a.password_auth,a.kbd_interactive_auth,"
+            "a.authentication_methods,a.permit_root_login,a.sudo_nopasswd,"
+            "a.risk,a.risk_reason,a.last_seen_at "
+            f"FROM {accounts} a JOIN {hosts} h ON h.id=a.host_id" + where +
+            " ORDER BY CASE a.risk WHEN 'CRIT' THEN 0 WHEN 'WARN' THEN 1 "
+            "WHEN 'UNK' THEN 2 ELSE 3 END,h.hostname,a.username"
+        )
+        result: list[HubSshSecurityAccountRecord] = []
+        with self.connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(sql, params)
+                for row in cursor.fetchall():
+                    account = HubSshSecurityAccount(
+                        username=str(row[4]),
+                        role=str(row[5]),
+                        authorized_keys=int(row[6]),
+                        password_state=str(row[7]),
+                        totp_state=str(row[8]),
+                        pubkey_auth=str(row[9]),
+                        password_auth=str(row[10]),
+                        kbd_interactive_auth=str(row[11]),
+                        authentication_methods=str(row[12] or ""),
+                        permit_root_login=str(row[13] or ""),
+                        sudo_nopasswd=bool(row[14]),
+                        risk=str(row[15]),
+                        risk_reason=str(row[16] or ""),
+                    )
+                    result.append(HubSshSecurityAccountRecord(
+                        machine_id=str(row[0]),
+                        hostname=str(row[1]),
+                        fqdn=str(row[2] or ""),
+                        service_host=str(row[3] or ""),
+                        account=account,
+                        last_seen_at=row[17],
+                    ))
+        return tuple(result)
 
     def _sync_service_provider(
         self,

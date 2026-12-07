@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.20.0
+
+- UX SSH Manager 1.2.0 převádí administrátorský audit do jediné tabulky s krátkými stavy `LOCK/SET/NONE/N/A`, efektivním `AUTH` (`K/P/I/M/R`), risk klasifikací, stránkováním po 25 a filtrem. Duplicitní druhý seznam efektivní autentizace je odstraněn.
+- ADD JBLibs 1.2.40 + SSH user detail přidávají bezpečné zamknutí/odemknutí Unix hesla přes `passwd -l/-u`. Lock nemaže `authorized_keys` ani nemění sshd `PasswordAuthentication`; zamknutí je dostupné pouze s aktivním SSH klíčem a u roota navíc vyžaduje non-root sudo fallback s klíčem. `Change password` u již zamčeného účtu stav `LOCK` zachová, takže odemknutí zůstává explicitní akcí. `passwd -d` se záměrně nenabízí, protože vytváří prázdný password hash místo bezpečného disable.
+- ADD Hub schema 011 `ssh_security_accounts` ukládá sanitizovaný per-host/per-user efektivní SSH audit: user, role, počet klíčů, password/TOTP stav, PubKey/Password/KeyboardInteractive, AuthenticationMethods, PermitRootLogin, managed sudo NOPASSWD a `OK/WARN/CRIT/UNK` s důvodem. Neukládá password hash, key material, TOTP secret ani source allowlist.
+- ADD headless provider `ssh_security_accounts` vyžaduje schema >=011; na starším schema se bezpečně přeskočí. Úspěšný snapshot nahrazuje pouze SSH-security řádky daného hostu.
+- ADD SysApps Hub má read-only centrální submenu SSH security inventáře napříč servery, seřazené podle rizika, s filtrem, stránkováním a detailem řádku.
+- RISK audit označí mimo jiné sudo účet bez SSH klíče, skutečně dostupné password přihlášení administrátora a požadovaný `keyboard-interactive` bez skutečně vynuceného managed TOTP. TOTP stav rozlišuje `READY` (secret/PAM připravené, účet jej nevyžaduje) a `ON` (pro účet opravdu vyžadováno přes `jb-ssh-totp`).
+- SAFE schema 011 je aditivní a Update jej sám neaplikuje. Před ruční migrací sdílené Hub DB musí být aktualizovaní všichni Hub klienti a databáze zazálohovaná.
+
 ## v2.19.0
 
 - ADD SSH Manager 1.1.0 / JBLibs 1.2.38: nový read-only přehled administrátorských účtů zahrnuje root/UID0 a sudo účty, skutečný počet aktivních řádků v `authorized_keys`, stav hesla, managed NOPASSWD, dostupnost Google Authenticator/PAM a efektivní autentizační stav z `sshd -T -C`.

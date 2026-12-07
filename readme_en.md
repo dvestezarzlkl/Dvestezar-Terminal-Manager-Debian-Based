@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager – Debian-Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.19.0
+v2.20.0
 
 [CZ](readme.md)
 
@@ -59,7 +59,9 @@ The main menu automatically loads every plugin that contains a `menu.py` entry p
 - shared named IPv4/IPv6 CIDR lists (for example work/home/VPN) and a guarded root source policy: key-only from the allowlist and root SSH denied outside it
 - root-policy Apply requires `sshd -t` + `sshd -T -C`, a pre-armed systemd rollback and acknowledgement from a fresh direct-root SSH transport
 - optional Google Authenticator/TOTP installation and per-user management; activation is isolated through the `jb-ssh-totp` group so ordinary SSH/SFTP users keep the original PAM `common-auth` path
-- SysApps Hub publishes only aggregate SSH-security health `ok/warning/critical/unknown`, never account names, addresses or secrets
+- the administrator audit is a 25-row paged/filterable table using compact `LOCK/SET/NONE/N/A`, `K/P/I/M/R` and `OK/WARN/CRIT/UNK` states instead of a duplicate effective-auth list
+- Unix passwords can be safely locked/unlocked (`passwd -l/-u`) without removing SSH keys; password changes preserve an existing `LOCK`, and `passwd -d` is intentionally not exposed as a security action
+- SysApps Hub publishes aggregate health plus schema-011 sanitized per-user effective SSH inventory across hosts; no key material, password hashes, TOTP secrets or IP/CIDR allowlists are exported
 - list relevant system users for SSH administration
 - create a new system user
 - manage user SSH keys and `authorized_keys`
