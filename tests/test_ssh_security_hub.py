@@ -54,6 +54,23 @@ def _state(
 
 
 class SshSecuritySummaryTests(unittest.TestCase):
+    def test_password_short_labels_distinguish_lock_set_and_none(self):
+        locked = summarize_account(_state(
+            "locked",
+            password=PasswordState("L", None, True),
+        ))
+        password_set = summarize_account(_state(
+            "set",
+            password=PasswordState("P", True, False),
+        ))
+        no_password = summarize_account(_state(
+            "none",
+            password=PasswordState("NP", False, False),
+        ))
+        self.assertEqual(locked.password_state, "LOCK")
+        self.assertEqual(password_set.password_state, "SET")
+        self.assertEqual(no_password.password_state, "NONE")
+
     def test_locked_root_compact_auth_uses_short_labels(self):
         state = _state(
             "root",
