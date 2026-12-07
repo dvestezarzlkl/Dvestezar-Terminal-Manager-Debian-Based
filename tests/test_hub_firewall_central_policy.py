@@ -89,6 +89,10 @@ class HubFirewallCentralPolicyTests(unittest.TestCase):
             provider, "load_central_policy_update", return_value=update
         ), patch.object(
             provider,
+            "load_policy_decision",
+            return_value=None,
+        ), patch.object(
+            provider,
             "load_central_apply_state",
             return_value=SimpleNamespace(
                 applied_hash=update.policy_hash,
@@ -111,6 +115,43 @@ class HubFirewallCentralPolicyTests(unittest.TestCase):
         self.assertEqual(status.applied_hash, update.policy_hash)
         self.assertEqual(status.apply_status, "applied")
         self.assertEqual(status.applied_at.tzinfo, timezone.utc)
+
+    def test_provider_reports_matching_local_rejection(self):
+        update = replace(
+            self._update(),
+            policy_hash=firewall_policy_hash(self._update()),
+        )
+        decision = SimpleNamespace(
+            status="rejected",
+            policy_hash=update.policy_hash,
+            policy_revision=update.policy_revision,
+            reason="Would remove maintenance access",
+            decided_at="2026-12-07T12:00:00+00:00",
+        )
+        with patch.object(
+            provider, "load_central_policy_update", return_value=update
+        ), patch.object(
+            provider, "load_policy_decision", return_value=decision
+        ), patch.object(
+            provider,
+            "load_central_apply_state",
+            return_value=SimpleNamespace(
+                applied_hash="",
+                applied_revision=0,
+                applied_at="",
+                status="unknown",
+                last_error="",
+            ),
+        ):
+            snapshot = provider.hub_collect(
+                HubContext(datetime.now(timezone.utc), "machine-a")
+            )
+        status = snapshot.items[0]
+        self.assertEqual(status.decision_status, "rejected")
+        self.assertEqual(status.decision_hash, update.policy_hash)
+        self.assertEqual(status.decision_revision, 7)
+        self.assertEqual(status.decision_reason, "Would remove maintenance access")
+        self.assertEqual(status.decision_at.tzinfo, timezone.utc)
 
     def test_central_policy_cache_v2_is_private_atomic_and_hashed(self):
         update = self._update()
