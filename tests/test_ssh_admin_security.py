@@ -9,6 +9,7 @@ from libs.app import network_lists
 from libs.app.menus.app_30_ssh import security_policy as policy
 from libs.app.menus.app_30_ssh import totp_manager as totp
 from libs.app.menus.app_30_ssh import hub_provider as ssh_hub
+from libs.app.menus.app_30_ssh import menu_user_edit as user_menu
 
 
 class NetworkListsTests(unittest.TestCase):
@@ -312,6 +313,44 @@ class SshSecurityHubTests(unittest.TestCase):
         ):
             self.assertEqual(ssh_hub.inspect_ssh_security_health(), "ok")
             validate.assert_called_once_with(desired)
+
+
+class UserPasswordLockMenuTests(unittest.TestCase):
+    @staticmethod
+    def _screen(keys: int):
+        screen = user_menu.menu_user_edit()
+        screen._mData = SimpleNamespace(
+            selectedUser=SimpleNamespace(
+                userName="alice",
+                enabledKeysCount=keys,
+            )
+        )
+        return screen
+
+    def test_lock_refuses_user_without_enabled_ssh_key(self):
+        screen = self._screen(0)
+        with patch.object(user_menu.sshMng, "lockSystemUserPwd") as lock:
+            result = screen.lockUserPassword(None)
+        self.assertIsInstance(result, str)
+        lock.assert_not_called()
+
+    def test_lock_calls_shared_jblibs_helper(self):
+        screen = self._screen(1)
+        with (
+            patch.object(user_menu, "confirm", return_value=True),
+            patch.object(user_menu.sshMng, "lockSystemUserPwd", return_value=None) as lock,
+        ):
+            screen.lockUserPassword(None)
+        lock.assert_called_once_with("alice")
+
+    def test_unlock_calls_shared_jblibs_helper(self):
+        screen = self._screen(0)
+        with (
+            patch.object(user_menu, "confirm", return_value=True),
+            patch.object(user_menu.sshMng, "unlockSystemUserPwd", return_value=None) as unlock,
+        ):
+            screen.unlockUserPassword(None)
+        unlock.assert_called_once_with("alice")
 
 
 if __name__ == "__main__":
