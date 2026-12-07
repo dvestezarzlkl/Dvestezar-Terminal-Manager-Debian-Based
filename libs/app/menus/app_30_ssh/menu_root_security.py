@@ -11,7 +11,9 @@ from libs.JBLibs.input import (
 )
 from libs.JBLibs.session_ack import is_pending_acknowledged
 from libs.JBLibs.term import clearRow, cls, en_color, savePos, sleep_ms, text_color
-from libs.app.network_lists import load as load_network_lists, normalize_network
+from libs.app.network_lists import (
+    NetworkListError, NetworkLists, load as load_network_lists,
+)
 from libs.app.runtime_lock import runtime_operation
 from .menu_network_lists import menu_network_lists
 from .security_policy import (
