@@ -10,6 +10,7 @@ from libs.JBLibs.input import anyKey, confirm, get_input
 from libs.JBLibs.session_ack import is_pending_acknowledged
 from libs.JBLibs.term import clearRow, cls, en_color, savePos, sleep_ms, text_color
 from libs.app.network_lists import load as load_network_lists, normalize_network
+from libs.app.runtime_lock import runtime_operation
 from .menu_network_lists import menu_network_lists
 from .security_policy import (
     RootSshPolicy, RootSshPolicyError, SshSecurityPaths, apply_root_policy,
@@ -203,7 +204,8 @@ class menu_root_security(ssh_menu):
             ))
             if not confirm(TXT_ROOT_APPLY_CONFIRM):
                 return None
-            result = apply_root_policy(policy, acknowledge=self._acknowledge)
+            with runtime_operation("ssh.root.apply"):
+                result = apply_root_policy(policy, acknowledge=self._acknowledge)
             if result.status == "APPLIED":
                 return onSelReturn().okRet(TXT_ROOT_APPLIED)
             if result.status == "NO_CHANGE":
