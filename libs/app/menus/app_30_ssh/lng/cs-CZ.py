@@ -227,4 +227,4 @@ TXT_USER_PWD_UNLOCK_CONFIRM = "Odemknout Unix heslo uživatele {user}? Heslo se 
 TXT_USER_PWD_LOCKED = "Unix heslo uživatele {user} zamčeno."
 TXT_USER_PWD_UNLOCKED = "Unix heslo uživatele {user} odemčeno."
 
-TXT_USER_PWD_ROOT_FALLBACK = "Root heslo nelze zamknout, dokud neexistuje non-root sudo administrátor s aktivním SSH klíčem."\n
+TXT_USER_PWD_ROOT_FALLBACK = "Root heslo nelze zamknout, dokud neexistuje non-root sudo administrátor s aktivním SSH klíčem."
