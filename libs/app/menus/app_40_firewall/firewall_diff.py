@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from libs.app.policy_control import PolicyDiff, sequence_diff
 
 from .compiler import DesiredBlock
-from .policy import ManagedBlock, inspect_before_rules
+from .policy import FirewallPolicyError, ManagedBlock, inspect_before_rules
 
 
 def _flatten(blocks: Iterable[ManagedBlock | DesiredBlock]) -> tuple[str, ...]:
@@ -26,7 +26,7 @@ def firewall_rule_diff(
 ) -> PolicyDiff:
     inspection = inspect_before_rules(current_content)
     if not allow_openvpn and inspection.openvpn:
-        raise ValueError("OpenVPN managed blocks are not valid in IPv6 rules.")
+        raise FirewallPolicyError("OpenVPN managed blocks are not valid in IPv6 rules.")
 
     current_blocks: list[ManagedBlock] = []
     current_blocks.extend(inspection.openvpn)
