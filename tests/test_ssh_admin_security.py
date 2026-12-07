@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from libs.app import network_lists
 from libs.app.menus.app_30_ssh import security_policy as policy
+from libs.app.menus.app_30_ssh import totp_manager as totp
 
 
 class NetworkListsTests(unittest.TestCase):
@@ -137,6 +138,149 @@ class RootPolicyTests(unittest.TestCase):
                 )
             self.assertEqual(result.status, "ROLLED_BACK")
             self.assertEqual(paths.managed_sshd.read_text(encoding="utf-8"), "# previous\n")
+
+
+class TotpManagerTests(unittest.TestCase):
+    def test_pam_branch_preserves_common_auth_for_non_totp_users(self):
+        original = "# PAM SSH\n@include common-auth\naccount required pam_nologin.so\n"
+        rendered = totp.render_pam(original)
+        self.assertIn(
+            "auth [success=1 default=ignore] pam_succeed_if.so user ingroup jb-ssh-totp",
+            rendered,
+        )
+        self.assertIn("auth substack common-auth", rendered)
+        self.assertIn(
+            "auth [success=1 default=ignore] pam_succeed_if.so user notingroup jb-ssh-totp",
+            rendered,
+        )
+        self.assertIn("auth required pam_google_authenticator.so", rendered)
+        self.assertNotIn("@include common-auth", rendered)
+        self.assertIn("account required pam_nologin.so", rendered)
+
+    def test_pam_render_is_idempotent(self):
+        original = "@include common-auth\n"
+        once = totp.render_pam(original)
+        twice = totp.render_pam(once)
+        self.assertEqual(once, twice)
+
+    def test_sshd_group_requires_key_then_keyboard_interactive_pam(self):
+        rendered = totp.render_sshd_group()
+        self.assertIn("Match Group jb-ssh-totp", rendered)
+        self.assertIn("PasswordAuthentication no", rendered)
+        self.assertIn("KbdInteractiveAuthentication yes", rendered)
+        self.assertIn(
+            "AuthenticationMethods publickey,keyboard-interactive:pam",
+            rendered,
+        )
+
+    @staticmethod
+    def _runner(args, check=False, timeout=30):
+        if args[:3] == ["sshd", "-T", "-C"]:
+            return SimpleNamespace(
+                returncode=0,
+                stdout="\n".join([
+                    "pubkeyauthentication yes",
+                    "passwordauthentication no",
+                    "kbdinteractiveauthentication yes",
+                    "authenticationmethods publickey,keyboard-interactive:pam",
+                ]),
+                stderr="",
+            )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def _paths(self, root: Path) -> totp.TotpPaths:
+        pam = root / "etc" / "pam.d" / "sshd"
+        pam.parent.mkdir(parents=True)
+        pam.write_text("@include common-auth\n", encoding="utf-8")
+        return totp.TotpPaths(
+            pam_sshd=pam,
+            sshd_group=root / "etc" / "ssh" / "sshd_config.d" / "01-jb.conf",
+            backups=root / "backups",
+            pending_ack=root / "run" / "pending.json",
+        )
+
+    def _patches(self, username="dvestezar"):
+        user = SimpleNamespace(pw_name=username, pw_uid=1000, pw_gid=1000)
+        sudo = SimpleNamespace(gr_mem=[username], gr_gid=27)
+        state = SimpleNamespace(
+            package_installed=True,
+            pam_module_installed=True,
+            user_secret_present=True,
+            user_secret_safe=True,
+        )
+        return (
+            patch.object(totp.pwd, "getpwnam", return_value=user),
+            patch.object(totp.grp, "getgrnam", return_value=sudo),
+            patch.object(totp, "totp_state", return_value=state),
+            patch.object(totp, "authorized_key_count", return_value=1),
+            patch.object(totp, "_module_exists", return_value=True),
+            patch.object(totp, "user_enabled", return_value=False),
+            patch.object(totp, "_ensure_group", return_value=True),
+        )
+
+    def test_guarded_totp_enable_requires_ack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            acks = []
+            patches = self._patches()
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6]:
+                result = totp.enable_user(
+                    "dvestezar",
+                    acknowledge=lambda token, expires: acks.append((token, expires)) or True,
+                    paths=paths,
+                    runner=self._runner,
+                    env={"SSH_CONNECTION": "10.8.0.5 41000 10.0.0.2 22"},
+                )
+            self.assertEqual(result.status, "APPLIED")
+            self.assertEqual(len(acks), 1)
+            self.assertIn(
+                "pam_google_authenticator.so",
+                paths.pam_sshd.read_text(encoding="utf-8"),
+            )
+            self.assertIn(
+                "AuthenticationMethods publickey,keyboard-interactive:pam",
+                paths.sshd_group.read_text(encoding="utf-8"),
+            )
+            self.assertFalse(paths.pending_ack.exists())
+
+    def test_guarded_totp_enable_rolls_back_without_ack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            original = paths.pam_sshd.read_text(encoding="utf-8")
+            patches = self._patches()
+            with (
+                patches[0], patches[1], patches[2], patches[3],
+                patches[4], patches[5], patches[6],
+                patch.object(totp, "_remove_group_member") as remove_member,
+            ):
+                result = totp.enable_user(
+                    "dvestezar",
+                    acknowledge=lambda token, expires: False,
+                    paths=paths,
+                    runner=self._runner,
+                    env={"SSH_CONNECTION": "10.8.0.5 41000 10.0.0.2 22"},
+                )
+            self.assertEqual(result.status, "ROLLED_BACK")
+            self.assertEqual(paths.pam_sshd.read_text(encoding="utf-8"), original)
+            self.assertFalse(paths.sshd_group.exists())
+            remove_member.assert_called_once_with("dvestezar", runner=self._runner)
+
+    def test_rollback_preserves_preexisting_totp_membership(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            backup = Path(tmp) / "backup"
+            backup.mkdir()
+            (backup / "pam-sshd").write_text("@include common-auth\n", encoding="utf-8")
+            with patch.object(totp, "_remove_group_member") as remove_member:
+                totp._restore(
+                    "dvestezar",
+                    paths,
+                    backup,
+                    False,
+                    True,
+                    runner=self._runner,
+                )
+            remove_member.assert_not_called()
 
 
 if __name__ == "__main__":
