@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager - Debian Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.21.0
+v2.21.1
 
 [ENG](readme_en.md)
 
@@ -46,7 +46,7 @@ Hlavní menu automaticky načte každý plugin, který obsahuje `menu.py`, takž
 - ruční Apply vytváří zálohu, předem aktivuje nezávislý systemd rollback, provede syntax/dry-run validaci, atomický zápis a teprve potom `ufw reload` nebo chráněné `ufw enable`
 - po živé změně musí správce potvrdit, že správcovské spojení stále funguje; bez potvrzení nebo při chybě se automaticky obnoví původní soubory i active/inactive stav
 - aktivní firewall s `NO_CHANGE` se nereadloaduje; Disable je samostatná potvrzovaná akce
-- Hub schema 008 synchronizuje host-local VPN servery a pravidla; schema 010 drží desired/delivered/applied central policy a schema 012 také lokální Reject rozhodnutí. Firewall Manager 0.14.0 ukáže před Apply přesný sémantický `+/-` diff a Reject odešle do Hubu; Hub/hourly sync UFW nikdy automaticky neaplikuje.
+- Hub schema 008 synchronizuje host-local VPN servery a pravidla; schema 010 drží desired/delivered/applied central policy a schema 012 také lokální Reject rozhodnutí. Firewall Manager 0.14.1 ukáže před Apply přesný sémantický `+/-` diff a Reject odešle do Hubu; Hub/hourly sync UFW nikdy automaticky neaplikuje.
 
 ### Node-RED manager
 

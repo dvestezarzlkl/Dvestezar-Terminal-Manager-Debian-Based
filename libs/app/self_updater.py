@@ -13,6 +13,7 @@ from typing import Iterator, Sequence
 from urllib.parse import quote
 
 from libs.app.plugin_manager import CATALOG_NAME as PLUGINS_CONFIG, PluginRegistry
+from libs.app.runtime_lock import touch_runtime_operation
 
 
 CORE_TOKEN_ID = "sys_apps"
@@ -122,6 +123,7 @@ class ApplicationUpdater:
     ) -> bool:
         print(f"\n--- {label} ---")
         print("$ " + shlex.join(list(cmd)))
+        touch_runtime_operation()
         try:
             proc = subprocess.run(
                 list(cmd),
@@ -132,6 +134,7 @@ class ApplicationUpdater:
         except OSError as exc:
             print(f"Command failed to start: {exc}")
             return False
+        touch_runtime_operation()
         if proc.returncode == 0:
             self.report.steps.append(label)
             return True
@@ -630,20 +633,25 @@ class ApplicationUpdater:
             return self._fail(f"{self.root} is not a Git working tree.")
         if not self._verify_clean_worktrees():
             return self.report
+        touch_runtime_operation()
         if not self._update_main_repository():
             return self.report
+        touch_runtime_operation()
 
         for path, token_id in MANDATORY_SUBMODULES.items():
             if not self._update_mandatory_submodule(path, token_id):
                 return self.report
+            touch_runtime_operation()
 
         for plugin_id, plugin in self._load_plugins().items():
             if not self._update_plugin(plugin_id, plugin):
                 return self.report
+            touch_runtime_operation()
 
         if not self._run_setup():
             return self.report
 
+        touch_runtime_operation()
         self.report.success = True
         return self.report
 

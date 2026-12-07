@@ -12,6 +12,7 @@ from libs.JBLibs.helper import loadLng, sleep_ms
 loadLng()
 
 from libs.app import cfg as app_cfg
+from libs.app.runtime_lock import runtime_operation
 from libs.app.policy_control import (
     PolicyControlError,
     clear_policy_decision,
@@ -89,7 +90,7 @@ _BEFORE6_RULES = Path("/etc/ufw/before6.rules")
 
 
 class menu(c_menu):
-    _VERSION_ = "0.14.0"
+    _VERSION_ = "0.14.1"
     ESC_is_quit = True
     minMenuWidth = 78
 
@@ -679,10 +680,11 @@ class menu(c_menu):
             if current_identity != preview_identity:
                 return onSelReturn().errRet(TXT_FW_APPLY_CENTRAL_CHANGED)
 
-            result = apply_local_config(
-                composed.config,
-                acknowledge=self._acknowledge_live_apply,
-            )
+            with runtime_operation("firewall.apply"):
+                result = apply_local_config(
+                    composed.config,
+                    acknowledge=self._acknowledge_live_apply,
+                )
         except (
             FirewallConfigError,
             FirewallPolicyError,

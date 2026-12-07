@@ -10,6 +10,8 @@ from libs.app.menus.app_30_ssh import security_policy as policy
 from libs.app.menus.app_30_ssh import totp_manager as totp
 from libs.app.menus.app_30_ssh import hub_provider as ssh_hub
 from libs.app.menus.app_30_ssh import menu_user_edit as user_menu
+from libs.app.menus.app_30_ssh import menu_network_lists as network_menu
+from libs.app.menus.app_30_ssh import menu_root_security as root_menu
 
 
 class NetworkListsTests(unittest.TestCase):
@@ -30,6 +32,162 @@ class NetworkListsTests(unittest.TestCase):
         cfg = network_lists.NetworkLists({"work": ("192.0.2.1/32",)})
         with self.assertRaises(network_lists.NetworkListError):
             cfg.resolve(("missing",), ())
+
+
+class NetworkListMenuTests(unittest.TestCase):
+    def test_top_level_rows_show_count_only(self):
+        cfg = network_lists.NetworkLists({
+            "work": tuple(f"192.0.2.{idx}/32" for idx in range(1, 21)),
+            "vpn": ("10.8.88.0/23",),
+        })
+        state = SimpleNamespace(
+            dirty=False,
+            hub_revision=13,
+            hub_hash="a" * 64,
+            last_error="",
+        )
+        screen = network_menu.menu_network_lists()
+        with (
+            patch.object(network_menu, "load_network_lists", return_value=cfg),
+            patch.object(network_menu, "load_state", return_value=state),
+        ):
+            screen.onShowMenu()
+
+        rows = [item for item in screen.menu if getattr(item, "data", None) in {"work", "vpn"}]
+        self.assertEqual(len(rows), 2)
+        by_name = {item.data: item for item in rows}
+        self.assertEqual(by_name["work"].atRight, "(20)")
+        self.assertEqual(by_name["vpn"].atRight, "(1)")
+        self.assertNotIn("192.0.2.", by_name["work"].atRight)
+
+    def test_edit_list_uses_shared_ip_cidr_editor_and_saves_result(self):
+        cfg = network_lists.NetworkLists({"work": ("192.0.2.10/32",)})
+        screen = network_menu.menu_network_lists()
+        selected = SimpleNamespace(data="work")
+        replacement = ("192.0.2.10/32", "198.51.100.0/24")
+        with (
+            patch.object(network_menu, "load_network_lists", return_value=cfg),
+            patch.object(
+                network_menu,
+                "edit_ip_cidr_list",
+                return_value=replacement,
+            ) as editor,
+            patch.object(network_menu, "save_network_lists") as save,
+            patch.object(screen, "_saved_and_sync", return_value="saved"),
+        ):
+            result = screen.edit_list(selected)
+
+        self.assertEqual(result, "saved")
+        editor.assert_called_once_with(
+            cfg.lists["work"],
+            title=network_menu.TXT_NETLIST_EDITOR_TITLE.format(name="work"),
+            allowEmpty=False,
+        )
+        saved_cfg = save.call_args.args[0]
+        self.assertEqual(saved_cfg.lists["work"], replacement)
+
+
+class RootPolicyMenuTests(unittest.TestCase):
+    def setUp(self):
+        self.networks = network_lists.NetworkLists({
+            "work": tuple(f"192.0.2.{idx}/32" for idx in range(1, 21)),
+            "vpn": ("10.8.88.0/23",),
+        })
+        self.policy = policy.RootSshPolicy(
+            enabled=True,
+            source_lists=("work",),
+            sources=("198.51.100.10/32", "203.0.113.10/32"),
+        )
+
+    def test_root_menu_shows_compact_counts(self):
+        screen = root_menu.menu_root_security()
+        resolved = self.networks.resolve(
+            self.policy.source_lists,
+            self.policy.sources,
+        )
+        with (
+            patch.object(root_menu, "load_policy", return_value=self.policy),
+            patch.object(root_menu, "load_network_lists", return_value=self.networks),
+            patch.object(root_menu, "resolve_sources", return_value=resolved),
+            patch.object(screen, "_live_status", return_value="OK"),
+        ):
+            screen.onShowMenu()
+
+        by_choice = {
+            item.choice: item
+            for item in screen.menu
+            if getattr(item, "choice", "")
+        }
+        self.assertEqual(
+            by_choice["lists"].atRight,
+            root_menu.TXT_ROOT_AVAILABLE_LIST_COUNT.format(count=2),
+        )
+        self.assertEqual(
+            by_choice["refs"].atRight,
+            root_menu.TXT_ROOT_SELECTED_LIST_COUNT.format(count=1),
+        )
+        self.assertEqual(
+            by_choice["direct"].atRight,
+            root_menu.TXT_ROOT_CIDR_COUNT.format(count=2),
+        )
+        self.assertNotIn("192.0.2.", by_choice["refs"].atRight)
+
+    def test_direct_sources_use_shared_ip_cidr_editor(self):
+        screen = root_menu.menu_root_security()
+        replacement = ("198.51.100.10/32", "2001:db8::1/128")
+        with (
+            patch.object(root_menu, "load_policy", return_value=self.policy),
+            patch.object(
+                root_menu,
+                "edit_ip_cidr_list",
+                return_value=replacement,
+            ) as editor,
+            patch.object(root_menu, "resolve_sources"),
+            patch.object(root_menu, "save_policy") as save,
+        ):
+            result = screen.edit_direct(SimpleNamespace())
+
+        self.assertIsNotNone(result)
+        editor.assert_called_once_with(
+            self.policy.sources,
+            title=root_menu.TXT_ROOT_EDIT_DIRECT,
+            allowEmpty=True,
+        )
+        saved = save.call_args.args[0]
+        self.assertEqual(saved.sources, replacement)
+        self.assertEqual(saved.source_lists, self.policy.source_lists)
+
+    def test_named_list_refs_use_select_toggle_and_save(self):
+        screen = root_menu.menu_root_security()
+        toggle_vpn = SimpleNamespace(
+            item=root_menu.select_item(
+                "vpn",
+                data=("toggle", "vpn"),
+            )
+        )
+        save_choice = SimpleNamespace(
+            item=root_menu.select_item(
+                "save",
+                data=("save", None),
+            )
+        )
+        with (
+            patch.object(root_menu, "load_policy", return_value=self.policy),
+            patch.object(root_menu, "load_network_lists", return_value=self.networks),
+            patch.object(
+                root_menu,
+                "select",
+                side_effect=[toggle_vpn, save_choice],
+            ),
+            patch.object(root_menu, "resolve_sources"),
+            patch.object(root_menu, "save_policy") as save,
+        ):
+            result = screen.edit_refs(SimpleNamespace())
+
+        self.assertIsNotNone(result)
+        saved = save.call_args.args[0]
+        self.assertEqual(saved.source_lists, ("vpn", "work"))
+        self.assertEqual(saved.sources, self.policy.sources)
 
 
 class RootPolicyTests(unittest.TestCase):

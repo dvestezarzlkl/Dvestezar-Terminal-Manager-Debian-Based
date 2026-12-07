@@ -7,6 +7,7 @@ from typing import Callable, Optional
 
 from libs.JBLibs.helper import getLogger
 from libs.app.service_host import configured_service_host
+from libs.app.runtime_lock import touch_runtime_operation, tracked_operation
 
 from .core_provider import collect_host_snapshot
 from .database import HubDatabase
@@ -176,6 +177,7 @@ class HubRuntime:
                 machine_id=machine_id,
             )
         )
+        touch_runtime_operation()
         log.info(
             "SysApps Hub provider %s collection: done in %.3fs (%d item(s))",
             key,
@@ -195,6 +197,7 @@ class HubRuntime:
         sync_started = perf_counter()
         log.info("SysApps Hub provider %s database sync: start", key)
         result = database.sync_provider(machine_id, snapshot)
+        touch_runtime_operation()
         log.info(
             "SysApps Hub provider %s database sync: done in %.3fs",
             key,
@@ -217,6 +220,7 @@ class HubRuntime:
                 snapshot,
                 result.remote_updates,
             )
+            touch_runtime_operation()
             log.info(
                 "SysApps Hub provider %s remote apply/cache + ack: done in %.3fs",
                 key,
@@ -230,6 +234,7 @@ class HubRuntime:
         )
         return result.item_count
 
+    @tracked_operation("hub.sync")
     def sync_all_locked(
         self,
         progress: Callable[[int, int, str], None] | None = None,
@@ -280,6 +285,7 @@ class HubRuntime:
             phase_started = perf_counter()
             log.info("SysApps Hub core database sync: start")
             database.sync_core(host)
+            touch_runtime_operation()
             log.info(
                 "SysApps Hub core database sync: done in %.3fs",
                 perf_counter() - phase_started,
@@ -303,6 +309,7 @@ class HubRuntime:
                     key,
                     registration,
                 )
+                touch_runtime_operation()
             except Exception as exc:
                 warning = f"Provider {key}: {exc}"
                 report.warnings.append(warning)
@@ -388,6 +395,7 @@ class HubRuntime:
         if not ok:
             log.warning("Best-effort SysApps Hub sync skipped/failed for %s: %s", key, error)
 
+    @tracked_operation("hub.network-lists.sync")
     def sync_network_lists_now(self) -> tuple[bool, str]:
         """Explicitly reconcile the shared network-list cache with Hub.
 
@@ -399,11 +407,13 @@ class HubRuntime:
         try:
             with hub_sync_lock():
                 _, database = self._ready_database()
+                touch_runtime_operation()
                 if self.status.schema_version < 13:
                     return False, "Shared network lists require Hub schema 13."
 
                 host = collect_host_snapshot()
                 database.sync_core(host)
+                touch_runtime_operation()
 
                 from libs.app.hub.models import HubNetworkList
                 from libs.app.network_lists import load as load_network_lists
@@ -418,6 +428,7 @@ class HubRuntime:
                 local = load_network_lists()
                 state = load_state()
                 central = database.get_shared_network_lists()
+                touch_runtime_operation()
                 should_publish = state.dirty or is_untracked_local_state(
                     state,
                     local,
@@ -449,6 +460,7 @@ class HubRuntime:
                         updated_by=f"host:{host.machine_id}",
                     )
                     mark_synced(update)
+                    touch_runtime_operation()
                     self.last_sync_at = datetime.now().astimezone()
                     self.refresh_status()
                     return True, (
@@ -465,6 +477,7 @@ class HubRuntime:
                     "network_lists",
                     registration,
                 )
+                touch_runtime_operation()
                 self.last_sync_at = datetime.now().astimezone()
                 self.refresh_status()
                 return True, f"Synchronized {count} shared network list(s)."

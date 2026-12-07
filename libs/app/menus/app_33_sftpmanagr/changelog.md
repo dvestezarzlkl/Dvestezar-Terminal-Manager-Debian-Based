@@ -1,5 +1,9 @@
 # SFTP Manager Changelog
 
+## 1.3.6
+
+- DIAG Apply je obalen společným SysApps runtime operation trackerem `sftp.apply`, takže interaktivní single-instance recovery pozná, že předchozí proces právě provádí systémovou synchronizaci. Samotná SFTP Apply/rollback logika se nemění.
+
 ## 1.3.2
 
 - FIX top-level počet mountpointů používá stejný local+template resolver jako user detail, takže template-only uživatel už není zobrazen jako `mountpointy:0`.

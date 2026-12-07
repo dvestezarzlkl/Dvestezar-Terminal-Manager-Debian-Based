@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.21.1
+
+- UX SSH Manager 1.3.1 převádí sdílené síťové seznamy na společný JBLibs 1.2.41 `edit_ip_cidr_list()`: jednotlivé IP/CIDR se přidávají a mažou samostatně, Save vrací normalizovaný tuple a top-level menu zobrazuje pouze počet položek místo dlouhého seznamu adres.
+- UX Root SSH source policy už nepoužívá CSV textové inputy. Pojmenované seznamy se vybírají přes standardní `select()` toggle přehled s počtem CIDR; přímé zdroje používají stejný sdílený IP/CIDR editor. Parent menu i hlavička zobrazují kompaktní počty `selected lists / CIDR`, `direct CIDR` a `resolved CIDR`.
+- FIX interaktivní single-instance guard zůstává založený na autoritativním `flock`, ale lock metadata nyní obsahují PID/start identity/session/TTY a sledovanou operaci s heartbeat. Při blokaci se zobrazí standardní `select()` recovery menu místo neurčitého `App running in another instance`.
+- SAFETY recovery nabízí Soft stop (`SIGTERM`) a po potvrzení Force kill (`SIGKILL`) pouze pro znovu ověřený stejný SysApps PID+start identity držící tentýž lock. Čerstvý operation heartbeat (<5 min) kill volby zablokuje; žádný proces se neukončuje automaticky.
+- DIAG interaktivní operation heartbeat sleduje minimálně Hub sync, network-list sync, SysApps Update, SFTP Apply, Firewall Apply a root SSH Apply. Headless Hub sync používá vlastní lock a interaktivní runtime tracker je pro něj no-op.
+- UPD Firewall Manager 0.14.1 a SFTP Manager 1.3.6 pouze doplňují operation tracking kolem existujících Apply cest; jejich vlastní apply/rollback semantika se nemění.
+- TEST regrese pokrývají PID/start guard, heartbeat freshness, standardní select/confirm recovery UI, count-only network-list menu, shared IP/CIDR editor integration a root-policy select/IP editor UX.
+
 ## v2.21.0
 
 - ADD společná SysApps policy-control vrstva eviduje lokální rozhodnutí nad konkrétním `policy_hash + revision` a poskytuje omezený sémantický diff. Policy modul sám nic neaplikuje; mutaci runtime dál vlastní konkrétní manager.

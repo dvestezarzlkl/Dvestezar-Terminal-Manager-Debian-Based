@@ -23,6 +23,7 @@ from uuid import uuid4
 from libs.JBLibs.session_ack import clear_pending_ack, create_pending_ack
 from libs.JBLibs.ssh_security import authorized_key_count, inspect_admin_accounts
 from libs.app.network_lists import NetworkListError, load as load_network_lists
+from libs.app.runtime_lock import touch_runtime_operation
 
 
 class RootSshPolicyError(RuntimeError):
@@ -327,6 +328,7 @@ def apply_root_policy(
     env: Mapping[str, str] | None = None,
 ) -> ApplyResult:
     preflight(policy, env=env)
+    touch_runtime_operation()
     candidate = render_root_sshd(policy)
     current = ""
     if paths.managed_sshd.is_file() and not paths.managed_sshd.is_symlink():
@@ -339,6 +341,7 @@ def apply_root_policy(
     unit, expires = _arm_rollback(
         paths, backup, existed, seconds=rollback_seconds, runner=runner
     )
+    touch_runtime_operation()
     token = ""
     mutation_started = False
     try:
@@ -354,7 +357,9 @@ def apply_root_policy(
         mutation_started = True
         runner(["sshd", "-t"], check=True, timeout=15)
         validate_effective(policy, runner=runner)
+        touch_runtime_operation()
         _reload_sshd(runner=runner)
+        touch_runtime_operation()
         if not acknowledge(token, expires):
             _restore(paths, backup, existed, runner=runner)
             _cancel_rollback(unit, runner=runner)
@@ -363,6 +368,7 @@ def apply_root_policy(
         if sha256(live.encode("utf-8")).digest() != sha256(candidate.encode("utf-8")).digest():
             raise RootSshPolicyError("Managed sshd configuration changed before finalization.")
         validate_effective(policy, runner=runner)
+        touch_runtime_operation()
         _cancel_rollback(unit, runner=runner)
         return ApplyResult("APPLIED", str(backup))
     except Exception:

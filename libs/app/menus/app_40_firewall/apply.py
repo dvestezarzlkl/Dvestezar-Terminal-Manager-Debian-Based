@@ -5,6 +5,8 @@ live UFW enable/reload/disable commands. Hub collectors must never import it.
 """
 from __future__ import annotations
 
+from libs.app.runtime_lock import touch_runtime_operation
+
 from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -336,6 +338,7 @@ def delete_numbered_ufw_rule(
             "UFW rule list changed after selection; reload the list and choose again."
         )
 
+    touch_runtime_operation()
     ssh_paths = _discover_ssh_paths(runner=runner)
     require_ack = native_rule_requires_ssh_ack(rule.text, ssh_paths)
     ufw = _binary("ufw")
@@ -373,6 +376,7 @@ def delete_numbered_ufw_rule(
             check=True,
             timeout=30,
         )
+        touch_runtime_operation()
         mutation_started = True
 
         remaining = list_numbered_ufw_rules(runner=runner)
@@ -819,6 +823,7 @@ def apply_local_config(
     assert before4 is not None
     try:
         plan = build_apply_plan(config, before4=before4, before6=before6)
+        touch_runtime_operation()
     except FirewallPolicyError as exc:
         raise FirewallApplyError(str(exc)) from exc
 
@@ -850,6 +855,7 @@ def apply_local_config(
         seconds=rollback_seconds,
         runner=runner,
     )
+    touch_runtime_operation()
     ssh_paths = _discover_ssh_paths(runner=runner)
     require_ack = (
         not was_active
@@ -883,6 +889,7 @@ def apply_local_config(
         if plan.ipv6 is not None and plan.ipv6.changed:
             mutation_started = True
             _atomic_replace(paths.before6, plan.ipv6.content)
+        touch_runtime_operation()
 
         runner(
             [ufw, "--dry-run", "reload"]
@@ -891,6 +898,7 @@ def apply_local_config(
             check=True,
             timeout=30,
         )
+        touch_runtime_operation()
         mutation_started = True
         runner(
             [ufw, "reload"] if was_active else [ufw, "--force", "enable"],
@@ -899,6 +907,7 @@ def apply_local_config(
         )
         if inspect_ufw_service().status != "active":
             raise FirewallApplyError("UFW did not become/remain active after Apply.")
+        touch_runtime_operation()
 
         accepted = (
             bool(acknowledge(token, rollback_expires_at))
@@ -934,6 +943,7 @@ def apply_local_config(
             )
 
         _save_state(paths, config, plan, backup=backup)
+        touch_runtime_operation()
         return ApplyResult("APPLIED", plan.changed, not was_active, str(backup))
     except Exception:
         _cancel_rollback(unit, runner=runner)

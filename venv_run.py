@@ -90,14 +90,11 @@ if not is_venv():
 # Zajištění spuštění jako root
 check_root_user()
 
-# Zajištění jediného běhu aplikace
-lock_file_path = "/tmp/jb_sys_apps.lock"
-import fcntl
-try:
-    lock_file = open(lock_file_path, 'w')
-    fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-except BlockingIOError:
-    print("App running in another instance - exiting")
+# Zajištění jediného interaktivního běhu aplikace. flock zůstává autorita;
+# metadata slouží pouze pro diagnostiku a explicitní guarded recovery.
+from libs.app.runtime_lock import acquire_interactive_lock_with_recovery
+_interactive_lock = acquire_interactive_lock_with_recovery()
+if _interactive_lock is None:
     sys.exit(1)
 log.info("Startup bootstrap runtime preflight: done in %.3fs", perf_counter() - _preflight_started)
 
@@ -125,8 +122,11 @@ try:
             ok,
         )
 finally:
-    reset()
-    log.info("***** End *****\n\n")
-    if ok:
-        cls()
-    print("End")
+    try:
+        reset()
+        log.info("***** End *****\n\n")
+        if ok:
+            cls()
+        print("End")
+    finally:
+        _interactive_lock.close()

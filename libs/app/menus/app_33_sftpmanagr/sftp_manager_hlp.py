@@ -24,6 +24,7 @@ from libs.JBLibs.sftp.ssh import restart_sshd
 from libs.JBLibs.term import text_color, en_color
 from libs.JBLibs.archive_backup import get_backup_stats
 from libs.app import cfg as app_cfg
+from libs.app.runtime_lock import touch_runtime_operation
 from libs.app import mail_hlp
 
 log = getLogger("sftpprs")
@@ -1034,6 +1035,7 @@ def apply_changes(cfg: Optional[Dict] = None, save: bool = False) -> Tuple[bool,
 
     log.info("Checking configuration validity before applying...")
     ok, msg = check_config_valid(cfg)
+    touch_runtime_operation()
     if not ok:
         return False, TXT_SFTP_HLP_CONFIG_VALIDATION_FAILED.format(error=msg)
 
@@ -1054,6 +1056,7 @@ def apply_changes(cfg: Optional[Dict] = None, save: bool = False) -> Tuple[bool,
         log.info("Applying configuration via sftpmanager lib from in-memory desired state.")
         create_errors: List[str] = []
         created_users = createUserFromJson(cfg=cfg, errors_out=create_errors)
+        touch_runtime_operation()
         expected_users = len(cfg.get("users", []))
         if not created_users:
             detail = create_errors[-1] if create_errors else TXT_SFTP_HLP_NO_USERS_PROCESSED
@@ -1071,6 +1074,7 @@ def apply_changes(cfg: Optional[Dict] = None, save: bool = False) -> Tuple[bool,
     finally:
         transaction_ok = smbHelp.endBatch()
 
+    touch_runtime_operation()
     if not transaction_ok:
         transaction_error = smbHelp.lastError
         if isinstance(transaction_error, ManagedCIFSTargetNotEmptyError):
@@ -1096,13 +1100,16 @@ def apply_changes(cfg: Optional[Dict] = None, save: bool = False) -> Tuple[bool,
     except Exception as e:
         return False, TXT_SFTP_HLP_APPLY_FAILED.format(error=e)
 
+    touch_runtime_operation()
     log.info("Restarting sshd after SFTP configuration changes...")
     if not restart_sshd():
         return False, TXT_SFTP_HLP_SSHD_RESTART_FAILED
+    touch_runtime_operation()
 
     if save:
         try:
             save_config(cfg, cfg_path)
+            touch_runtime_operation()
         except Exception as e:
             return False, TXT_SFTP_HLP_SAVE_CONFIG_FAILED.format(error=e)
 
