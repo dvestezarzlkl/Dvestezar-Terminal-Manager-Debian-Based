@@ -245,6 +245,15 @@ class SshSecurityDatabaseTests(unittest.TestCase):
         self.assertEqual(params, ("WARN",))
 
 
+    def test_central_list_rejects_unknown_risk_filter(self):
+        cursor = _Cursor()
+        connection = self._bind(cursor)
+        with self.assertRaisesRegex(ValueError, "risk filter"):
+            self.db.list_ssh_security_accounts("danger")
+        self.assertEqual(cursor.execute_calls, [])
+        self.assertEqual(connection.commits, 0)
+
+
 class SshSecurityMenuTests(unittest.TestCase):
     def test_local_admin_table_pages_by_25(self):
         screen = admin_menu.menu_admin_security()
