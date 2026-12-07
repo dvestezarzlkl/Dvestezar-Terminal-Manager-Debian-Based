@@ -62,6 +62,33 @@ class HubFirewallCentralPolicyTests(unittest.TestCase):
             ),
         )
 
+    def test_host_state_reports_rejected_only_for_exact_desired_revision(self):
+        from libs.app.hub.models import HubFirewallPolicyHostState
+
+        rejected = HubFirewallPolicyHostState(
+            machine_id="machine-a",
+            hostname="host-a",
+            desired_hash="a" * 64,
+            desired_revision=12,
+            delivered_hash="a" * 64,
+            delivered_revision=12,
+            applied_hash="b" * 64,
+            applied_revision=11,
+            decision_status="rejected",
+            decision_hash="a" * 64,
+            decision_revision=12,
+            decision_reason="Would remove maintenance access",
+        )
+        self.assertEqual(rejected.state, "rejected")
+        self.assertEqual(
+            replace(rejected, decision_revision=11).state,
+            "waiting_for_apply",
+        )
+        self.assertEqual(
+            replace(rejected, decision_hash="c" * 64).state,
+            "waiting_for_apply",
+        )
+
     def test_policy_hash_ignores_delivery_metadata_but_tracks_policy_content(self):
         update = self._update()
         first = firewall_policy_hash(update)
@@ -89,6 +116,10 @@ class HubFirewallCentralPolicyTests(unittest.TestCase):
             provider, "load_central_policy_update", return_value=update
         ), patch.object(
             provider,
+            "load_policy_decision",
+            return_value=None,
+        ), patch.object(
+            provider,
             "load_central_apply_state",
             return_value=SimpleNamespace(
                 applied_hash=update.policy_hash,
@@ -111,6 +142,43 @@ class HubFirewallCentralPolicyTests(unittest.TestCase):
         self.assertEqual(status.applied_hash, update.policy_hash)
         self.assertEqual(status.apply_status, "applied")
         self.assertEqual(status.applied_at.tzinfo, timezone.utc)
+
+    def test_provider_reports_matching_local_rejection(self):
+        update = replace(
+            self._update(),
+            policy_hash=firewall_policy_hash(self._update()),
+        )
+        decision = SimpleNamespace(
+            status="rejected",
+            policy_hash=update.policy_hash,
+            policy_revision=update.policy_revision,
+            reason="Would remove maintenance access",
+            decided_at="2026-12-07T12:00:00+00:00",
+        )
+        with patch.object(
+            provider, "load_central_policy_update", return_value=update
+        ), patch.object(
+            provider, "load_policy_decision", return_value=decision
+        ), patch.object(
+            provider,
+            "load_central_apply_state",
+            return_value=SimpleNamespace(
+                applied_hash="",
+                applied_revision=0,
+                applied_at="",
+                status="unknown",
+                last_error="",
+            ),
+        ):
+            snapshot = provider.hub_collect(
+                HubContext(datetime.now(timezone.utc), "machine-a")
+            )
+        status = snapshot.items[0]
+        self.assertEqual(status.decision_status, "rejected")
+        self.assertEqual(status.decision_hash, update.policy_hash)
+        self.assertEqual(status.decision_revision, 7)
+        self.assertEqual(status.decision_reason, "Would remove maintenance access")
+        self.assertEqual(status.decision_at.tzinfo, timezone.utc)
 
     def test_central_policy_cache_v2_is_private_atomic_and_hashed(self):
         update = self._update()

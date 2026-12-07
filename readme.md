@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager - Debian Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.20.0
+v2.21.0
 
 [ENG](readme_en.md)
 
@@ -46,7 +46,7 @@ Hlavní menu automaticky načte každý plugin, který obsahuje `menu.py`, takž
 - ruční Apply vytváří zálohu, předem aktivuje nezávislý systemd rollback, provede syntax/dry-run validaci, atomický zápis a teprve potom `ufw reload` nebo chráněné `ufw enable`
 - po živé změně musí správce potvrdit, že správcovské spojení stále funguje; bez potvrzení nebo při chybě se automaticky obnoví původní soubory i active/inactive stav
 - aktivní firewall s `NO_CHANGE` se nereadloaduje; Disable je samostatná potvrzovaná akce
-- Hub schema 008 synchronizuje host-local VPN servery a pravidla, ale Hub/hourly sync UFW nikdy automaticky neaplikuje; central/group/all zůstávají mimo vlastnictví host collectoru
+- Hub schema 008 synchronizuje host-local VPN servery a pravidla; schema 010 drží desired/delivered/applied central policy a schema 012 také lokální Reject rozhodnutí. Firewall Manager 0.14.0 ukáže před Apply přesný sémantický `+/-` diff a Reject odešle do Hubu; Hub/hourly sync UFW nikdy automaticky neaplikuje.
 
 ### Node-RED manager
 
@@ -62,7 +62,7 @@ Hlavní menu automaticky načte každý plugin, který obsahuje `menu.py`, takž
 
 - read-only přehled administrátorských účtů (root/UID0/sudo), skutečných `authorized_keys`, stavu hesla, Google Authenticator/PAM a efektivní `sshd -T -C` autentizace
 - root používá existující detail uživatele, ale destruktivní user/sudo/dialout operace a stará nechráněná změna SSH politiky jsou pro root blokované
-- pojmenované sdílené IPv4/IPv6 CIDR seznamy (např. práce/domov/VPN) a chráněná root source-policy: key-only z allowlistu, mimo něj root SSH zakázané
+- pojmenované sdílené IPv4/IPv6 CIDR seznamy (např. práce/domov/VPN) jsou od schema 013 centrálně verzované přes Hub s lokální cache, optimistic revision ochranou a explicitním `Sync now`; jejich synchronizace sama nikdy neaplikuje SSH ani UFW. Root source-policy zůstává key-only z allowlistu a mimo něj root SSH zakázané
 - root policy se aplikuje pouze přes `sshd -t` + `sshd -T -C`, předem aktivovaný systemd rollback a potvrzení z nového přímého root SSH spojení
 - volitelná instalace a per-user správa Google Authenticator/TOTP; aktivace používá izolovanou skupinu `jb-ssh-totp`, takže běžné SSH/SFTP účty zůstávají na původním PAM `common-auth`
 - administrátorský audit je tabulkový, stránkovaný po 25 a filtrovatelný; krátké stavy `LOCK/SET/NONE/N/A`, `K/P/I/M/R` a `OK/WARN/CRIT/UNK` dávají rychlý přehled bez duplicitního výpisu

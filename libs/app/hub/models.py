@@ -116,6 +116,31 @@ class HubCentralFirewallRule:
 
 
 @dataclass(frozen=True)
+class HubNetworkList:
+    name: str
+    networks: tuple[str, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class HubNetworkListsUpdate:
+    revision: int
+    generated_at: datetime
+    policy_hash: str = ""
+    lists: tuple[HubNetworkList, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class HubNetworkListsStatus:
+    local_hash: str = ""
+    hub_revision: int = 0
+    hub_hash: str = ""
+    dirty: bool = False
+    untracked: bool = False
+    last_error: str = ""
+    lists: tuple[HubNetworkList, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
 class HubFirewallPolicyUpdate:
     machine_id: str
     group_id: Optional[int]
@@ -135,6 +160,11 @@ class HubFirewallPolicyStatus:
     apply_status: str = "unknown"
     applied_at: Optional[datetime] = None
     last_error: str = ""
+    decision_status: str = "none"
+    decision_hash: str = ""
+    decision_revision: int = 0
+    decision_reason: str = ""
+    decision_at: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -153,12 +183,23 @@ class HubFirewallPolicyHostState:
     apply_status: str = "unknown"
     apply_error: str = ""
     reported_at: Optional[datetime] = None
+    decision_status: str = "none"
+    decision_hash: str = ""
+    decision_revision: int = 0
+    decision_reason: str = ""
+    decision_at: Optional[datetime] = None
 
     @property
     def state(self) -> str:
         if self.desired_hash and self.desired_hash != self.delivered_hash:
             return "waiting_for_delivery"
         if self.desired_hash and self.desired_hash != self.applied_hash:
+            if (
+                self.decision_status == "rejected"
+                and self.decision_hash == self.desired_hash
+                and self.decision_revision == self.desired_revision
+            ):
+                return "rejected"
             if self.apply_status in {"failed", "rolled_back"}:
                 return self.apply_status
             return "waiting_for_apply"
@@ -305,9 +346,10 @@ HubProviderItem = (
     | HubFirewallVpnServer
     | HubFirewallRule
     | HubFirewallPolicyStatus
+    | HubNetworkListsStatus
     | HubSshSecurityAccount
 )
-HubRemoteUpdate = HubDiskNameUpdate | HubFirewallPolicyUpdate
+HubRemoteUpdate = HubDiskNameUpdate | HubFirewallPolicyUpdate | HubNetworkListsUpdate
 
 
 @dataclass(frozen=True)

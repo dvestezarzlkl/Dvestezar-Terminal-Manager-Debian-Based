@@ -72,7 +72,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
     def test_active_menu_prioritizes_edit_and_explicit_guarded_runtime_actions(self):
         self.assertEqual(firewall_menu._HUB_PROVIDER_KEY_, "ufw")
         self.assertTrue(callable(firewall_menu.hub_collect))
-        self.assertEqual(firewall_menu.menu._VERSION_, "0.13.1")
+        self.assertEqual(firewall_menu.menu._VERSION_, "0.14.0")
         screen = firewall_menu.menu()
         with patch.object(
             firewall_menu,
@@ -90,7 +90,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
         self.assertEqual(actionable[0].choice, "e")
         self.assertEqual(
             [item.choice for item in actionable],
-            ["e", "n", "a", "d", "u", "i", "s", "p", "c", "l"],
+            ["e", "n", "a", "v", "r", "d", "u", "i", "s", "p", "c", "l"],
         )
         apply_item = next(item for item in actionable if item.choice == "a")
         self.assertEqual(apply_item.atRight, "UP TO DATE")
@@ -178,7 +178,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
             ctx.fnPrefix = kwargs["fnPrefix"]
             header_rows = list(kwargs["header"](ctx))
             self.assertIn(
-                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.13.1"), "c"),
+                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.14.0"), "c"),
                 header_rows,
             )
             self.assertIn(
@@ -249,6 +249,8 @@ class HubFirewallCollectorTests(unittest.TestCase):
         ) as preview, patch.object(
             screen, "_print_preview"
         ) as render, patch.object(
+            screen, "_print_pending_diff"
+        ) as render_diff, patch.object(
             firewall_menu, "confirm", return_value=False
         ) as ask, patch.object(
             firewall_menu, "apply_local_config"
@@ -258,6 +260,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
         compose.assert_called_once()
         preview.assert_called_once_with(cfg)
         render.assert_called_once_with(compiled, result4, None)
+        render_diff.assert_called_once_with(result4, None)
         ask.assert_called_once()
         apply.assert_not_called()
 
@@ -297,6 +300,8 @@ class HubFirewallCollectorTests(unittest.TestCase):
         ), patch.object(
             screen, "_print_preview"
         ), patch.object(
+            screen, "_print_pending_diff"
+        ), patch.object(
             firewall_menu, "confirm", return_value=True
         ), patch.object(
             firewall_menu, "apply_local_config"
@@ -335,6 +340,8 @@ class HubFirewallCollectorTests(unittest.TestCase):
             return_value=(compiled, result4, None),
         ), patch.object(
             screen, "_print_preview"
+        ), patch.object(
+            screen, "_print_pending_diff"
         ), patch.object(
             firewall_menu, "confirm"
         ) as ask, patch.object(
@@ -382,6 +389,8 @@ class HubFirewallCollectorTests(unittest.TestCase):
             return_value=(compiled, result4, None),
         ), patch.object(
             screen, "_print_preview"
+        ), patch.object(
+            screen, "_print_pending_diff"
         ), patch.object(
             firewall_menu, "confirm", return_value=True
         ), patch.object(

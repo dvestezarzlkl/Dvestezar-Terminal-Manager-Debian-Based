@@ -57,6 +57,8 @@ class CandidateResult:
     desired_hash: str
     current_rules: int
     desired_rules: int
+    current_blocks: tuple[DesiredBlock, ...]
+    desired_blocks: tuple[DesiredBlock, ...]
 
 
 def managed_digest(blocks: Iterable[DesiredBlock]) -> str:
@@ -316,6 +318,8 @@ def build_candidate(
             desired_hash,
             current_rule_count,
             desired_rule_count,
+            tuple(current_blocks),
+            desired,
         )
 
     lines = current.splitlines()
@@ -407,4 +411,6 @@ def build_candidate(
         desired_hash,
         current_rule_count,
         desired_rule_count,
+        tuple(current_blocks),
+        desired,
     )

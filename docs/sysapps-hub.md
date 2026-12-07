@@ -50,6 +50,8 @@ Aktuální migrace:
 - `009_firewall_rule_order.sql`: explicitní `position` pro deterministické pořadí central policy.
 - `010_firewall_policy_state.sql`: central policy revision metadata a per-host desired/delivered/applied stav pro bezpečný web/UI lifecycle bez vzdáleného Apply.
 - `011_ssh_security_accounts.sql`: sanitizovaný per-host/per-user efektivní SSH administrátorský audit a risk metadata bez secrets.
+- `012_policy_host_decisions.sql`: obecná per-host evidence lokálního Apply/Reject rozhodnutí nad konkrétním policy hash+revision.
+- `013_network_lists.sql`: centrálně verzované pojmenované IPv4/IPv6 CIDR seznamy a revision metadata.
 
 ## Datové sady
 
@@ -65,6 +67,8 @@ Aktuální migrace:
 - `firewall_policy_meta`: globální central writer revision a audit identity posledního writeru.
 - `firewall_policy_host_state`: pro každý host desired/delivered/applied hash+revision+čas, poslední Apply status/error; tento stav je určen i pro budoucí web UI.
 - `ssh_security_accounts`: sanitizovaný efektivní SSH stav administrátorských účtů hostu včetně role, key count, password/TOTP stavu, efektivních autentizačních metod a risk klasifikace.
+- `policy_host_decisions`: aktuální lokální rozhodnutí konkrétního hostu nad přesným `policy_key + hash + revision`, dnes zejména Reject centrální firewall revize.
+- `network_lists_meta` / `network_lists`: globální revision a centrální katalog pojmenovaných IPv4/IPv6 CIDR seznamů používaných SSH i Firewallem.
 
 Pole `hosts.name` a `hosts.description` jsou **user-owned**, v budoucím centrálním UI editovatelná, ale lokální SysApps je nikdy neposílá ani nepřepisuje. `name = NULL` znamená zobrazit `COALESCE(NULLIF(name,''),NULLIF(fqdn,''),hostname)`; FQDN se tedy nekopíruje do uživatelského názvu. `description` ukládá surový Markdown jako `TEXT`, při převodu do HTML jej UI musí bezpečně sanitizovat. Pole `auto_sync_enabled` hlásí skutečný stav `systemctl is-enabled jb-sysapps-hub.timer`, nikoli legacy `HUB_AUTO_SYNC`, a samo neprokazuje úspěšný hodinový běh. Při chybě detekce je hodnota neznámá (`NULL`) a dříve známá hodnota v DB se nemaže. Při změně režimu přes menu proběhne best-effort synchronizace core inventáře, aby vypnutí timeru nezůstalo bez zpětné aktualizace.
 
@@ -89,6 +93,20 @@ Per-host stav:
 - failed/rolled_back nikdy neposune `applied_hash`.
 
 Delivery ACK vzniká až po úspěšném lokálním validovaném atomickém cache zápisu. Web/Hub/timer nemá a nesmí získat endpoint/capability pro UFW Apply/reload/enable/disable ani pro fresh-SSH token. Jedinou aktivační cestou je explicitní lokální Firewall Manager Apply na cílovém hostu se stávajícím preview/backup/rollback/dry-run/token guardem. Detailní UI kontrakt je v [firewall-central-policy-ui-contract.md](firewall-central-policy-ui-contract.md).
+
+### Policy rozhodnutí a Reject (schema 012)
+
+Schema 012 je společná vrstva pro lokální rozhodnutí nad centrálním desired-state. Rozhodnutí je vždy vázané na přesný `policy_key + policy_hash + policy_revision`. Firewall Manager může aktuální doručenou revizi lokálně odmítnout s povinným důvodem; Hub potom stav hostu zobrazí jako `rejected`, ale centrální desired pravidla se nemažou ani neupravují. Jakmile vznikne nová revize nebo hash, starý Reject se na ni nevztahuje a host je znovu `waiting_for_apply`.
+
+Reject není vzdálený bezpečnostní zásah. Nevolá UFW, sshd, PAM ani rollback/ACK mechaniku. Úspěšný lokální Apply aktuální revize příslušné Reject rozhodnutí vyčistí.
+
+### Sdílené síťové seznamy (schema 013)
+
+Schema 013 drží jednu centrální revision pojmenovaných IPv4/IPv6 CIDR seznamů, například `work`, `home` a `vpn`. Runtime konzumenti dál čtou lokální `/etc/jb_sys_apps/network_lists.json`; Hub synchronizace pouze bezpečně aktualizuje tuto cache a samostatná metadata `network_lists_hub_state.json`.
+
+Lokální edit seznamu nejprve uloží funkční lokální konfiguraci, označí ji jako `dirty` a best-effort ji publikuje do Hubu s `expected_revision`. Pokud mezitím centrální revision pokročila, publish skončí konfliktem a **nepřepíše** ani novější Hub data ani lokální neodeslanou změnu. Explicitní `Sync now` synchronizuje pouze dataset síťových seznamů, nikoli celý Hub.
+
+Změna nebo synchronizace seznamu sama nikdy neaktivuje root SSH source-policy ani UFW pravidla. Tyto subsystémy pouze následně uvidí změněný desired vstup a jejich vlastní lokální preview/guarded Apply zůstává povinný.
 
 ### SSH security inventář (schema 011)
 

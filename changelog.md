@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.21.0
+
+- ADD společná SysApps policy-control vrstva eviduje lokální rozhodnutí nad konkrétním `policy_hash + revision` a poskytuje omezený sémantický diff. Policy modul sám nic neaplikuje; mutaci runtime dál vlastní konkrétní manager.
+- ADD Hub schema 012 `policy_host_decisions` ukládá per-host Reject rozhodnutí s důvodem, časem a přesnou identitou revize. Firewall Hub stav rozlišuje `rejected` pouze pokud rozhodnutí odpovídá aktuálnímu desired hash+revision; nová revize se proto znovu objeví jako čekající.
+- UX Firewall Manager 0.14.0 před guarded Apply zobrazuje přesný sémantický `+/-` rozdíl SysApps-owned IPv4/IPv6 pravidel, nabízí samostatný read-only detail a explicitní Reject aktuální centrální revize s povinným důvodem. Reject nemění UFW ani centrální desired policy.
+- SAFETY stávající guarded UFW Apply/rollback/fresh-SSH ACK zůstává jedinou aktivační cestou. Hub, timer, web ani synchronizace nemají remote Apply.
+- ADD Hub schema 013 centrálně verzovuje pojmenované IPv4/IPv6 CIDR seznamy `work/home/vpn/...`. Lokální `/etc/jb_sys_apps/network_lists.json` zůstává runtime cache; sync metadata jsou oddělená, takže starý formát seznamů a jejich současní konzumenti se nemění.
+- ADD SSH Manager 1.3.0 zobrazuje stav síťových seznamů `SYNCED / LOCAL CHANGES PENDING / LOCAL ONLY`, po lokální editaci provede best-effort publish do Hubu a nabízí samostatný `Sync now` pouze pro tento dataset. Push používá optimistic expected revision; při konfliktu se nepřepíše Hub ani lokální neodeslaná změna.
+- SAFETY synchronizace síťových seznamů mění pouze centrální desired data a lokální cache. Změna seznamu nikdy sama neaplikuje root SSH policy ani firewall; jejich Apply zůstává explicitní lokální operace s vlastním preview/guardy.
+- TEST Hub CI pokrývá policy decision roundtrip, sémantický firewall diff, dirty-cache ochranu síťových seznamů a MariaDB roundtrip migrací 012/013 včetně revision conflict.
+- ROLLOUT migrace 012/013 jsou aditivní, ale ruční. Před jejich aplikací musí být všechny Hub-enabled klienty aktualizované na verzi, která je zná, a sdílená DB zazálohovaná. Existující schema 011 se zpětně nemění.
+
 ## v2.20.0
 
 - UX SSH Manager 1.2.0 převádí administrátorský audit do jediné tabulky s krátkými stavy `LOCK/SET/NONE/N/A`, efektivním `AUTH` (`K/P/I/M/R`), risk klasifikací, stránkováním po 25 a filtrem. Duplicitní druhý seznam efektivní autentizace je odstraněn.
