@@ -5,6 +5,7 @@ loadLng()
 from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label,onSelReturn
 from .ssh_menu import ssh_menu,sshMenu_data
 from .menu_user_key_edit import menu_user_key_edit
+from .menu_user_totp import menu_user_totp
 from libs.JBLibs.input import confirm,anyKey,get_input
 from libs.app import mail_hlp,user_contact
 from libs.JBLibs.term import cls
@@ -66,6 +67,12 @@ class menu_user_edit (ssh_menu):
             
         
         self.menu.append(c_menu_title_label(TXT_TITLE_05))
+        self.menu.append(c_menu_item(
+            TXT_TOTP_MENU,
+            "totp",
+            menu_user_totp(),
+            data=self._mData,
+        ))
         is_root = self._mData.selectedUser.userName == "root"
         if is_root:
             self.menu.append(c_menu_item(
@@ -351,6 +358,8 @@ class menu_user_edit (ssh_menu):
         """
         Add sudo permissions to user.
         """
+        if self._mData.selectedUser.userName == "root":
+            return TXT_ROOT_PROTECTED
         cls()
         print(f"{TXT_MENU2_TITLE_17} {self._mData.selectedUser.userName}")
         from libs.JBLibs.systemUserManager import sshMng
