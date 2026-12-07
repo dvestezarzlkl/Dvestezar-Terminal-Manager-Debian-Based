@@ -5,6 +5,7 @@ on:
     paths:
       - "libs/JBLibs"
       - "libs/app/network_lists.py"
+      - "libs/app/network_lists_sync.py"
       - "libs/app/menus/app_30_ssh/**"
       - "libs/app/menus/app_40_firewall/ack.py"
       - "tests/test_ssh_admin_security.py"
@@ -18,6 +19,7 @@ on:
     paths:
       - "libs/JBLibs"
       - "libs/app/network_lists.py"
+      - "libs/app/network_lists_sync.py"
       - "libs/app/menus/app_30_ssh/**"
       - "libs/app/menus/app_40_firewall/ack.py"
       - "tests/test_ssh_admin_security.py"
@@ -54,6 +56,7 @@ jobs:
           python -m py_compile \
             venv_run.py \
             libs/app/network_lists.py \
+            libs/app/network_lists_sync.py \
             libs/app/menus/app_30_ssh/headless.py \
             libs/app/menus/app_30_ssh/hub_provider.py \
             libs/app/menus/app_30_ssh/security_policy.py \
