@@ -159,6 +159,7 @@ jobs:
             tests/test_hub_firewall.py \
             tests/test_hub_firewall_apply.py \
             tests/test_hub_firewall_ack.py \
+            tests/test_ssh_admin_security.py \
             tests/test_ssh_security_hub.py
 
       - name: Run Hub and central settings tests
@@ -185,6 +186,7 @@ jobs:
             tests.test_hub_firewall \
             tests.test_hub_firewall_apply \
             tests.test_hub_firewall_ack \
+            tests.test_ssh_admin_security \
             tests.test_ssh_security_hub
 
       - name: Verify version and provider contracts
