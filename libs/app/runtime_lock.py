@@ -28,7 +28,6 @@ loadLng()
 
 LOCK_PATH = Path("/tmp/jb_sys_apps.lock")
 METADATA_VERSION = 1
-OPERATION_HEARTBEAT_SECONDS = 10.0
 RECENT_OPERATION_SECONDS = 300.0
 SOFT_STOP_WAIT_SECONDS = 10.0
 
@@ -431,10 +430,7 @@ class InteractiveRuntimeLock:
         self.started_at = datetime.now(timezone.utc).isoformat()
         self._guard = threading.RLock()
         self._operation_stack: list[tuple[str, str]] = []
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._heartbeat_loop, name="sysapps-lock-heartbeat", daemon=True)
         self._write_metadata()
-        self._thread.start()
 
     @property
     def operation(self) -> str:
@@ -465,15 +461,10 @@ class InteractiveRuntimeLock:
             os.write(self.fd, payload)
             os.fsync(self.fd)
 
-    def _heartbeat_loop(self) -> None:
-        while not self._stop.wait(OPERATION_HEARTBEAT_SECONDS):
-            with self._guard:
-                if not self._operation_stack:
-                    continue
-            try:
+    def touch_operation(self) -> None:
+        with self._guard:
+            if self._operation_stack:
                 self._write_metadata()
-            except OSError:
-                return
 
     @contextmanager
     def operation_scope(self, name: str) -> Iterator[None]:
@@ -493,7 +484,6 @@ class InteractiveRuntimeLock:
 
     def close(self) -> None:
         global _active_lock
-        self._stop.set()
         try:
             fcntl.flock(self.fd, fcntl.LOCK_UN)
         finally:
@@ -519,6 +509,12 @@ def try_acquire_interactive_lock(path: Path = LOCK_PATH) -> tuple[InteractiveRun
     lock = InteractiveRuntimeLock(fd, path, identity)
     _active_lock = lock
     return lock, None
+
+
+def touch_runtime_operation() -> None:
+    lock = _active_lock
+    if lock is not None:
+        lock.touch_operation()
 
 
 @contextmanager
