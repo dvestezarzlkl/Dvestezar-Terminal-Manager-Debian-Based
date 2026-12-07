@@ -195,6 +195,22 @@ class UserPasswordPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(upp.UserPasswordPolicyError, "TOTP"):
                 upp.render_sshd("alice", policy)
 
+    def test_save_sources_rejects_active_totp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            policy = upp.UserPasswordPolicy(
+                upp.MODE_SOURCES,
+                ("lan",),
+                (),
+            )
+            with (
+                patch.object(upp.pwd, "getpwnam", return_value=self._user()),
+                patch.object(upp, "load_network_lists", return_value=self._network_cfg()),
+                patch.object(upp, "totp_user_enabled", return_value=True),
+            ):
+                with self.assertRaisesRegex(upp.UserPasswordPolicyError, "TOTP"):
+                    upp.save_policy("alice", policy, paths)
+
     def test_desired_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = self._paths(Path(tmp))
@@ -260,6 +276,7 @@ class UserPasswordPolicyTests(unittest.TestCase):
                 addr = args[3].split("addr=", 1)[1]
                 allowed = addr.startswith("192.168.10.")
                 stdout = "\n".join([
+                    "pubkeyauthentication yes",
                     f"passwordauthentication {'yes' if allowed else 'no'}",
                     "kbdinteractiveauthentication no",
                     f"authenticationmethods {'any' if allowed else 'publickey'}",
