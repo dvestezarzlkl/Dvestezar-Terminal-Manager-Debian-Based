@@ -18,6 +18,8 @@ from libs.app.hub.models import (
 from libs.app.hub.settings import HubSettings
 from libs.app.hub.sys_hub_plg import ssh_security_accounts as collector
 from libs.app.menus.app_30_ssh.security_summary import summarize_account
+from libs.app.menus.app_30_ssh import menu_admin_security as admin_menu
+from libs.app.hub.menu_ssh_security import HubSshSecurityInventoryMenu
 
 
 def _state(
@@ -241,6 +243,32 @@ class SshSecurityDatabaseTests(unittest.TestCase):
         sql, params = cursor.execute_calls[-1]
         self.assertIn("a.risk=%s", sql)
         self.assertEqual(params, ("WARN",))
+
+
+class SshSecurityMenuTests(unittest.TestCase):
+    def test_local_admin_table_pages_by_25(self):
+        screen = admin_menu.menu_admin_security()
+        self.assertEqual(screen._max_page(0), 0)
+        self.assertEqual(screen._max_page(25), 0)
+        self.assertEqual(screen._max_page(26), 1)
+        self.assertEqual(screen._max_page(51), 2)
+
+    def test_local_admin_filter_matches_effective_auth_and_user(self):
+        root = _state("root", uid0=True)
+        admin = _state("dvestezar")
+        screen = admin_menu.menu_admin_security()
+        with patch.object(admin_menu, "inspect_admin_accounts", return_value=(root, admin)):
+            screen.filterText = "root"
+            rows = screen._collect()
+            self.assertEqual([row[0].username for row in rows], ["root"])
+            screen.filterText = "M:publickey"
+            rows = screen._collect()
+            self.assertEqual(len(rows), 2)
+
+    def test_hub_inventory_menu_pages_by_25(self):
+        screen = HubSshSecurityInventoryMenu()
+        self.assertEqual(screen._max_page(25), 0)
+        self.assertEqual(screen._max_page(26), 1)
 
 
 if __name__ == "__main__":
