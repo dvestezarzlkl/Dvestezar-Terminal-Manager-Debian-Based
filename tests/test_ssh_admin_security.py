@@ -179,6 +179,7 @@ class TotpManagerTests(unittest.TestCase):
             return SimpleNamespace(
                 returncode=0,
                 stdout="\n".join([
+                    "usepam yes",
                     "pubkeyauthentication yes",
                     "passwordauthentication no",
                     "kbdinteractiveauthentication yes",
