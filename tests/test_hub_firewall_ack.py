@@ -38,7 +38,7 @@ class FirewallAckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._pending(Path(tmp))
             with patch(
-                "libs.app.menus.app_40_firewall.ack.secrets.token_hex",
+                "libs.JBLibs.session_ack.secrets.token_hex",
                 return_value="a1b2c3d4",
             ):
                 token = create_pending_ack(
@@ -70,7 +70,7 @@ class FirewallAckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._pending(Path(tmp))
             with patch(
-                "libs.app.menus.app_40_firewall.ack.secrets.token_hex",
+                "libs.JBLibs.session_ack.secrets.token_hex",
                 return_value="11223344",
             ):
                 token = create_pending_ack(
@@ -97,7 +97,7 @@ class FirewallAckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._pending(Path(tmp))
             with patch(
-                "libs.app.menus.app_40_firewall.ack.secrets.token_hex",
+                "libs.JBLibs.session_ack.secrets.token_hex",
                 return_value="33445566",
             ):
                 token = create_pending_ack(
@@ -123,7 +123,7 @@ class FirewallAckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._pending(Path(tmp))
             with patch(
-                "libs.app.menus.app_40_firewall.ack.secrets.token_hex",
+                "libs.JBLibs.session_ack.secrets.token_hex",
                 return_value="55667788",
             ):
                 token = create_pending_ack(
@@ -147,7 +147,7 @@ class FirewallAckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._pending(Path(tmp))
             with patch(
-                "libs.app.menus.app_40_firewall.ack.secrets.token_hex",
+                "libs.JBLibs.session_ack.secrets.token_hex",
                 return_value="99aabbcc",
             ):
                 token = create_pending_ack(

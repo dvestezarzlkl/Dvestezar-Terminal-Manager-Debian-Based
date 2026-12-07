@@ -73,7 +73,7 @@ class RootPolicyTests(unittest.TestCase):
             patch.object(policy, "authorized_key_count", return_value=1),
             patch.object(policy, "fallback_admins", return_value=("dvestezar",)),
         ):
-            with self.assertRaisesRegex(policy.RootSshPolicyError, "current SSH client"):
+            with self.assertRaisesRegex(policy.RootSshPolicyError, "Current SSH client"):
                 policy.preflight(
                     self.root_policy,
                     env={"SSH_CONNECTION": "203.0.113.5 40000 10.0.0.2 22"},
