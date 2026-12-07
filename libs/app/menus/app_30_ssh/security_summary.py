@@ -136,10 +136,12 @@ def _risk(
             "WARN",
             "AuthenticationMethods requires keyboard-interactive but managed TOTP is not required for this account",
         )
+    if is_sudo and password == "yes" and has_live_password:
+        if state.authorized_keys < 1:
+            return "CRIT", "sudo account is effectively password-only over SSH"
+        return "WARN", "sudo account can authenticate by password"
     if is_sudo and state.authorized_keys < 1:
         return "WARN", "sudo account has no authorized SSH key"
-    if is_sudo and password == "yes" and has_live_password:
-        return "WARN", "sudo account can authenticate by password"
     if is_sudo and state.sudo_nopasswd_managed:
         return "WARN", "sudo NOPASSWD is enabled"
     if pubkey != "yes" and state.authorized_keys > 0:
