@@ -599,8 +599,6 @@ class HubDatabase:
 
                     if status.dirty:
                         if update.revision > 0 and status.local_hash == update.policy_hash:
-                            # First synchronization of an existing local cache
-                            # that already equals Hub needs only metadata adoption.
                             remote_updates = (update,)
                         else:
                             if status.hub_revision != update.revision:
@@ -617,6 +615,18 @@ class HubDatabase:
                                 now=now,
                             )
                             remote_updates = (update,)
+                    elif status.untracked:
+                        # A pre-2.21 local cache is never silently published or
+                        # overwritten by normal background synchronization.
+                        if update.revision == 0:
+                            remote_updates = ()
+                        elif status.local_hash == update.policy_hash:
+                            remote_updates = (update,)
+                        else:
+                            raise RuntimeError(
+                                "Legacy local network lists differ from Hub; "
+                                "use explicit network-list Sync now to reconcile."
+                            )
                     else:
                         remote_updates = ()
                         if update.revision > 0 and (
