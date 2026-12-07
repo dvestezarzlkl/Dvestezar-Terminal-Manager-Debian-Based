@@ -58,7 +58,7 @@ class HubSchemaTests(unittest.TestCase):
         self.assertIn("`applied_hash` CHAR(64)", firewall_state[2])
         self.assertEqual(len(ssh_security), 1)
         self.assertIn("CREATE TABLE IF NOT EXISTS `hub_ssh_security_accounts`", ssh_security[0])
-        self.assertIn("`username` VARCHAR(64) NOT NULL", ssh_security[0])
+        self.assertIn("`username` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL", ssh_security[0])
         self.assertIn("`risk` VARCHAR(8) NOT NULL", ssh_security[0])
         self.assertNotIn("password_hash", ssh_security[0])
         self.assertNotIn("totp_secret", ssh_security[0])
