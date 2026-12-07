@@ -343,6 +343,22 @@ class UserPasswordLockMenuTests(unittest.TestCase):
             screen.lockUserPassword(None)
         lock.assert_called_once_with("alice")
 
+    def test_root_lock_requires_non_root_key_sudo_fallback(self):
+        screen = self._screen(1)
+        screen._mData.selectedUser.userName = "root"
+        with (
+            patch(
+                "libs.app.menus.app_30_ssh.security_policy.fallback_admins",
+                return_value=(),
+            ),
+            patch.object(user_menu, "confirm") as ask,
+            patch.object(user_menu.sshMng, "lockSystemUserPwd") as lock,
+        ):
+            result = screen.lockUserPassword(None)
+        self.assertIsInstance(result, str)
+        ask.assert_not_called()
+        lock.assert_not_called()
+
     def test_unlock_calls_shared_jblibs_helper(self):
         screen = self._screen(0)
         with (

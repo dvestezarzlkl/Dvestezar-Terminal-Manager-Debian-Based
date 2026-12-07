@@ -363,6 +363,10 @@ class menu_user_edit (ssh_menu):
         username=self._mData.selectedUser.userName
         if self._mData.selectedUser.enabledKeysCount < 1:
             return TXT_USER_PWD_LOCK_NO_KEY
+        if username == "root":
+            from .security_policy import fallback_admins
+            if not fallback_admins():
+                return TXT_USER_PWD_ROOT_FALLBACK
         if not confirm(TXT_USER_PWD_LOCK_CONFIRM.format(user=username)):
             return None
         error=sshMng.lockSystemUserPwd(username)
