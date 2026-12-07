@@ -51,8 +51,8 @@ class FirewallDiffTests(unittest.TestCase):
             [item.operation for item in diff.entries],
             ["remove", "add"],
         )
-        self.assertIn("--dports 22", diff.entries[0].value)
-        self.assertIn("--dports 443", diff.entries[1].value)
+        self.assertIn("--dport 22", diff.entries[0].value)
+        self.assertIn("--dport 443", diff.entries[1].value)
 
     def test_exact_diff_no_change_is_empty(self):
         cfg = FirewallConfig(rules=(
