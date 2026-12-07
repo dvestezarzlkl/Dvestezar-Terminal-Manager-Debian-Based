@@ -53,18 +53,30 @@ class menu_user_password_policy(ssh_menu):
 
     def onShowMenu(self):
         username = self._user()
+        error = ""
         try:
             policy = load_policy(username)
-            networks = load_network_lists()
-            resolved = resolve_sources(policy)
-            status = live_status(username, policy)
-            error = ""
-        except (UserPasswordPolicyError, NetworkListError) as exc:
+        except UserPasswordPolicyError as exc:
             policy = UserPasswordPolicy()
-            networks = NetworkLists({})
-            resolved = ()
-            status = "error"
             error = str(exc)
+
+        try:
+            networks = load_network_lists()
+        except NetworkListError as exc:
+            networks = NetworkLists({})
+            error = error or str(exc)
+
+        try:
+            resolved = resolve_sources(policy)
+        except UserPasswordPolicyError as exc:
+            resolved = ()
+            error = error or str(exc)
+
+        try:
+            status = live_status(username, policy)
+        except UserPasswordPolicyError as exc:
+            status = "error"
+            error = error or str(exc)
 
         selected_cidrs = sum(
             len(networks.lists.get(name, ()))
