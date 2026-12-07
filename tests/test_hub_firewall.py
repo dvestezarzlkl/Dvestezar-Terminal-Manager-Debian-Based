@@ -260,7 +260,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
         compose.assert_called_once()
         preview.assert_called_once_with(cfg)
         render.assert_called_once_with(compiled, result4, None)
-        render_diff.assert_called_once_with(compiled)
+        render_diff.assert_called_once_with(result4, None)
         ask.assert_called_once()
         apply.assert_not_called()
 
