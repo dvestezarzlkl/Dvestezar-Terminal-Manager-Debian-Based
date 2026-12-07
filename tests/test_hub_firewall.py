@@ -90,7 +90,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
         self.assertEqual(actionable[0].choice, "e")
         self.assertEqual(
             [item.choice for item in actionable],
-            ["e", "n", "a", "d", "u", "i", "s", "p", "c", "l"],
+            ["e", "n", "a", "v", "r", "d", "u", "i", "s", "p", "c", "l"],
         )
         apply_item = next(item for item in actionable if item.choice == "a")
         self.assertEqual(apply_item.atRight, "UP TO DATE")
@@ -297,6 +297,8 @@ class HubFirewallCollectorTests(unittest.TestCase):
         ), patch.object(
             screen, "_print_preview"
         ), patch.object(
+            screen, "_print_pending_diff"
+        ), patch.object(
             firewall_menu, "confirm", return_value=True
         ), patch.object(
             firewall_menu, "apply_local_config"
@@ -335,6 +337,8 @@ class HubFirewallCollectorTests(unittest.TestCase):
             return_value=(compiled, result4, None),
         ), patch.object(
             screen, "_print_preview"
+        ), patch.object(
+            screen, "_print_pending_diff"
         ), patch.object(
             firewall_menu, "confirm"
         ) as ask, patch.object(
@@ -382,6 +386,8 @@ class HubFirewallCollectorTests(unittest.TestCase):
             return_value=(compiled, result4, None),
         ), patch.object(
             screen, "_print_preview"
+        ), patch.object(
+            screen, "_print_pending_diff"
         ), patch.object(
             firewall_menu, "confirm", return_value=True
         ), patch.object(
