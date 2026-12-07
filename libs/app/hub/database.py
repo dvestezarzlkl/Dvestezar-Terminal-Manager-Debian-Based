@@ -683,7 +683,7 @@ class HubDatabase:
                 raise ValueError("Invalid SSH authorized-key count.")
             if item.password_state not in {"LOCK", "SET", "NONE", "N/A"}:
                 raise ValueError("Invalid SSH password state.")
-            if item.totp_state not in {"OFF", "NONE", "UNSAFE", "PAMOFF", "READY"}:
+            if item.totp_state not in {"OFF", "NONE", "UNSAFE", "PAMOFF", "READY", "ON"}:
                 raise ValueError("Invalid SSH TOTP state.")
             for value in (
                 item.pubkey_auth,
