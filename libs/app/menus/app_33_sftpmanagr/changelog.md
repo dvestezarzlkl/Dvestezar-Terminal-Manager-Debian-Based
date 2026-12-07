@@ -1,5 +1,11 @@
 # SFTP Manager Changelog
 
+## 1.3.7
+
+- ADD top-level `Služby / diagnostika` zobrazuje stav `smbd`, `ssh/sshd`, validitu Samba/SSHD konfigurace a počet připojených/nakonfigurovaných managed CIFS mountů.
+- ADD explicitní chráněné restart akce pro Samba, SSH a kombinovaný restart obou služeb. Kombinovaná akce nejdřív ověří obě konfigurace, aby kvůli neplatnému druhému daemonu nevznikl zbytečný částečný restart.
+- FIX JBLibs 1.2.43 při RO/RW Apply zachovává šetrné `reload smbd + close-share`; teprve při skutečném selhání následného managed CIFS remountu provede jednou plný restart `smbd` a zopakuje pouze chybějící mounty.
+
 ## 1.3.6
 
 - DIAG Apply je obalen společným SysApps runtime operation trackerem `sftp.apply`, takže interaktivní single-instance recovery pozná, že předchozí proces právě provádí systémovou synchronizaci. Samotná SFTP Apply/rollback logika se nemění.

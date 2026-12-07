@@ -58,6 +58,7 @@ from .sftp_template_hlp import (
     set_template_mountpoint_readonly,
 )
 from .menu_templates import m_mountpoint_templates, m_user_templates
+from .menu_services import m_services, services_summary
 
 _MENU_NAME_: str = TXT_SFTP_MENU_NAME
 
@@ -76,7 +77,7 @@ class menu(c_menu):
     # aktuální konfigurace
     cfg:Dict
 
-    _VERSION_: str = "1.3.6"
+    _VERSION_: str = "1.3.7"
     __VERSION__ = _VERSION_
 
     def basicTitle(self, add:str|list=None, username:str|None=TXT_SFTP_MENU_NOT_SELECTED) -> c_menu_block_items:
@@ -165,6 +166,12 @@ class menu(c_menu):
                 "e",
                 self.edit_admin_mail,
                 atRight=mail_hlp.get_effective_admin_mail(get_admin_mail(self.cfg)) or TXT_SFTP_MENU_NOT_SET,
+            ),
+            c_menu_item(
+                text_color(TXT_SFTP_SERVICES_MENU, en_color.BRIGHT_CYAN),
+                "svc",
+                m_services(self),
+                atRight=services_summary(),
             ),
             None
         ])
