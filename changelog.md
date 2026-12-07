@@ -2,6 +2,9 @@
 
 ## v2.22.0
 
+- HOTFIX SSH key UX znovu zpřístupňuje import existujícího public key přes sdílený JBLibs importer. User detail odděluje počet spravovaných klíčů od skutečně aktivních `authorized_keys`; bezpečnostní guard pro lock hesla používá aktivní `authorized_keys`, takže fungují i externě provisionované klíče.
+- HOTFIX spravované klíče se v seznamu/detailu rozlišují jako `PUB` nebo `PUB+PRIVATE`. Public-only import nabízí jen zobrazení public key a správu Include/Remove/Delete; private key ani mail se nenabízí a mail helper public-only odeslání obranně odmítá.
+- HOTFIX root Apply zobrazuje read-only preflight stav už v menu jako READY/BLOCKED a při nesplněném safety guardu je disabled; samotný Apply guard zůstává beze změny a znovu se validuje před mutací.
 - ADD SSH Manager 1.4.0 zavádí per-user SSH password policy s režimy `INHERIT / DISABLED / SOURCES`. IP/CIDR omezení je obecná source policy, nikoliv vlastnost klíče: běžný účet může povolit heslo pouze z vybraných named/direct CIDR, zatímco mimo allowlist zůstane key-only.
 - POLICY root zůstává záměrně autoritativně `key-only + source allowlist`; per-user password source policy není pro root dostupná a nemůže vrátit root password login.
 - SAFE `SOURCES` generuje nejprve `Match User <user> Address <allowlist>` s `PasswordAuthentication yes` a následný obecný `Match User <user>` s password/keyboard-interactive disabled + `AuthenticationMethods publickey`. Aktivní managed key+TOTP má přednost a režim SOURCES se s ním odmítne kombinovat.

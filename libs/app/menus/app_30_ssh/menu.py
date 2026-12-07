@@ -9,6 +9,7 @@ from .menu_admin_security import menu_admin_security
 from .hub_provider import HUB_PROVIDER_KEY, hub_collect
 
 from libs.JBLibs.helper import getLogger
+from libs.JBLibs.ssh_security import authorized_key_count
 log = getLogger(__name__)
 
 _MENU_NAME_:str = TXT_MAIN_NAME
@@ -48,7 +49,11 @@ class menu (ssh_menu):
                 menu_user_edit(),
                 None,
                 sshMenu_data(ux),
-                atRight=(TXT_MENU_01 if ux.hasSudo else TXT_MENU_00 )+f", {TXT_MENU_02}: {ux.keyCount}"
+                atRight=TXT_SSH_USER_KEY_SUMMARY.format(
+                    role=TXT_MENU_01 if ux.hasSudo else TXT_MENU_00,
+                    managed=ux.keyCount,
+                    authorized=authorized_key_count(ux.userName),
+                )
             ))
             c+=1
         

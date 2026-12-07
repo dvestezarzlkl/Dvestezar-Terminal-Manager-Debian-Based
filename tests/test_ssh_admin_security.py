@@ -109,6 +109,7 @@ class RootPolicyMenuTests(unittest.TestCase):
             patch.object(root_menu, "load_policy", return_value=self.policy),
             patch.object(root_menu, "load_network_lists", return_value=self.networks),
             patch.object(root_menu, "resolve_sources", return_value=resolved),
+            patch.object(root_menu, "preflight", return_value=("dvestezar",)),
             patch.object(screen, "_live_status", return_value="OK"),
         ):
             screen.onShowMenu()
@@ -131,6 +132,57 @@ class RootPolicyMenuTests(unittest.TestCase):
             root_menu.TXT_ROOT_CIDR_COUNT.format(count=2),
         )
         self.assertNotIn("192.0.2.", by_choice["refs"].atRight)
+        self.assertTrue(by_choice["a"].enabled)
+        self.assertEqual(by_choice["a"].atRight, root_menu.TXT_ROOT_APPLY_READY)
+
+    def test_root_menu_disables_apply_when_preflight_is_blocked(self):
+        screen = root_menu.menu_root_security()
+        resolved = self.networks.resolve(
+            self.policy.source_lists,
+            self.policy.sources,
+        )
+        blocked = "No non-root SSH-key administrator with sudo was found."
+        with (
+            patch.object(root_menu, "load_policy", return_value=self.policy),
+            patch.object(root_menu, "load_network_lists", return_value=self.networks),
+            patch.object(root_menu, "resolve_sources", return_value=resolved),
+            patch.object(
+                root_menu,
+                "preflight",
+                side_effect=root_menu.RootSshPolicyError(blocked),
+            ),
+            patch.object(screen, "_live_status", return_value="OK"),
+        ):
+            screen.onShowMenu()
+
+        apply_item = next(
+            item
+            for item in screen.menu
+            if getattr(item, "choice", "") == "a"
+        )
+        self.assertFalse(apply_item.enabled)
+        self.assertEqual(
+            apply_item.atRight,
+            root_menu.TXT_ROOT_APPLY_BLOCKED.format(reason=blocked),
+        )
+
+    def test_root_apply_preflight_blocks_before_confirmation(self):
+        screen = root_menu.menu_root_security()
+        blocked = "No non-root SSH-key administrator with sudo was found."
+        with (
+            patch.object(root_menu, "load_policy", return_value=self.policy),
+            patch.object(root_menu, "resolve_sources"),
+            patch.object(
+                root_menu,
+                "preflight",
+                side_effect=root_menu.RootSshPolicyError(blocked),
+            ),
+            patch.object(root_menu, "confirm") as ask,
+        ):
+            result = screen.apply(SimpleNamespace())
+
+        self.assertEqual(result, blocked)
+        ask.assert_not_called()
 
     def test_direct_sources_use_shared_ip_cidr_editor(self):
         screen = root_menu.menu_root_security()
@@ -475,26 +527,29 @@ class SshSecurityHubTests(unittest.TestCase):
 
 class UserPasswordLockMenuTests(unittest.TestCase):
     @staticmethod
-    def _screen(keys: int):
+    def _screen():
         screen = user_menu.menu_user_edit()
         screen._mData = SimpleNamespace(
             selectedUser=SimpleNamespace(
                 userName="alice",
-                enabledKeysCount=keys,
             )
         )
         return screen
 
     def test_lock_refuses_user_without_enabled_ssh_key(self):
-        screen = self._screen(0)
-        with patch.object(user_menu.sshMng, "lockSystemUserPwd") as lock:
+        screen = self._screen()
+        with (
+            patch.object(user_menu, "authorized_key_count", return_value=0),
+            patch.object(user_menu.sshMng, "lockSystemUserPwd") as lock,
+        ):
             result = screen.lockUserPassword(None)
         self.assertIsInstance(result, str)
         lock.assert_not_called()
 
     def test_lock_calls_shared_jblibs_helper(self):
-        screen = self._screen(1)
+        screen = self._screen()
         with (
+            patch.object(user_menu, "authorized_key_count", return_value=1),
             patch.object(user_menu, "confirm", return_value=True),
             patch.object(user_menu.sshMng, "lockSystemUserPwd", return_value=None) as lock,
         ):
@@ -502,9 +557,10 @@ class UserPasswordLockMenuTests(unittest.TestCase):
         lock.assert_called_once_with("alice")
 
     def test_root_lock_requires_non_root_key_sudo_fallback(self):
-        screen = self._screen(1)
+        screen = self._screen()
         screen._mData.selectedUser.userName = "root"
         with (
+            patch.object(user_menu, "authorized_key_count", return_value=1),
             patch(
                 "libs.app.menus.app_30_ssh.security_policy.fallback_admins",
                 return_value=(),
@@ -517,8 +573,19 @@ class UserPasswordLockMenuTests(unittest.TestCase):
         ask.assert_not_called()
         lock.assert_not_called()
 
+    def test_import_public_key_uses_existing_jblibs_importer(self):
+        screen = self._screen()
+        with patch.object(
+            user_menu.sshMng,
+            "import_certificate",
+            return_value=None,
+        ) as importer:
+            result = screen.importPublicKey(None)
+        self.assertIsNone(result)
+        importer.assert_called_once_with("alice")
+
     def test_unlock_calls_shared_jblibs_helper(self):
-        screen = self._screen(0)
+        screen = self._screen()
         with (
             patch.object(user_menu, "confirm", return_value=True),
             patch.object(user_menu.sshMng, "unlockSystemUserPwd", return_value=None) as unlock,

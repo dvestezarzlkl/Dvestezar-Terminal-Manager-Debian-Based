@@ -133,6 +133,8 @@ def send_managed_key_by_mail(
         return False, TXT_SSH_MAIL_KEY_READ_FAILED.format(error=error or "unknown error")
 
     public_key, private_key = key_pair
+    if not private_key:
+        return False, TXT_SSH_KEY_MAIL_PRIVATE_ONLY
     try:
         subject, text_body, html_body, attachments = build_key_mail_payload(
             username,

@@ -8,11 +8,11 @@ from .menu_user_key_edit import menu_user_key_edit
 from .menu_user_totp import menu_user_totp
 from .menu_user_password_policy import menu_user_password_policy
 from libs.JBLibs.input import confirm,anyKey,get_input
-from libs.app import mail_hlp,user_contact
+from libs.app import mail_hlp,user_contact,ssh_key_bundle
 from libs.JBLibs.term import cls
 from libs.JBLibs.term import text_color,en_color
 from libs.JBLibs.systemUserManager import sshMng
-from libs.JBLibs.ssh_security import password_state
+from libs.JBLibs.ssh_security import authorized_key_count,password_state
 from .user_password_policy import (
     MODE_DISABLED, MODE_INHERIT, MODE_SOURCES,
     UserPasswordPolicyError, load_policy as load_user_password_policy,
@@ -36,10 +36,14 @@ class menu_user_edit (ssh_menu):
     def onShowMenu(self):
         
         self._mData.selectedUser.refresh()
-        
+        username=self._mData.selectedUser.userName
+        managed_key_count=self._mData.selectedUser.keyCount
+        active_key_count=authorized_key_count(username)
+
         t=TXT_MENU2_TITLE_01 + " (" + ( TXT_MENU_01 if self._mData.selectedUser.hasSudo else TXT_MENU_00 ) + ")"
-        cl=en_color.GREEN if self._mData.selectedUser.keyCount>0 else en_color.BRIGHT_BLACK
-        recipient=user_contact.get_user_email(self._mData.selectedUser.userName)
+        managed_cl=en_color.GREEN if managed_key_count>0 else en_color.BRIGHT_BLACK
+        active_cl=en_color.GREEN if active_key_count>0 else en_color.BRIGHT_BLACK
+        recipient=user_contact.get_user_email(username)
         shell=sshMng.getUserShell(self._mData.selectedUser.userName)
         shell_is_bash=sshMng.userUsesBash(self._mData.selectedUser.userName)
         shell_color=en_color.GREEN if shell_is_bash else en_color.BRIGHT_RED
@@ -67,7 +71,8 @@ class menu_user_edit (ssh_menu):
             unix_pwd_color=en_color.BRIGHT_BLACK
         self._setAppHeader(t,"",
             c_menu_block_items([
-                ( text_color(TXT_MENU2_TITLE_02,color=cl)      ,text_color(str( self._mData.selectedUser.keyCount ),color=cl) ),
+                ( text_color(TXT_SSH_KEY_MANAGED,color=managed_cl), text_color(str(managed_key_count),color=managed_cl) ),
+                ( text_color(TXT_SSH_KEY_AUTHORIZED,color=active_cl), text_color(str(active_key_count),color=active_cl) ),
                 ( TXT_MENU2_TITLE_40, recipient or TXT_MENU2_TITLE_41 ),
                 ( TXT_MENU2_TITLE_48, text_color(shell or TXT_MENU2_TITLE_49, color=shell_color) ),
                 ( TXT_USER_PWD_STATE, text_color(unix_pwd_label, color=unix_pwd_color) ),
@@ -81,6 +86,15 @@ class menu_user_edit (ssh_menu):
         
         c=0
         for k in self._mData.selectedUser.keys:
+            key_ok,key_pair,_=ssh_key_bundle.read_managed_key_pair(username,k.fileName)
+            if key_ok and key_pair is not None:
+                key_kind=TXT_SSH_KEY_TYPE_PAIR if key_pair[1] else TXT_SSH_KEY_TYPE_PUBLIC
+            else:
+                key_kind=TXT_SSH_KEY_TYPE_UNKNOWN
+            key_status=text_color(
+                TXT_INCLUDED if k.included else TXT_NOT_INCLUDED,
+                color=en_color.GREEN if k.included else en_color.BRIGHT_RED,
+            )
             self.menu.append(c_menu_item(
                 k.fileName,
                 str(c),
@@ -90,7 +104,7 @@ class menu_user_edit (ssh_menu):
                     self._mData.selectedUser,
                     k
                 ),
-                atRight= text_color(TXT_INCLUDED, color=en_color.GREEN) if k.included else text_color(TXT_NOT_INCLUDED, color=en_color.BRIGHT_RED)
+                atRight=f"{key_kind}, {key_status}"
             ))
             c+=1
             
@@ -176,6 +190,11 @@ class menu_user_edit (ssh_menu):
             "a",
             self.createKey
         ))
+        self.menu.append(c_menu_item(
+            text_color(TXT_SSH_KEY_IMPORT, color=en_color.GREEN),
+            "i",
+            self.importPublicKey
+        ))
         if not is_root:
             self.menu.append(c_menu_item(
                 text_color(TXT_MENU2_TITLE_08, color=en_color.RED),
@@ -190,7 +209,7 @@ class menu_user_edit (ssh_menu):
                 self.unlockUserPassword
             ))
         elif unix_pwd_state.has_password is True:
-            if self._mData.selectedUser.enabledKeysCount > 0:
+            if active_key_count > 0:
                 self.menu.append(c_menu_item(
                     text_color(TXT_USER_PWD_LOCK_ACTION, color=en_color.GREEN),
                     "plock",
@@ -319,9 +338,13 @@ class menu_user_edit (ssh_menu):
     
     def createKey(self,selItem:c_menu_item) -> onSelReturn:
         """
-        Create a new system user.
+        Create a new managed SSH key pair.
         """
         return self._mData.selectedUser.createCerKey()
+
+    def importPublicKey(self,selItem:c_menu_item) -> onSelReturn:
+        """Import an existing public key into SSH Manager without a private key."""
+        return sshMng.import_certificate(self._mData.selectedUser.userName)
 
     def deleteKey(self,selItem:c_menu_item) -> onSelReturn:
         """
@@ -363,7 +386,7 @@ class menu_user_edit (ssh_menu):
     def lockUserPassword(self,selItem:c_menu_item) -> onSelReturn:
         """Lock Unix password authentication while preserving SSH keys."""
         username=self._mData.selectedUser.userName
-        if self._mData.selectedUser.enabledKeysCount < 1:
+        if authorized_key_count(username) < 1:
             return TXT_USER_PWD_LOCK_NO_KEY
         if username == "root":
             from .security_policy import fallback_admins
