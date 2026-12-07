@@ -188,7 +188,7 @@ class HubSshSecurityInventoryMenu(c_menu):
         for idx, row in enumerate(page_rows):
             self.menu.append(c_menu_item(
                 text_color(self._row(row), self._risk_color(row.account.risk)),
-                f"{idx:02}",
+                str(idx),
                 self.showDetail,
                 None,
                 row,
@@ -226,9 +226,9 @@ class HubSshSecurityInventoryMenu(c_menu):
         reset()
         value = get_input(
             TXT_HUB_SSH_SECURITY_FILTER_PROMPT,
-            True,
-            titleNote=TXT_HUB_SSH_SECURITY_FILTER_NOTE,
             accept_empty=True,
+            clearScreen=True,
+            titleNote=TXT_HUB_SSH_SECURITY_FILTER_NOTE,
         )
         if value is None:
             return None
