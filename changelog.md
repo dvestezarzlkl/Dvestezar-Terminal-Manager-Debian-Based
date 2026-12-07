@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.22.1
+
+- FIX SFTP Manager 1.3.7 + JBLibs 1.2.43 podporují starší OpenSSH bez aktivního `sshd_config.d Include` přes capability-based hlavní `sshd_config` backend s `sshd -t`, `sshd -T -C` a rollbackem.
+- FIX Samba RO/RW Apply po běžném reload + targeted close-share použije plný `smbd` restart pouze jako jednorázový recovery, když skutečný managed CIFS remount stále selže; po restartu čeká na aktivní službu i TCP/445 a zkouší jen dosud nepřipojené targety.
+- ADD SFTP `Služby / diagnostika` zobrazuje `smbd`, `ssh/sshd`, validitu konfigurací a managed CIFS stav a nabízí explicitní restart Samba, SSH nebo obou služeb.
+
 ## v2.22.0
 
 - UX SSH user detail přidává read-only `Show active authorized_keys`: seznam skutečně aktivních public klíčů z user home s typem, SHA256 fingerprintem a commentem; detail ukáže options a celý public řádek. Funguje i pro externě provisionované/root klíče mimo SSH Manager a před renderem escapuje terminal control znaky.
