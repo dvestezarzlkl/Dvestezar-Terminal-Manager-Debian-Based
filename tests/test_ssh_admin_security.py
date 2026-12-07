@@ -8,6 +8,7 @@ from unittest.mock import patch
 from libs.app import network_lists
 from libs.app.menus.app_30_ssh import security_policy as policy
 from libs.app.menus.app_30_ssh import totp_manager as totp
+from libs.app.menus.app_30_ssh import hub_provider as ssh_hub
 
 
 class NetworkListsTests(unittest.TestCase):
@@ -282,6 +283,35 @@ class TotpManagerTests(unittest.TestCase):
                     runner=self._runner,
                 )
             remove_member.assert_not_called()
+
+
+class SshSecurityHubTests(unittest.TestCase):
+    def test_health_is_critical_without_root_key(self):
+        root = SimpleNamespace(username="root", authorized_keys=0)
+        with patch.object(ssh_hub, "inspect_admin_accounts", return_value=(root,)):
+            self.assertEqual(ssh_hub.inspect_ssh_security_health(), "critical")
+
+    def test_health_is_warning_until_root_policy_is_enabled(self):
+        root = SimpleNamespace(username="root", authorized_keys=1)
+        desired = SimpleNamespace(enabled=False)
+        with (
+            patch.object(ssh_hub, "inspect_admin_accounts", return_value=(root,)),
+            patch.object(ssh_hub, "fallback_admins", return_value=("dvestezar",)),
+            patch.object(ssh_hub, "load_policy", return_value=desired),
+        ):
+            self.assertEqual(ssh_hub.inspect_ssh_security_health(), "warning")
+
+    def test_health_is_ok_only_after_effective_validation(self):
+        root = SimpleNamespace(username="root", authorized_keys=1)
+        desired = SimpleNamespace(enabled=True)
+        with (
+            patch.object(ssh_hub, "inspect_admin_accounts", return_value=(root,)),
+            patch.object(ssh_hub, "fallback_admins", return_value=("dvestezar",)),
+            patch.object(ssh_hub, "load_policy", return_value=desired),
+            patch.object(ssh_hub, "validate_effective") as validate,
+        ):
+            self.assertEqual(ssh_hub.inspect_ssh_security_health(), "ok")
+            validate.assert_called_once_with(desired)
 
 
 if __name__ == "__main__":
