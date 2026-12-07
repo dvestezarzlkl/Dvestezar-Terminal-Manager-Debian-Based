@@ -18,6 +18,7 @@ from libs.app.settings_package import (
     startup_settings_update,
 )
 from libs.app.runtime_flags import local_settings_override_enabled
+from libs.app.runtime_lock import tracked_operation
 from libs.app.service_host import configured_service_host, validate_service_host
 import os,string
 from time import perf_counter
@@ -182,6 +183,7 @@ class menuBoss(menu):
         total = sum(report.provider_counts.values())
         return onSelReturn(ok=f"SysApps Hub synchronized core and {total} provider item(s).")
 
+    @tracked_operation("sysapps.update")
     def updateMe(self,selItem:c_menu_item) -> onSelReturn:
         """Update core, mandatory libraries, enabled plugins and runtime."""
         global _update_availability
