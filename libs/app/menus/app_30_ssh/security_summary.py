@@ -74,7 +74,7 @@ def password_label(state) -> str:
     return "N/A"
 
 
-def totp_label(state) -> str:
+def totp_label(state, required: bool | None = None) -> str:
     if not state.package_installed or not state.pam_module_installed:
         return "OFF"
     if not state.user_secret_present:
@@ -83,6 +83,8 @@ def totp_label(state) -> str:
         return "UNSAFE"
     if not state.pam_sshd_enabled:
         return "PAMOFF"
+    if required is True:
+        return "ON"
     return "READY"
 
 
@@ -94,7 +96,11 @@ def role_label(state: AdminAccountState) -> str:
     return "ADMIN"
 
 
-def _risk(state: AdminAccountState) -> tuple[str, str]:
+def _risk(
+    state: AdminAccountState,
+    *,
+    totp_required: bool | None = None,
+) -> tuple[str, str]:
     cfg = state.effective_ssh
     if cfg is None:
         return "UNK", "effective sshd state unavailable"
@@ -123,8 +129,13 @@ def _risk(state: AdminAccountState) -> tuple[str, str]:
         return "OK", ""
 
     is_sudo = state.effective_sudo is True or state.sudo_group
-    if "keyboard-interactive" in methods and totp_label(state.totp) != "READY":
-        return "WARN", "AuthenticationMethods requires keyboard-interactive but managed TOTP is not ready"
+    if "keyboard-interactive" in methods and totp_label(
+        state.totp, totp_required
+    ) != "ON":
+        return (
+            "WARN",
+            "AuthenticationMethods requires keyboard-interactive but managed TOTP is not required for this account",
+        )
     if is_sudo and state.authorized_keys < 1:
         return "WARN", "sudo account has no authorized SSH key"
     if is_sudo and password == "yes" and has_live_password:
@@ -136,15 +147,19 @@ def _risk(state: AdminAccountState) -> tuple[str, str]:
     return "OK", ""
 
 
-def summarize_account(state: AdminAccountState) -> AdminSecuritySummary:
+def summarize_account(
+    state: AdminAccountState,
+    *,
+    totp_required: bool | None = None,
+) -> AdminSecuritySummary:
     cfg = state.effective_ssh
-    risk, reason = _risk(state)
+    risk, reason = _risk(state, totp_required=totp_required)
     return AdminSecuritySummary(
         username=state.username,
         role=role_label(state),
         authorized_keys=state.authorized_keys,
         password_state=password_label(state.password),
-        totp_state=totp_label(state.totp),
+        totp_state=totp_label(state.totp, totp_required),
         pubkey_auth=_yn(cfg.pubkey_authentication) if cfg else "unknown",
         password_auth=_yn(cfg.password_authentication) if cfg else "unknown",
         kbd_interactive_auth=_yn(cfg.kbd_interactive_authentication) if cfg else "unknown",
@@ -162,5 +177,14 @@ def summarize_account(state: AdminAccountState) -> AdminSecuritySummary:
 
 def summarize_accounts(
     states: tuple[AdminAccountState, ...] | list[AdminAccountState],
+    *,
+    totp_required_users: set[str] | frozenset[str] | None = None,
 ) -> tuple[AdminSecuritySummary, ...]:
-    return tuple(summarize_account(state) for state in states)
+    required = totp_required_users or set()
+    return tuple(
+        summarize_account(
+            state,
+            totp_required=state.username in required,
+        )
+        for state in states
+    )
