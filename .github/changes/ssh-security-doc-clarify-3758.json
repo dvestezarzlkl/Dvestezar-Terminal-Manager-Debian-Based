@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "commit_message": "Clarify root password fallback and enforced TOTP audit state",
+  "replacements": [
+    {
+      "path": "changelog.md",
+      "expected": 1,
+      "old": "- ADD JBLibs 1.2.39 + SSH user detail přidávají bezpečné zamknutí/odemknutí Unix hesla přes `passwd -l/-u`. Lock nemaže `authorized_keys` ani nemění sshd `PasswordAuthentication`; zamknutí je dostupné pouze s aktivním SSH klíčem. `passwd -d` se záměrně nenabízí, protože vytváří prázdný password hash místo bezpečného disable.\n",
+      "new": "- ADD JBLibs 1.2.39 + SSH user detail přidávají bezpečné zamknutí/odemknutí Unix hesla přes `passwd -l/-u`. Lock nemaže `authorized_keys` ani nemění sshd `PasswordAuthentication`; zamknutí je dostupné pouze s aktivním SSH klíčem a u roota navíc vyžaduje non-root sudo fallback s klíčem. `passwd -d` se záměrně nenabízí, protože vytváří prázdný password hash místo bezpečného disable.\n"
+    },
+    {
+      "path": "changelog.md",
+      "expected": 1,
+      "old": "- RISK audit označí mimo jiné sudo účet bez SSH klíče, skutečně dostupné password přihlášení administrátora a požadovaný `keyboard-interactive` bez připraveného managed TOTP.\n",
+      "new": "- RISK audit označí mimo jiné sudo účet bez SSH klíče, skutečně dostupné password přihlášení administrátora a požadovaný `keyboard-interactive` bez skutečně vynuceného managed TOTP. TOTP stav rozlišuje `READY` (secret/PAM připravené, účet jej nevyžaduje) a `ON` (pro účet opravdu vyžadováno přes `jb-ssh-totp`).\n"
+    },
+    {
+      "path": "docs/sysapps-hub.md",
+      "expected": 1,
+      "old": "Schema 011 přidává `ssh_security_accounts` jako čistě read-only inventář efektivního administrátorského SSH stavu. Headless provider `ssh_security_accounts` publikuje pouze sanitizovaná metadata: username, roli UID0/sudo, počet aktivních `authorized_keys`, stav Unix hesla, managed TOTP stav, efektivní `PubkeyAuthentication` / `PasswordAuthentication` / `KbdInteractiveAuthentication` / `AuthenticationMethods`, u UID0 také `PermitRootLogin`, managed sudo NOPASSWD a odvozený risk `OK/WARN/CRIT/UNK` s krátkým důvodem.\n",
+      "new": "Schema 011 přidává `ssh_security_accounts` jako čistě read-only inventář efektivního administrátorského SSH stavu. Headless provider `ssh_security_accounts` publikuje pouze sanitizovaná metadata: username, roli UID0/sudo, počet aktivních `authorized_keys`, stav Unix hesla, managed TOTP stav, efektivní `PubkeyAuthentication` / `PasswordAuthentication` / `KbdInteractiveAuthentication` / `AuthenticationMethods`, u UID0 také `PermitRootLogin`, managed sudo NOPASSWD a odvozený risk `OK/WARN/CRIT/UNK` s krátkým důvodem. U TOTP se `READY` a `ON` záměrně liší: `READY` znamená připravený secret/PAM, zatímco `ON` potvrzuje, že je uživatel skutečně v `jb-ssh-totp` a TOTP je pro něj vyžadované.\n"
+    }
+  ]
+}
