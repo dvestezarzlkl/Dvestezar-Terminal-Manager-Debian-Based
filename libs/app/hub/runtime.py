@@ -388,6 +388,100 @@ class HubRuntime:
         if not ok:
             log.warning("Best-effort SysApps Hub sync skipped/failed for %s: %s", key, error)
 
+    def sync_network_lists_now(self) -> tuple[bool, str]:
+        """Explicitly reconcile the shared network-list cache with Hub.
+
+        Local unsynchronized edits are pushed with optimistic revision control.
+        Otherwise the normal provider path pulls the current central revision.
+        This changes only desired/cache data; it never applies SSH or firewall.
+        """
+        settings = HubSettings.from_cfg()
+        try:
+            with hub_sync_lock():
+                _, database = self._ready_database()
+                if self.status.schema_version < 13:
+                    return False, "Shared network lists require Hub schema 13."
+
+                host = collect_host_snapshot()
+                database.sync_core(host)
+
+                from libs.app.hub.models import HubNetworkList
+                from libs.app.network_lists import load as load_network_lists
+                from libs.app.network_lists_sync import (
+                    load_state,
+                    mark_sync_error,
+                    mark_synced,
+                )
+
+                local = load_network_lists()
+                state = load_state()
+                central = database.get_shared_network_lists()
+                should_publish = state.dirty or (
+                    central.revision == 0 and bool(local.lists)
+                )
+                if should_publish:
+                    if state.hub_revision != central.revision:
+                        error = (
+                            "Network-list revision conflict: local base "
+                            f"{state.hub_revision}, Hub {central.revision}. "
+                            "Local changes were preserved; review before retry."
+                        )
+                        mark_sync_error(error)
+                        return False, error
+                    update = database.replace_shared_network_lists(
+                        expected_revision=state.hub_revision,
+                        lists=tuple(
+                            HubNetworkList(name, tuple(values))
+                            for name, values in local.lists.items()
+                        ),
+                        updated_by=f"host:{host.machine_id}",
+                    )
+                    mark_synced(update)
+                    self.last_sync_at = datetime.now().astimezone()
+                    self.refresh_status()
+                    return True, (
+                        f"Published shared network lists as Hub revision "
+                        f"{update.revision}."
+                    )
+
+                registration = self._providers.get("network_lists")
+                if registration is None:
+                    return False, "SysApps Hub provider is not registered: network_lists"
+                count = self._sync_registration(
+                    database,
+                    host.machine_id,
+                    "network_lists",
+                    registration,
+                )
+                self.last_sync_at = datetime.now().astimezone()
+                self.refresh_status()
+                return True, f"Synchronized {count} shared network list(s)."
+        except (HubSyncBusy, OSError) as exc:
+            return False, str(exc)
+        except Exception as exc:
+            safe_error = settings.redact_error(exc)
+            try:
+                from libs.app.network_lists_sync import mark_sync_error
+                mark_sync_error(safe_error)
+            except Exception:
+                pass
+            log.warning(
+                "Shared network-list synchronization failed: %s",
+                safe_error,
+            )
+            return False, safe_error
+
+    def sync_network_lists_best_effort(self) -> None:
+        settings = HubSettings.from_cfg()
+        if not settings.enabled:
+            return
+        ok, error = self.sync_network_lists_now()
+        if not ok:
+            log.warning(
+                "Best-effort shared network-list sync skipped/failed: %s",
+                error,
+            )
+
     def startup(self) -> HubSyncReport | None:
         status = self.refresh_status()
         settings = HubSettings.from_cfg()
