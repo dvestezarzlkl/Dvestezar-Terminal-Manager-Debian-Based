@@ -8,6 +8,7 @@ from libs.app.hub.models import (
     HubSshSecurityAccount,
 )
 from libs.app.menus.app_30_ssh.security_summary import summarize_account
+from libs.app.menus.app_30_ssh.totp_manager import user_enabled as totp_user_enabled
 
 
 HUB_PROVIDER_KEY = "ssh_security_accounts"
@@ -17,7 +18,10 @@ def hub_collect(context: HubContext) -> HubProviderSnapshot:
     del context
     items = []
     for state in inspect_admin_accounts():
-        summary = summarize_account(state)
+        summary = summarize_account(
+            state,
+            totp_required=totp_user_enabled(state.username),
+        )
         items.append(HubSshSecurityAccount(
             username=summary.username,
             role=summary.role,
