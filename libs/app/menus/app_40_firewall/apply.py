@@ -1,10 +1,11 @@
 """Guarded, manual UFW mutation for Firewall Manager.
-from libs.app.runtime_lock import touch_runtime_operation
 
 This is the only module in app_40_firewall allowed to write /etc/ufw or invoke
 live UFW enable/reload/disable commands. Hub collectors must never import it.
 """
 from __future__ import annotations
+
+from libs.app.runtime_lock import touch_runtime_operation
 
 from collections import Counter
 from dataclasses import asdict, dataclass
