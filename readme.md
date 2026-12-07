@@ -62,6 +62,10 @@ Hlavní menu automaticky načte každý plugin, který obsahuje `menu.py`, takž
 
 - read-only přehled administrátorských účtů (root/UID0/sudo), skutečných `authorized_keys`, stavu hesla, Google Authenticator/PAM a efektivní `sshd -T -C` autentizace
 - root používá existující detail uživatele, ale destruktivní user/sudo/dialout operace a stará nechráněná změna SSH politiky jsou pro root blokované
+- pojmenované sdílené IPv4/IPv6 CIDR seznamy (např. práce/domov/VPN) a chráněná root source-policy: key-only z allowlistu, mimo něj root SSH zakázané
+- root policy se aplikuje pouze přes `sshd -t` + `sshd -T -C`, předem aktivovaný systemd rollback a potvrzení z nového přímého root SSH spojení
+- volitelná instalace a per-user správa Google Authenticator/TOTP; aktivace používá izolovanou skupinu `jb-ssh-totp`, takže běžné SSH/SFTP účty zůstávají na původním PAM `common-auth`
+- SysApps Hub publikuje pouze agregovaný stav SSH zabezpečení `ok/warning/critical/unknown`, nikoliv účty, IP adresy nebo secrets
 - přehled systémových uživatelů relevantních pro SSH správu
 - vytvoření nového systémového uživatele
 - správa SSH klíčů uživatele a `authorized_keys`
