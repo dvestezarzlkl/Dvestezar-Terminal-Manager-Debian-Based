@@ -12,6 +12,7 @@ from libs.app.menus.app_30_ssh.totp_manager import user_enabled as totp_user_ena
 
 
 HUB_PROVIDER_KEY = "ssh_security_accounts"
+DATASET = "ssh_security_accounts"
 
 
 def hub_collect(context: HubContext) -> HubProviderSnapshot:
@@ -39,7 +40,7 @@ def hub_collect(context: HubContext) -> HubProviderSnapshot:
         ))
     return HubProviderSnapshot(
         source_key=HUB_PROVIDER_KEY,
-        dataset="ssh_security_accounts",
+        dataset=DATASET,
         items=tuple(items),
         min_schema_version=11,
     )
