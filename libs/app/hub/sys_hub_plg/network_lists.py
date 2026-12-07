@@ -6,6 +6,8 @@ from libs.app.hub.models import (
     HubNetworkListsStatus,
     HubProviderSnapshot,
 )
+from libs.app.hub.models import HubNetworkList
+from libs.app.network_lists import load as load_network_lists
 from libs.app.network_lists_sync import (
     apply_hub_update,
     load_state,
@@ -19,12 +21,17 @@ HUB_PROVIDER_KEY = "network_lists"
 def hub_collect(context: HubContext) -> HubProviderSnapshot:
     del context
     state = load_state()
+    config = load_network_lists()
     status = HubNetworkListsStatus(
-        local_hash=local_hash(),
+        local_hash=local_hash(config),
         hub_revision=state.hub_revision,
         hub_hash=state.hub_hash,
         dirty=state.dirty,
         last_error=state.last_error,
+        lists=tuple(
+            HubNetworkList(name, tuple(values))
+            for name, values in config.lists.items()
+        ),
     )
     return HubProviderSnapshot(
         source_key=HUB_PROVIDER_KEY,
