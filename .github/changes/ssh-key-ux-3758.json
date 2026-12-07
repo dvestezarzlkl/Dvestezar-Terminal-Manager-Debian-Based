@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "commit_message": "SSH key UX hotfix: import, material visibility and effective key counts",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/menu.py",
+      "old": "from .hub_provider import HUB_PROVIDER_KEY, hub_collect\n\nfrom libs.JBLibs.helper import getLogger",
+      "new": "from .hub_provider import HUB_PROVIDER_KEY, hub_collect\n\nfrom libs.JBLibs.helper import getLogger\nfrom libs.JBLibs.ssh_security import authorized_key_count",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu.py",
+      "old": "                atRight=(TXT_MENU_01 if ux.hasSudo else TXT_MENU_00 )+f\", {TXT_MENU_02}: {ux.keyCount}\"",
+      "new": "                atRight=TXT_SSH_USER_KEY_SUMMARY.format(\n                    role=TXT_MENU_01 if ux.hasSudo else TXT_MENU_00,\n                    managed=ux.keyCount,\n                    authorized=authorized_key_count(ux.userName),\n                )",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "from libs.app import mail_hlp,user_contact\nfrom libs.JBLibs.term import cls\nfrom libs.JBLibs.term import text_color,en_color\nfrom libs.JBLibs.systemUserManager import sshMng\nfrom libs.JBLibs.ssh_security import password_state",
+      "new": "from libs.app import mail_hlp,user_contact,ssh_key_bundle\nfrom libs.JBLibs.term import cls\nfrom libs.JBLibs.term import text_color,en_color\nfrom libs.JBLibs.systemUserManager import sshMng\nfrom libs.JBLibs.ssh_security import authorized_key_count,password_state",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "        self._mData.selectedUser.refresh()\n        \n        t=TXT_MENU2_TITLE_01 + \" (\" + ( TXT_MENU_01 if self._mData.selectedUser.hasSudo else TXT_MENU_00 ) + \")\"\n        cl=en_color.GREEN if self._mData.selectedUser.keyCount>0 else en_color.BRIGHT_BLACK\n        recipient=user_contact.get_user_email(self._mData.selectedUser.userName)",
+      "new": "        self._mData.selectedUser.refresh()\n        username=self._mData.selectedUser.userName\n        managed_key_count=self._mData.selectedUser.keyCount\n        active_key_count=authorized_key_count(username)\n        \n        t=TXT_MENU2_TITLE_01 + \" (\" + ( TXT_MENU_01 if self._mData.selectedUser.hasSudo else TXT_MENU_00 ) + \")\"\n        managed_cl=en_color.GREEN if managed_key_count>0 else en_color.BRIGHT_BLACK\n        active_cl=en_color.GREEN if active_key_count>0 else en_color.BRIGHT_BLACK\n        recipient=user_contact.get_user_email(username)",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "            c_menu_block_items([\n                ( text_color(TXT_MENU2_TITLE_02,color=cl)      ,text_color(str( self._mData.selectedUser.keyCount ),color=cl) ),\n                ( TXT_MENU2_TITLE_40, recipient or TXT_MENU2_TITLE_41 ),",
+      "new": "            c_menu_block_items([\n                ( text_color(TXT_SSH_KEY_MANAGED,color=managed_cl), text_color(str(managed_key_count),color=managed_cl) ),\n                ( text_color(TXT_SSH_KEY_AUTHORIZED,color=active_cl), text_color(str(active_key_count),color=active_cl) ),\n                ( TXT_MENU2_TITLE_40, recipient or TXT_MENU2_TITLE_41 ),",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "        c=0\n        for k in self._mData.selectedUser.keys:\n            self.menu.append(c_menu_item(\n                k.fileName,\n                str(c),\n                menu_user_key_edit(),\n                None,\n                sshMenu_data(\n                    self._mData.selectedUser,\n                    k\n                ),\n                atRight= text_color(TXT_INCLUDED, color=en_color.GREEN) if k.included else text_color(TXT_NOT_INCLUDED, color=en_color.BRIGHT_RED)\n            ))\n            c+=1",
+      "new": "        c=0\n        for k in self._mData.selectedUser.keys:\n            key_ok,key_pair,_=ssh_key_bundle.read_managed_key_pair(username,k.fileName)\n            if key_ok and key_pair is not None:\n                key_kind=TXT_SSH_KEY_TYPE_PAIR if key_pair[1] else TXT_SSH_KEY_TYPE_PUBLIC\n            else:\n                key_kind=TXT_SSH_KEY_TYPE_UNKNOWN\n            key_status=text_color(\n                TXT_INCLUDED if k.included else TXT_NOT_INCLUDED,\n                color=en_color.GREEN if k.included else en_color.BRIGHT_RED,\n            )\n            self.menu.append(c_menu_item(\n                k.fileName,\n                str(c),\n                menu_user_key_edit(),\n                None,\n                sshMenu_data(\n                    self._mData.selectedUser,\n                    k\n                ),\n                atRight=f\"{key_kind}, {key_status}\"\n            ))\n            c+=1",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "        self.menu.append(c_menu_item(\n            text_color(TXT_MENU2_TITLE_03, color=en_color.GREEN),\n            \"a\",\n            self.createKey\n        ))\n        if not is_root:",
+      "new": "        self.menu.append(c_menu_item(\n            text_color(TXT_MENU2_TITLE_03, color=en_color.GREEN),\n            \"a\",\n            self.createKey\n        ))\n        self.menu.append(c_menu_item(\n            text_color(TXT_SSH_KEY_IMPORT, color=en_color.GREEN),\n            \"i\",\n            self.importPublicKey\n        ))\n        if not is_root:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "        elif unix_pwd_state.has_password is True:\n            if self._mData.selectedUser.enabledKeysCount > 0:",
+      "new": "        elif unix_pwd_state.has_password is True:\n            if active_key_count > 0:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "    def createKey(self,selItem:c_menu_item) -> onSelReturn:\n        \"\"\"\n        Create a new system user.\n        \"\"\"\n        return self._mData.selectedUser.createCerKey()\n\n    def deleteKey(self,selItem:c_menu_item) -> onSelReturn:",
+      "new": "    def createKey(self,selItem:c_menu_item) -> onSelReturn:\n        \"\"\"\n        Create a new managed SSH key pair.\n        \"\"\"\n        return self._mData.selectedUser.createCerKey()\n\n    def importPublicKey(self,selItem:c_menu_item) -> onSelReturn:\n        \"\"\"Import an existing public key into SSH Manager without a private key.\"\"\"\n        return sshMng.import_certificate(self._mData.selectedUser.userName)\n\n    def deleteKey(self,selItem:c_menu_item) -> onSelReturn:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "        username=self._mData.selectedUser.userName\n        if self._mData.selectedUser.enabledKeysCount < 1:\n            return TXT_USER_PWD_LOCK_NO_KEY",
+      "new": "        username=self._mData.selectedUser.userName\n        if authorized_key_count(username) < 1:\n            return TXT_USER_PWD_LOCK_NO_KEY",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_key_edit.py",
+      "old": "from libs.JBLibs.input import anyKey\nfrom libs.app import user_contact\nfrom . import ssh_mail_hlp",
+      "new": "from libs.JBLibs.input import anyKey\nfrom libs.app import ssh_key_bundle,user_contact\nfrom . import ssh_mail_hlp",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_key_edit.py",
+      "old": "        self._mData.selectedUser.refresh()\n        self._mData.selectedKey.check()\n        \n        self._setAppHeader(TXT_MENU3_TITLE_01,\"\",\n            [\n                [TXT_MENU3_TITLE_02, TXT_INCLUDED if self._mData.selectedKey.included else TXT_NOT_INCLUDED]\n            ],\n            systemUser=self._mData.selectedUser.userName,",
+      "new": "        self._mData.selectedUser.refresh()\n        self._mData.selectedKey.check()\n        username=self._mData.selectedUser.userName\n        key_name=self._mData.selectedKey.fileName\n        key_ok,key_pair,_=ssh_key_bundle.read_managed_key_pair(username,key_name)\n        has_private=bool(key_ok and key_pair is not None and key_pair[1])\n        key_kind=(\n            TXT_SSH_KEY_TYPE_PAIR\n            if has_private\n            else TXT_SSH_KEY_TYPE_PUBLIC if key_ok else TXT_SSH_KEY_TYPE_UNKNOWN\n        )\n        \n        self._setAppHeader(TXT_MENU3_TITLE_01,\"\",\n            [\n                [TXT_MENU3_TITLE_02, TXT_INCLUDED if self._mData.selectedKey.included else TXT_NOT_INCLUDED],\n                [TXT_SSH_KEY_TYPE, key_kind],\n            ],\n            systemUser=username,",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_key_edit.py",
+      "old": "        self.menu.append(c_menu_item(TXT_MENU2_TITLE_07,\"show\",self.showKey))\n        \n        if self._mData.selectedKey.included:",
+      "new": "        self.menu.append(c_menu_item(TXT_SSH_KEY_SHOW_PUBLIC,\"pub\",self.showPublicKey))\n        if has_private:\n            self.menu.append(c_menu_item(TXT_SSH_KEY_SHOW_PRIVATE,\"private\",self.showPrivateKey))\n        \n        if self._mData.selectedKey.included:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_key_edit.py",
+      "old": "        self.menu.extend([\n            c_menu_item(TXT_MENU3_TITLE_03,\"mail\",self.sendKeyMail),\n            c_menu_item(text_color(TXT_MENU2_TITLE_04,color=en_color.BRIGHT_RED,bold=True),\"del\",self.deleteKey),\n        ])",
+      "new": "        if has_private:\n            self.menu.append(c_menu_item(TXT_MENU3_TITLE_03,\"mail\",self.sendKeyMail))\n        self.menu.append(\n            c_menu_item(\n                text_color(TXT_MENU2_TITLE_04,color=en_color.BRIGHT_RED,bold=True),\n                \"del\",\n                self.deleteKey,\n            )\n        )",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_key_edit.py",
+      "old": "    def showKey(self,selItem:c_menu_item) -> onSelReturn:\n        \"\"\"\n        Show the private key.\n        \"\"\"\n        x=self._mData.selectedKey\n        if not isinstance(x,listKeyRow):\n            return \"Invalid selection\"\n        \n        x.showCert()",
+      "new": "    def showPublicKey(self,selItem:c_menu_item) -> onSelReturn:\n        \"\"\"Show the managed public key.\"\"\"\n        x=self._mData.selectedKey\n        if not isinstance(x,listKeyRow):\n            return \"Invalid selection\"\n        return x.showKey()\n\n    def showPrivateKey(self,selItem:c_menu_item) -> onSelReturn:\n        \"\"\"Show the private key only for a managed key pair.\"\"\"\n        x=self._mData.selectedKey\n        if not isinstance(x,listKeyRow):\n            return \"Invalid selection\"\n        ok,key_pair,_=ssh_key_bundle.read_managed_key_pair(x.userName,x.fileName)\n        if not ok or key_pair is None or not key_pair[1]:\n            return TXT_SSH_KEY_PRIVATE_UNAVAILABLE\n        return x.showCert()",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/ssh_mail_hlp.py",
+      "old": "    public_key, private_key = key_pair\n    try:",
+      "new": "    public_key, private_key = key_pair\n    if not private_key:\n        return False, TXT_SSH_KEY_MAIL_PRIVATE_ONLY\n    try:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_root_security.py",
+      "old": "    RootSshPolicy, RootSshPolicyError, SshSecurityPaths, apply_root_policy,\n    fallback_admins, load_policy, render_root_sshd, resolve_sources,",
+      "new": "    RootSshPolicy, RootSshPolicyError, SshSecurityPaths, apply_root_policy,\n    fallback_admins, load_policy, preflight, render_root_sshd, resolve_sources,",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_root_security.py",
+      "old": "        total_named_lists = len(network_cfg.lists)\n        self._setAppHeader(",
+      "new": "        total_named_lists = len(network_cfg.lists)\n        if error:\n            apply_error = error\n        elif not policy.enabled:\n            apply_error = TXT_ROOT_NOT_ENABLED\n        else:\n            try:\n                preflight(policy)\n                apply_error = \"\"\n            except RootSshPolicyError as exc:\n                apply_error = str(exc)\n        self._setAppHeader(",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_root_security.py",
+      "old": "            c_menu_item(\n                text_color(TXT_ROOT_APPLY, en_color.BRIGHT_YELLOW),\n                \"a\",\n                self.apply,\n            ),",
+      "new": "            c_menu_item(\n                text_color(\n                    TXT_ROOT_APPLY,\n                    en_color.BRIGHT_BLACK if apply_error else en_color.BRIGHT_YELLOW,\n                ),\n                \"a\",\n                self.apply,\n                enabled=not bool(apply_error),\n                atRight=(\n                    TXT_ROOT_APPLY_BLOCKED.format(reason=apply_error)\n                    if apply_error\n                    else TXT_ROOT_APPLY_READY\n                ),\n            ),",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_root_security.py",
+      "old": "            sources = resolve_sources(policy)\n            rescue = fallback_admins()\n            cls()",
+      "new": "            sources = resolve_sources(policy)\n            rescue = preflight(policy)\n            cls()",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/default.py",
+      "old": "TXT_MENU2_TITLE_03 = \"Create new key\"",
+      "new": "TXT_MENU2_TITLE_03 = \"Generate new key pair\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/default.py",
+      "old": "TXT_MENU3_TITLE_06 = \"The SSH key was sent successfully.\"\n\nTXT_SSH_MAIL_INVALID_RECIPIENT",
+      "new": "TXT_MENU3_TITLE_06 = \"The SSH key was sent successfully.\"\n\nTXT_SSH_KEY_MANAGED = \"Managed keys\"\nTXT_SSH_KEY_AUTHORIZED = \"Authorized keys\"\nTXT_SSH_KEY_IMPORT = \"Import existing public key\"\nTXT_SSH_KEY_TYPE = \"Stored material\"\nTXT_SSH_KEY_TYPE_PUBLIC = \"PUB\"\nTXT_SSH_KEY_TYPE_PAIR = \"PUB+PRIVATE\"\nTXT_SSH_KEY_TYPE_UNKNOWN = \"UNKNOWN\"\nTXT_SSH_KEY_SHOW_PUBLIC = \"Show public key\"\nTXT_SSH_KEY_SHOW_PRIVATE = \"Show private key\"\nTXT_SSH_KEY_PRIVATE_UNAVAILABLE = \"This managed entry does not contain a private key.\"\nTXT_SSH_KEY_MAIL_PRIVATE_ONLY = \"Mail delivery is available only for managed PUB+PRIVATE key pairs.\"\nTXT_SSH_USER_KEY_SUMMARY = \"{role}, managed: {managed}, authorized: {authorized}\"\n\nTXT_SSH_MAIL_INVALID_RECIPIENT",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/default.py",
+      "old": "TXT_ROOT_APPLY = \"Apply root SSH policy (guarded)\"\nTXT_ROOT_NOT_ENABLED",
+      "new": "TXT_ROOT_APPLY = \"Apply root SSH policy (guarded)\"\nTXT_ROOT_APPLY_READY = \"READY\"\nTXT_ROOT_APPLY_BLOCKED = \"BLOCKED: {reason}\"\nTXT_ROOT_NOT_ENABLED",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/cs-CZ.py",
+      "old": "TXT_MENU2_TITLE_40 = \"E-mail příjemce\"",
+      "new": "TXT_MENU2_TITLE_03 = \"Vygenerovat nový pár klíčů\"\nTXT_SSH_KEY_MANAGED = \"Spravované klíče\"\nTXT_SSH_KEY_AUTHORIZED = \"Aktivní authorized_keys\"\nTXT_SSH_KEY_IMPORT = \"Importovat existující veřejný klíč\"\nTXT_SSH_KEY_TYPE = \"Uložený materiál\"\nTXT_SSH_KEY_TYPE_PUBLIC = \"PUB\"\nTXT_SSH_KEY_TYPE_PAIR = \"PUB+PRIVATE\"\nTXT_SSH_KEY_TYPE_UNKNOWN = \"NEZNÁMÝ\"\nTXT_SSH_KEY_SHOW_PUBLIC = \"Zobrazit veřejný klíč\"\nTXT_SSH_KEY_SHOW_PRIVATE = \"Zobrazit soukromý klíč\"\nTXT_SSH_KEY_PRIVATE_UNAVAILABLE = \"Tato spravovaná položka neobsahuje soukromý klíč.\"\nTXT_SSH_KEY_MAIL_PRIVATE_ONLY = \"Odeslání mailem je dostupné jen pro spravovaný pár PUB+PRIVATE.\"\nTXT_SSH_USER_KEY_SUMMARY = \"{role}, managed: {managed}, authorized: {authorized}\"\n\nTXT_MENU2_TITLE_40 = \"E-mail příjemce\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/cs-CZ.py",
+      "old": "TXT_ROOT_APPLY = \"Aplikovat root SSH politiku (chráněně)\"\nTXT_ROOT_NOT_ENABLED",
+      "new": "TXT_ROOT_APPLY = \"Aplikovat root SSH politiku (chráněně)\"\nTXT_ROOT_APPLY_READY = \"PŘIPRAVENO\"\nTXT_ROOT_APPLY_BLOCKED = \"BLOKOVÁNO: {reason}\"\nTXT_ROOT_NOT_ENABLED",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_manager_mail.py",
+      "old": "    def test_invalid_recipient_is_rejected_before_key_read(self):",
+      "new": "    def test_public_only_managed_key_is_not_sent(self):\n        with patch.object(\n            ssh_mail_hlp.ssh_key_bundle,\n            \"read_managed_key_pair\",\n            return_value=(True, (PUBLIC_KEY, \"\"), None),\n        ), patch.object(\n            ssh_mail_hlp.mail_hlp,\n            \"send_mail\",\n        ) as send_mail:\n            ok, error = ssh_mail_hlp.send_managed_key_by_mail(\n                \"alice\",\n                \"imported\",\n                \"alice@example.test\",\n            )\n        self.assertFalse(ok)\n        self.assertEqual(error, ssh_mail_hlp.TXT_SSH_KEY_MAIL_PRIVATE_ONLY)\n        send_mail.assert_not_called()\n\n    def test_invalid_recipient_is_rejected_before_key_read(self):",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "    @staticmethod\n    def _screen(keys: int):\n        screen = user_menu.menu_user_edit()\n        screen._mData = SimpleNamespace(\n            selectedUser=SimpleNamespace(\n                userName=\"alice\",\n                enabledKeysCount=keys,\n            )\n        )\n        return screen",
+      "new": "    @staticmethod\n    def _screen():\n        screen = user_menu.menu_user_edit()\n        screen._mData = SimpleNamespace(\n            selectedUser=SimpleNamespace(\n                userName=\"alice\",\n            )\n        )\n        return screen",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "        screen = self._screen(0)\n        with patch.object(user_menu.sshMng, \"lockSystemUserPwd\") as lock:\n            result = screen.lockUserPassword(None)",
+      "new": "        screen = self._screen()\n        with (\n            patch.object(user_menu, \"authorized_key_count\", return_value=0),\n            patch.object(user_menu.sshMng, \"lockSystemUserPwd\") as lock,\n        ):\n            result = screen.lockUserPassword(None)",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "        screen = self._screen(1)\n        with (\n            patch.object(user_menu, \"confirm\", return_value=True),",
+      "new": "        screen = self._screen()\n        with (\n            patch.object(user_menu, \"authorized_key_count\", return_value=1),\n            patch.object(user_menu, \"confirm\", return_value=True),",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "        screen = self._screen(1)\n        screen._mData.selectedUser.userName = \"root\"\n        with (\n            patch(\n                \"libs.app.menus.app_30_ssh.security_policy.fallback_admins\",",
+      "new": "        screen = self._screen()\n        screen._mData.selectedUser.userName = \"root\"\n        with (\n            patch.object(user_menu, \"authorized_key_count\", return_value=1),\n            patch(\n                \"libs.app.menus.app_30_ssh.security_policy.fallback_admins\",",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "        screen = self._screen(0)\n        with (\n            patch.object(user_menu, \"confirm\", return_value=True),",
+      "new": "        screen = self._screen()\n        with (\n            patch.object(user_menu, \"confirm\", return_value=True),",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "    def test_unlock_calls_shared_jblibs_helper(self):",
+      "new": "    def test_import_public_key_uses_existing_jblibs_importer(self):\n        screen = self._screen()\n        with patch.object(\n            user_menu.sshMng,\n            \"import_certificate\",\n            return_value=None,\n        ) as importer:\n            result = screen.importPublicKey(None)\n        self.assertIsNone(result)\n        importer.assert_called_once_with(\"alice\")\n\n    def test_unlock_calls_shared_jblibs_helper(self):",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "        self.assertNotIn(\"192.0.2.\", by_choice[\"refs\"].atRight)\n\n    def test_direct_sources_use_shared_ip_cidr_editor(self):",
+      "new": "        self.assertNotIn(\"192.0.2.\", by_choice[\"refs\"].atRight)\n        self.assertTrue(by_choice[\"a\"].enabled)\n        self.assertEqual(by_choice[\"a\"].atRight, root_menu.TXT_ROOT_APPLY_READY)\n\n    def test_root_menu_disables_apply_when_preflight_is_blocked(self):\n        screen = root_menu.menu_root_security()\n        resolved = self.networks.resolve(\n            self.policy.source_lists,\n            self.policy.sources,\n        )\n        blocked = \"No non-root SSH-key administrator with sudo was found.\"\n        with (\n            patch.object(root_menu, \"load_policy\", return_value=self.policy),\n            patch.object(root_menu, \"load_network_lists\", return_value=self.networks),\n            patch.object(root_menu, \"resolve_sources\", return_value=resolved),\n            patch.object(\n                root_menu,\n                \"preflight\",\n                side_effect=root_menu.RootSshPolicyError(blocked),\n            ),\n            patch.object(screen, \"_live_status\", return_value=\"OK\"),\n        ):\n            screen.onShowMenu()\n\n        apply_item = next(\n            item\n            for item in screen.menu\n            if getattr(item, \"choice\", \"\") == \"a\"\n        )\n        self.assertFalse(apply_item.enabled)\n        self.assertEqual(\n            apply_item.atRight,\n            root_menu.TXT_ROOT_APPLY_BLOCKED.format(reason=blocked),\n        )\n\n    def test_root_apply_preflight_blocks_before_confirmation(self):\n        screen = root_menu.menu_root_security()\n        blocked = \"No non-root SSH-key administrator with sudo was found.\"\n        with (\n            patch.object(root_menu, \"load_policy\", return_value=self.policy),\n            patch.object(root_menu, \"resolve_sources\"),\n            patch.object(\n                root_menu,\n                \"preflight\",\n                side_effect=root_menu.RootSshPolicyError(blocked),\n            ),\n            patch.object(root_menu, \"confirm\") as ask,\n        ):\n            result = screen.apply(SimpleNamespace())\n\n        self.assertEqual(result, blocked)\n        ask.assert_not_called()\n\n    def test_direct_sources_use_shared_ip_cidr_editor(self):",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "            patch.object(root_menu, \"resolve_sources\", return_value=resolved),\n            patch.object(screen, \"_live_status\", return_value=\"OK\"),",
+      "new": "            patch.object(root_menu, \"resolve_sources\", return_value=resolved),\n            patch.object(root_menu, \"preflight\", return_value=(\"dvestezar\",)),\n            patch.object(screen, \"_live_status\", return_value=\"OK\"),",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_menu_mail_feedback.py",
+      "old": "from libs.app.menus.app_30_ssh import menu as ssh_menu\nfrom libs.app.menus.app_30_ssh import ssh_mail_hlp",
+      "new": "from libs.app.menus.app_30_ssh import menu as ssh_menu\nfrom libs.app.menus.app_30_ssh import menu_user_key_edit as ssh_key_menu\nfrom libs.app.menus.app_30_ssh import ssh_mail_hlp",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_menu_mail_feedback.py",
+      "old": "    def test_sftp_prints_generation_before_shared_send(self):",
+      "new": "    def test_ssh_imported_public_key_hides_private_and_mail_actions(self):\n        screen = ssh_key_menu.menu_user_key_edit()\n        selected_user = SimpleNamespace(userName=\"alice\", refresh=lambda: None)\n        selected_key = SimpleNamespace(\n            userName=\"alice\",\n            fileName=\"imported\",\n            included=True,\n            check=lambda: None,\n        )\n        screen._mData = SimpleNamespace(\n            selectedUser=selected_user,\n            selectedKey=selected_key,\n        )\n        with patch.object(\n            ssh_key_menu.ssh_key_bundle,\n            \"read_managed_key_pair\",\n            return_value=(True, (PUBLIC_KEY, \"\"), None),\n        ):\n            screen.onShowMenu()\n        choices = {\n            item.choice\n            for item in screen.menu\n            if item is not None and getattr(item, \"choice\", None)\n        }\n        self.assertIn(\"pub\", choices)\n        self.assertNotIn(\"private\", choices)\n        self.assertNotIn(\"mail\", choices)\n\n    def test_ssh_managed_pair_shows_public_private_and_mail_actions(self):\n        screen = ssh_key_menu.menu_user_key_edit()\n        selected_user = SimpleNamespace(userName=\"alice\", refresh=lambda: None)\n        selected_key = SimpleNamespace(\n            userName=\"alice\",\n            fileName=\"generated\",\n            included=True,\n            check=lambda: None,\n        )\n        screen._mData = SimpleNamespace(\n            selectedUser=selected_user,\n            selectedKey=selected_key,\n        )\n        with patch.object(\n            ssh_key_menu.ssh_key_bundle,\n            \"read_managed_key_pair\",\n            return_value=(True, (PUBLIC_KEY, PRIVATE_KEY), None),\n        ):\n            screen.onShowMenu()\n        choices = {\n            item.choice\n            for item in screen.menu\n            if item is not None and getattr(item, \"choice\", None)\n        }\n        self.assertIn(\"pub\", choices)\n        self.assertIn(\"private\", choices)\n        self.assertIn(\"mail\", choices)\n\n    def test_sftp_prints_generation_before_shared_send(self):",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "- Imported public-only keys use a dummy private file internally. Never attach that placeholder as a private key; send a public-only ZIP instead.",
+      "new": "- Imported public-only keys use a dummy private file internally only for manager bookkeeping. UI must identify them as `PUB`, never display the dummy as a private key, and must not offer mail delivery. Generated managed pairs are `PUB+PRIVATE` and may expose public/private display and mail delivery.\n- User/key safety decisions must use the effective active `authorized_keys` count, not only keys present in `~/.ssh/sshManager`. The user detail must show managed-key and authorized-key counts separately so externally provisioned keys remain visible.",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "- Root SSH source-list references are edited with the standard JBLibs `select()` toggle workflow. Parent-menu status must show selected-list count and CIDR counts without forcing entry into an input/editor merely to inspect state.",
+      "new": "- Root SSH source-list references are edited with the standard JBLibs `select()` toggle workflow. Parent-menu status must show selected-list count and CIDR counts without forcing entry into an input/editor merely to inspect state.\n- Guarded root Apply evaluates its read-only preflight while rendering the menu. Missing root key, non-root sudo+SSH-key fallback or current-source allowlist prerequisites disable Apply with the blocking reason; callback/live apply must still revalidate before mutation.",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "## v2.22.0\n\n- ADD SSH Manager 1.4.0",
+      "new": "## v2.22.0\n\n- HOTFIX SSH key UX znovu zpřístupňuje import existujícího public key přes sdílený JBLibs importer. User detail odděluje počet spravovaných klíčů od skutečně aktivních `authorized_keys`; bezpečnostní guard pro lock hesla používá aktivní `authorized_keys`, takže fungují i externě provisionované klíče.\n- HOTFIX spravované klíče se v seznamu/detailu rozlišují jako `PUB` nebo `PUB+PRIVATE`. Public-only import nabízí jen zobrazení public key a správu Include/Remove/Delete; private key ani mail se nenabízí a mail helper public-only odeslání obranně odmítá.\n- HOTFIX root Apply zobrazuje read-only preflight stav už v menu jako READY/BLOCKED a při nesplněném safety guardu je disabled; samotný Apply guard zůstává beze změny a znovu se validuje před mutací.\n- ADD SSH Manager 1.4.0",
+      "expected": 1
+    }
+  ]
+}
