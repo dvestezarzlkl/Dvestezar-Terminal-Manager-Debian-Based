@@ -10,6 +10,7 @@ from libs.app.menus.app_30_ssh import security_policy as policy
 from libs.app.menus.app_30_ssh import totp_manager as totp
 from libs.app.menus.app_30_ssh import hub_provider as ssh_hub
 from libs.app.menus.app_30_ssh import menu_user_edit as user_menu
+from libs.app.menus.app_30_ssh import menu_user_authorized_keys as auth_keys_menu
 from libs.app.menus.app_30_ssh import menu_network_lists as network_menu
 from libs.app.menus.app_30_ssh import menu_root_security as root_menu
 
@@ -523,6 +524,57 @@ class SshSecurityHubTests(unittest.TestCase):
         ):
             self.assertEqual(ssh_hub.inspect_ssh_security_health(), "ok")
             validate.assert_called_once_with(desired)
+
+
+class AuthorizedKeysMenuTests(unittest.TestCase):
+    @staticmethod
+    def _entry(line_no=1, comment="root@example"):
+        return auth_keys_menu.AuthorizedKeyEntry(
+            line_no=line_no,
+            key_type="ssh-ed25519",
+            fingerprint="SHA256:testfingerprint",
+            comment=comment,
+            options="",
+            line=f"ssh-ed25519 AAAA {comment}",
+            valid=True,
+        )
+
+    def test_menu_lists_effective_authorized_keys(self):
+        screen = auth_keys_menu.menu_user_authorized_keys()
+        screen._mData = SimpleNamespace(
+            selectedUser=SimpleNamespace(userName="root")
+        )
+        entries = (
+            self._entry(1, "first"),
+            self._entry(3, "second"),
+        )
+        with patch.object(
+            auth_keys_menu,
+            "list_authorized_keys",
+            return_value=entries,
+        ):
+            screen.onShowMenu()
+
+        rows = [
+            item for item in screen.menu
+            if getattr(item, "choice", None) in {"0", "1"}
+        ]
+        self.assertEqual(len(rows), 2)
+        self.assertIn("first", rows[0].label)
+        self.assertEqual(rows[0].atRight, "SHA256:testfingerprint")
+
+    def test_detail_shows_full_public_line_without_mutation(self):
+        screen = auth_keys_menu.menu_user_authorized_keys()
+        entry = self._entry()
+        selected = SimpleNamespace(data=entry)
+        with (
+            patch.object(auth_keys_menu, "cls"),
+            patch.object(auth_keys_menu, "anyKey"),
+            patch("builtins.print") as printer,
+        ):
+            result = screen.showEntry(selected)
+        self.assertIsNone(result)
+        printer.assert_any_call(entry.line)
 
 
 class UserPasswordLockMenuTests(unittest.TestCase):
