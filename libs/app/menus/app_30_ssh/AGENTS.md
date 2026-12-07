@@ -9,3 +9,6 @@
 - Key material must not appear in text/HTML mail bodies or logs. The subject, body, and ZIP README must state that the package is for ordinary SSH terminal access, with optional SCP/SFTP transfer through the same account; the concrete server host remains separate.
 - The ZIP README may document default SSH port 22, terminal login, Total Commander, and WinSCP usage.
 - WinSCP uses only the private key. Total Commander Secure FTP/SFTP requires both private and public key files. Password remains empty unless delivered separately.
+
+- Shared IPv4/IPv6 CIDR collections must use JBLibs `edit_ip_cidr_list()` rather than whole-list CSV text replacement. Named shared network-list rows and root source-policy rows should display compact counts in the parent menu; detailed addresses belong in the editor/preview, not in long `atRight` strings.
+- Root SSH source-list references are edited with the standard JBLibs `select()` toggle workflow. Parent-menu status must show selected-list count and CIDR counts without forcing entry into an input/editor merely to inspect state.
