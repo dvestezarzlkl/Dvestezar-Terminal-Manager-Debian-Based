@@ -293,3 +293,5 @@ TXT_USER_PWD_LOCK_CONFIRM = "Lock the Unix password for {user}? SSH keys remain 
 TXT_USER_PWD_UNLOCK_CONFIRM = "Unlock the Unix password for {user}? This may re-enable password authentication anywhere PAM/sshd policy permits it."
 TXT_USER_PWD_LOCKED = "Unix password locked for {user}."
 TXT_USER_PWD_UNLOCKED = "Unix password unlocked for {user}."
+
+TXT_USER_PWD_ROOT_FALLBACK = "Root password cannot be locked until a non-root sudo administrator with an enabled SSH key exists."\n
