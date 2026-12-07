@@ -135,6 +135,7 @@ class HubNetworkListsStatus:
     hub_revision: int = 0
     hub_hash: str = ""
     dirty: bool = False
+    untracked: bool = False
     last_error: str = ""
     lists: tuple[HubNetworkList, ...] = field(default_factory=tuple)
 
