@@ -16,6 +16,7 @@ from .models import (
     HubProviderCollector,
     HubProviderRegistration,
     HubProviderSyncResult,
+    HubSshSecurityAccountRecord,
     HubState,
     HubStatus,
     HubSyncReport,
@@ -143,6 +144,21 @@ class HubRuntime:
         if not status.ready:
             raise RuntimeError(self.status_text())
         return settings, HubDatabase(settings)
+
+    def list_ssh_security_accounts(
+        self,
+        risk: str = "",
+    ) -> tuple[HubSshSecurityAccountRecord, ...]:
+        """Return the sanitized cross-host SSH administrator inventory."""
+        settings, database = self._ready_database()
+        if self.status.schema_version < 11:
+            raise RuntimeError("SSH security inventory requires Hub schema 11.")
+        try:
+            return database.list_ssh_security_accounts(risk)
+        except Exception as exc:
+            safe_error = settings.redact_error(exc)
+            log.warning("SysApps Hub SSH security inventory failed: %s", safe_error)
+            raise RuntimeError(safe_error) from exc
 
     def _sync_registration(
         self,
