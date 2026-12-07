@@ -108,6 +108,24 @@ class SshManagerMailTests(unittest.TestCase):
         self.assertEqual(send_mail.call_args.args[0], ["alice@example.test"])
         self.assertEqual(len(send_mail.call_args.kwargs["attachments"]), 1)
 
+    def test_public_only_managed_key_is_not_sent(self):
+        with patch.object(
+            ssh_mail_hlp.ssh_key_bundle,
+            "read_managed_key_pair",
+            return_value=(True, (PUBLIC_KEY, ""), None),
+        ), patch.object(
+            ssh_mail_hlp.mail_hlp,
+            "send_mail",
+        ) as send_mail:
+            ok, error = ssh_mail_hlp.send_managed_key_by_mail(
+                "alice",
+                "imported",
+                "alice@example.test",
+            )
+        self.assertFalse(ok)
+        self.assertEqual(error, ssh_mail_hlp.TXT_SSH_KEY_MAIL_PRIVATE_ONLY)
+        send_mail.assert_not_called()
+
     def test_invalid_recipient_is_rejected_before_key_read(self):
         with patch.object(
             ssh_mail_hlp.ssh_key_bundle,

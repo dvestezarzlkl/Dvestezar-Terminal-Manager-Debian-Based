@@ -7,7 +7,7 @@ from .ssh_menu import ssh_menu
 from libs.JBLibs.systemUserManager import listKeyRow
 from libs.JBLibs.term import text_color,en_color,cls
 from libs.JBLibs.input import anyKey
-from libs.app import user_contact
+from libs.app import ssh_key_bundle,user_contact
 from . import ssh_mail_hlp
 
 from libs.JBLibs.helper import getLogger
@@ -27,12 +27,22 @@ class menu_user_key_edit(ssh_menu):
         
         self._mData.selectedUser.refresh()
         self._mData.selectedKey.check()
-        
+        username=self._mData.selectedUser.userName
+        key_name=self._mData.selectedKey.fileName
+        key_ok,key_pair,_=ssh_key_bundle.read_managed_key_pair(username,key_name)
+        has_private=bool(key_ok and key_pair is not None and key_pair[1])
+        key_kind=(
+            TXT_SSH_KEY_TYPE_PAIR
+            if has_private
+            else TXT_SSH_KEY_TYPE_PUBLIC if key_ok else TXT_SSH_KEY_TYPE_UNKNOWN
+        )
+
         self._setAppHeader(TXT_MENU3_TITLE_01,"",
             [
-                [TXT_MENU3_TITLE_02, TXT_INCLUDED if self._mData.selectedKey.included else TXT_NOT_INCLUDED]
+                [TXT_MENU3_TITLE_02, TXT_INCLUDED if self._mData.selectedKey.included else TXT_NOT_INCLUDED],
+                [TXT_SSH_KEY_TYPE, key_kind],
             ],
-            systemUser=self._mData.selectedUser.userName,
+            systemUser=username,
             breadCrumbs={
                 TXT_MENU3_TITLE_02:self._mData.selectedKey.fileName
             }
@@ -42,17 +52,24 @@ class menu_user_key_edit(ssh_menu):
             c_menu_title_label(TXT_TITLE_06),
         ]
         
-        self.menu.append(c_menu_item(TXT_MENU2_TITLE_07,"show",self.showKey))
-        
+        self.menu.append(c_menu_item(TXT_SSH_KEY_SHOW_PUBLIC,"pub",self.showPublicKey))
+        if has_private:
+            self.menu.append(c_menu_item(TXT_SSH_KEY_SHOW_PRIVATE,"private",self.showPrivateKey))
+
         if self._mData.selectedKey.included:
             self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_06,color=en_color.RED),"rem",self.remKey))
         else:
             self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_05,color=en_color.GREEN),"ins",self.insKey))
         
-        self.menu.extend([
-            c_menu_item(TXT_MENU3_TITLE_03,"mail",self.sendKeyMail),
-            c_menu_item(text_color(TXT_MENU2_TITLE_04,color=en_color.BRIGHT_RED,bold=True),"del",self.deleteKey),
-        ])
+        if has_private:
+            self.menu.append(c_menu_item(TXT_MENU3_TITLE_03,"mail",self.sendKeyMail))
+        self.menu.append(
+            c_menu_item(
+                text_color(TXT_MENU2_TITLE_04,color=en_color.BRIGHT_RED,bold=True),
+                "del",
+                self.deleteKey,
+            )
+        )
 
     def sendKeyMail(self,selItem:c_menu_item) -> onSelReturn:
         username=self._mData.selectedUser.userName
@@ -105,12 +122,19 @@ class menu_user_key_edit(ssh_menu):
         if (e:=x.remKey()):
             return e
     
-    def showKey(self,selItem:c_menu_item) -> onSelReturn:
-        """
-        Show the private key.
-        """
+    def showPublicKey(self,selItem:c_menu_item) -> onSelReturn:
+        """Show the managed public key."""
         x=self._mData.selectedKey
         if not isinstance(x,listKeyRow):
             return "Invalid selection"
-        
-        x.showCert()
+        return x.showKey()
+
+    def showPrivateKey(self,selItem:c_menu_item) -> onSelReturn:
+        """Show the private key only for a managed key pair."""
+        x=self._mData.selectedKey
+        if not isinstance(x,listKeyRow):
+            return "Invalid selection"
+        ok,key_pair,_=ssh_key_bundle.read_managed_key_pair(x.userName,x.fileName)
+        if not ok or key_pair is None or not key_pair[1]:
+            return TXT_SSH_KEY_PRIVATE_UNAVAILABLE
+        return x.showCert()

@@ -15,6 +15,7 @@ from libs.app.menus import menuBoss
 from libs.app.menus.app_20_node_red import handover_mail
 from libs.app.menus.app_20_node_red import menu as node_red_menu
 from libs.app.menus.app_30_ssh import menu as ssh_menu
+from libs.app.menus.app_30_ssh import menu_user_key_edit as ssh_key_menu
 from libs.app.menus.app_30_ssh import ssh_mail_hlp
 from libs.app.menus.app_33_sftpmanagr import menu as sftp_menu
 from libs.app.menus.app_33_sftpmanagr import menu_templates as sftp_template_menu
@@ -630,6 +631,62 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
 
         self.assertTrue(ok, error)
         self.assertIn(ssh_mail_hlp.TXT_MENU3_TITLE_05, output.getvalue())
+
+    def test_ssh_imported_public_key_hides_private_and_mail_actions(self):
+        screen = ssh_key_menu.menu_user_key_edit()
+        selected_user = SimpleNamespace(userName="alice", refresh=lambda: None)
+        selected_key = SimpleNamespace(
+            userName="alice",
+            fileName="imported",
+            included=True,
+            check=lambda: None,
+        )
+        screen._mData = SimpleNamespace(
+            selectedUser=selected_user,
+            selectedKey=selected_key,
+        )
+        with patch.object(
+            ssh_key_menu.ssh_key_bundle,
+            "read_managed_key_pair",
+            return_value=(True, (PUBLIC_KEY, ""), None),
+        ):
+            screen.onShowMenu()
+        choices = {
+            item.choice
+            for item in screen.menu
+            if item is not None and getattr(item, "choice", None)
+        }
+        self.assertIn("pub", choices)
+        self.assertNotIn("private", choices)
+        self.assertNotIn("mail", choices)
+
+    def test_ssh_managed_pair_shows_public_private_and_mail_actions(self):
+        screen = ssh_key_menu.menu_user_key_edit()
+        selected_user = SimpleNamespace(userName="alice", refresh=lambda: None)
+        selected_key = SimpleNamespace(
+            userName="alice",
+            fileName="generated",
+            included=True,
+            check=lambda: None,
+        )
+        screen._mData = SimpleNamespace(
+            selectedUser=selected_user,
+            selectedKey=selected_key,
+        )
+        with patch.object(
+            ssh_key_menu.ssh_key_bundle,
+            "read_managed_key_pair",
+            return_value=(True, (PUBLIC_KEY, PRIVATE_KEY), None),
+        ):
+            screen.onShowMenu()
+        choices = {
+            item.choice
+            for item in screen.menu
+            if item is not None and getattr(item, "choice", None)
+        }
+        self.assertIn("pub", choices)
+        self.assertIn("private", choices)
+        self.assertIn("mail", choices)
 
     def test_sftp_prints_generation_before_shared_send(self):
         cfg = {

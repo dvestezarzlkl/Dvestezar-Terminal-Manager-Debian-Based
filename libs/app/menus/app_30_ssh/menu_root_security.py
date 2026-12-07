@@ -18,7 +18,7 @@ from libs.app.runtime_lock import runtime_operation
 from .menu_network_lists import menu_network_lists
 from .security_policy import (
     RootSshPolicy, RootSshPolicyError, SshSecurityPaths, apply_root_policy,
-    fallback_admins, load_policy, render_root_sshd, resolve_sources,
+    fallback_admins, load_policy, preflight, render_root_sshd, resolve_sources,
     save_policy, validate_effective,
 )
 from .ssh_menu import ssh_menu
@@ -60,6 +60,16 @@ class menu_root_security(ssh_menu):
             for name in policy.source_lists
         )
         total_named_lists = len(network_cfg.lists)
+        if error:
+            apply_error = error
+        elif not policy.enabled:
+            apply_error = TXT_ROOT_NOT_ENABLED
+        else:
+            try:
+                preflight(policy)
+                apply_error = ""
+            except RootSshPolicyError as exc:
+                apply_error = str(exc)
         self._setAppHeader(
             TXT_ROOT_TITLE,
             "",
@@ -119,9 +129,18 @@ class menu_root_security(ssh_menu):
             c_menu_title_label(TXT_ROOT_RUNTIME_SECTION),
             c_menu_item(TXT_ROOT_PREVIEW, "p", self.preview),
             c_menu_item(
-                text_color(TXT_ROOT_APPLY, en_color.BRIGHT_YELLOW),
+                text_color(
+                    TXT_ROOT_APPLY,
+                    en_color.BRIGHT_BLACK if apply_error else en_color.BRIGHT_YELLOW,
+                ),
                 "a",
                 self.apply,
+                enabled=not bool(apply_error),
+                atRight=(
+                    TXT_ROOT_APPLY_BLOCKED.format(reason=apply_error)
+                    if apply_error
+                    else TXT_ROOT_APPLY_READY
+                ),
             ),
         ])
 
@@ -285,7 +304,7 @@ class menu_root_security(ssh_menu):
             if not policy.enabled:
                 return TXT_ROOT_NOT_ENABLED
             sources = resolve_sources(policy)
-            rescue = fallback_admins()
+            rescue = preflight(policy)
             cls()
             print(TXT_ROOT_APPLY_SUMMARY.format(
                 sources=", ".join(sources),
