@@ -88,7 +88,7 @@ TXT_HUB_SSH_SECURITY_FILTER_NOTE = "Examples: CRIT, WARN, root, P:Y, M:any, host
 TXT_HUB_SSH_SECURITY_PAGE = "Page"
 TXT_HUB_SSH_SECURITY_NAV = "Navigation"
 TXT_HUB_SSH_SECURITY_LEGEND = "Legend"
-TXT_HUB_SSH_SECURITY_LEGEND_VALUE = "PWD LOCK/SET/NONE/N/A; AUTH K=PubKey P=Password I=KeyboardInteractive M=AuthenticationMethods R=PermitRootLogin"
+TXT_HUB_SSH_SECURITY_LEGEND_VALUE = "PWD LOCK/SET/NONE/N/A; TOTP READY=prepared ON=enforced; AUTH K=PubKey P=Password I=KeyboardInteractive M=AuthenticationMethods R=PermitRootLogin"
 TXT_HUB_SSH_SECURITY_DETAIL_TITLE = "SSH security inventory detail"
 TXT_HUB_SSH_SECURITY_DETAIL_HOST = "Host"
 TXT_HUB_SSH_SECURITY_DETAIL_USER = "User"
