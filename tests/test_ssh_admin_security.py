@@ -560,7 +560,7 @@ class AuthorizedKeysMenuTests(unittest.TestCase):
             if getattr(item, "choice", None) in {"0", "1"}
         ]
         self.assertEqual(len(rows), 2)
-        self.assertIn("first", rows[0].text)
+        self.assertIn("first", rows[0].label)
         self.assertEqual(rows[0].atRight, "SHA256:testfingerprint")
 
     def test_detail_shows_full_public_line_without_mutation(self):
