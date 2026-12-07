@@ -27,7 +27,8 @@ def hub_collect(context: HubContext) -> HubProviderSnapshot:
         local_hash=local_hash(config),
         hub_revision=state.hub_revision,
         hub_hash=state.hub_hash,
-        dirty=state.dirty or is_untracked_local_state(state, config),
+        dirty=state.dirty,
+        untracked=is_untracked_local_state(state, config),
         last_error=state.last_error,
         lists=tuple(
             HubNetworkList(name, tuple(values))
