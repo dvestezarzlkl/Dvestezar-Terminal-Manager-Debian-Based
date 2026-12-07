@@ -118,9 +118,18 @@ class RootPolicyMenuTests(unittest.TestCase):
             for item in screen.menu
             if getattr(item, "choice", "")
         }
-        self.assertEqual(\n            by_choice["lists"].atRight,\n            root_menu.TXT_ROOT_AVAILABLE_LIST_COUNT.format(count=2),\n        )
-        self.assertEqual(\n            by_choice["refs"].atRight,\n            root_menu.TXT_ROOT_SELECTED_LIST_COUNT.format(count=1),\n        )
-        self.assertEqual(\n            by_choice["direct"].atRight,\n            root_menu.TXT_ROOT_CIDR_COUNT.format(count=2),\n        )
+        self.assertEqual(
+            by_choice["lists"].atRight,
+            root_menu.TXT_ROOT_AVAILABLE_LIST_COUNT.format(count=2),
+        )
+        self.assertEqual(
+            by_choice["refs"].atRight,
+            root_menu.TXT_ROOT_SELECTED_LIST_COUNT.format(count=1),
+        )
+        self.assertEqual(
+            by_choice["direct"].atRight,
+            root_menu.TXT_ROOT_CIDR_COUNT.format(count=2),
+        )
         self.assertNotIn("192.0.2.", by_choice["refs"].atRight)
 
     def test_direct_sources_use_shared_ip_cidr_editor(self):
