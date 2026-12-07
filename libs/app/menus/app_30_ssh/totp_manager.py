@@ -307,6 +307,16 @@ def enable_user(
         raise TotpManagerError("Create a safe user TOTP secret first.")
     if authorized_key_count(username) < 1:
         raise TotpManagerError("TOTP activation requires at least one authorized SSH key.")
+    try:
+        sudo_group = grp.getgrnam("sudo")
+        user = pwd.getpwnam(username)
+        can_ack = username in sudo_group.gr_mem or user.pw_gid == sudo_group.gr_gid
+    except KeyError:
+        can_ack = False
+    if not can_ack:
+        raise TotpManagerError(
+            "TOTP guarded activation is limited to sudo administrators."
+        )
     if not _module_exists("pam_succeed_if.so"):
         raise TotpManagerError("pam_succeed_if.so is unavailable.")
     current_pam = paths.pam_sshd.read_text(encoding="utf-8")
