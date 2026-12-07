@@ -20,6 +20,7 @@ from libs.JBLibs.input import anyKey,selectDir,text_color,en_color,get_input,con
 from libs.JBLibs.term import cls
 from libs.JBLibs.format import bytesTx
 from libs.app import mail_hlp
+from libs.app.runtime_lock import tracked_operation
 log = getLogger("sftpmng")
 
 from .sftp_manager_hlp import (
@@ -253,6 +254,7 @@ class menu(c_menu):
         self.changed = True
         return ret.okRet(TXT_SFTP_MENU_ADMIN_MAIL_SET.format(mail=mail))
 
+    @tracked_operation("sftp.apply")
     def apply_changes(self, selItem: c_menu_item) -> Optional[onSelReturn]:
         """Invoke the SFTP manager script to apply changes to the system."""
         ok, msg = apply_changes(cfg=self.cfg, save=True)
