@@ -110,6 +110,32 @@ class RuntimeLockTests(unittest.TestCase):
         choices = select.call_args.args[1]
         self.assertEqual([item.data for item in choices], ["wait"])
 
+    def test_recent_legacy_owner_without_metadata_hides_kill_actions(self):
+        owner = runtime_lock.RuntimeLockOwner(
+            identity=runtime_lock.ProcessIdentity(
+                pid=123,
+                start_ticks=456,
+                ppid=1,
+                uid=0,
+                user="root",
+                command="python3 venv_run.py",
+                tty="/dev/pts/1",
+                session="ssh",
+                age_seconds=120,
+            ),
+            metadata_valid=False,
+        )
+        with (
+            patch.object(runtime_lock, "try_acquire_interactive_lock", return_value=(None, owner)),
+            patch.object(runtime_lock, "owner_still_matches", return_value=True),
+            patch("libs.JBLibs.input.select") as select,
+        ):
+            select.return_value = SimpleNamespace(item=None)
+            self.assertIsNone(runtime_lock.acquire_interactive_lock_with_recovery(Path("/tmp/test.lock")))
+
+        choices = select.call_args.args[1]
+        self.assertEqual([item.data for item in choices], ["wait"])
+
     def test_stale_heartbeat_offers_soft_and_force_recovery(self):
         now = datetime.now(timezone.utc)
         owner = runtime_lock.RuntimeLockOwner(
