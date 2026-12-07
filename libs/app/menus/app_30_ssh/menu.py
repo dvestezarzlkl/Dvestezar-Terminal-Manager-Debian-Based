@@ -6,11 +6,13 @@ from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label
 from .ssh_menu import ssh_menu,getSshManager,sshMenu_data
 from .menu_user_edit import menu_user_edit
 from .menu_admin_security import menu_admin_security
+from .hub_provider import HUB_PROVIDER_KEY, hub_collect
 
 from libs.JBLibs.helper import getLogger
 log = getLogger(__name__)
 
 _MENU_NAME_:str = TXT_MAIN_NAME
+_HUB_PROVIDER_KEY_ = HUB_PROVIDER_KEY
 
 # ******* SSH    MANAGER   MENU    *******
 class menu (ssh_menu):
