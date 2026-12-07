@@ -2,6 +2,7 @@
 
 ## v2.22.0
 
+- UX SSH user detail přidává read-only `Show active authorized_keys`: seznam skutečně aktivních public klíčů z user home s typem, SHA256 fingerprintem a commentem; detail ukáže options a celý public řádek. Funguje i pro externě provisionované/root klíče mimo SSH Manager a před renderem escapuje terminal control znaky.
 - HOTFIX SSH key UX znovu zpřístupňuje import existujícího public key přes sdílený JBLibs importer. User detail odděluje počet spravovaných klíčů od skutečně aktivních `authorized_keys`; bezpečnostní guard pro lock hesla používá aktivní `authorized_keys`, takže fungují i externě provisionované klíče.
 - HOTFIX spravované klíče se v seznamu/detailu rozlišují jako `PUB` nebo `PUB+PRIVATE`. Public-only import nabízí jen zobrazení public key a správu Include/Remove/Delete; private key ani mail se nenabízí a mail helper public-only odeslání obranně odmítá.
 - HOTFIX root Apply zobrazuje read-only preflight stav už v menu jako READY/BLOCKED a při nesplněném safety guardu je disabled; samotný Apply guard zůstává beze změny a znovu se validuje před mutací.

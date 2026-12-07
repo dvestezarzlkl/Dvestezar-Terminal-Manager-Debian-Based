@@ -5,6 +5,7 @@ loadLng()
 from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label,onSelReturn
 from .ssh_menu import ssh_menu,sshMenu_data
 from .menu_user_key_edit import menu_user_key_edit
+from .menu_user_authorized_keys import menu_user_authorized_keys
 from .menu_user_totp import menu_user_totp
 from .menu_user_password_policy import menu_user_password_policy
 from libs.JBLibs.input import confirm,anyKey,get_input
@@ -107,8 +108,15 @@ class menu_user_edit (ssh_menu):
                 atRight=f"{key_kind}, {key_status}"
             ))
             c+=1
-            
-        
+
+        self.menu.append(c_menu_item(
+            TXT_AUTH_KEYS_MENU,
+            "authkeys",
+            menu_user_authorized_keys(),
+            data=self._mData,
+            atRight=TXT_AUTH_KEYS_COUNT_SHORT.format(count=active_key_count),
+        ))
+
         self.menu.append(c_menu_title_label(TXT_TITLE_05))
         self.menu.append(c_menu_item(
             TXT_TOTP_MENU,
