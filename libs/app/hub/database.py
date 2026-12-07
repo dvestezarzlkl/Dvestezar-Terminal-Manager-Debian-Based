@@ -598,20 +598,25 @@ class HubDatabase:
                         raise ValueError("Network-list provider local hash mismatch.")
 
                     if status.dirty:
-                        if status.hub_revision != update.revision:
-                            raise RuntimeError(
-                                "Network-list revision conflict: local base "
-                                f"{status.hub_revision}, Hub {update.revision}."
+                        if update.revision > 0 and status.local_hash == update.policy_hash:
+                            # First synchronization of an existing local cache
+                            # that already equals Hub needs only metadata adoption.
+                            remote_updates = (update,)
+                        else:
+                            if status.hub_revision != update.revision:
+                                raise RuntimeError(
+                                    "Network-list revision conflict: local base "
+                                    f"{status.hub_revision}, Hub {update.revision}."
+                                )
+                            update = replace_shared_network_lists(
+                                cursor,
+                                self.settings,
+                                expected_revision=status.hub_revision,
+                                lists=status.lists,
+                                updated_by=f"host:{machine_id}",
+                                now=now,
                             )
-                        update = replace_shared_network_lists(
-                            cursor,
-                            self.settings,
-                            expected_revision=status.hub_revision,
-                            lists=status.lists,
-                            updated_by=f"host:{machine_id}",
-                            now=now,
-                        )
-                        remote_updates = (update,)
+                            remote_updates = (update,)
                     else:
                         remote_updates = ()
                         if update.revision > 0 and (
