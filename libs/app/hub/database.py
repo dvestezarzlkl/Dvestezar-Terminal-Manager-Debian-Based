@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from ipaddress import IPv4Address, ip_address, ip_network
 import re
@@ -32,6 +33,7 @@ from .firewall_policy_store import (
     load_effective_central_policy,
     sync_policy_host_state,
 )
+from .policy_decisions import list_policy_decisions, sync_policy_decision
 from .schema import HubSchemaManager, table_identifier
 from .settings import HubSettings
 
@@ -597,12 +599,25 @@ class HubDatabase:
                         group_id=group_id,
                         generated_at=_utc_aware(now),
                     )
+                    reported = snapshot.items[0]
                     sync_policy_host_state(
                         cursor,
                         self.settings,
                         host_id=host_id,
                         update=update,
-                        reported=snapshot.items[0],
+                        reported=reported,
+                        now=now,
+                    )
+                    sync_policy_decision(
+                        cursor,
+                        self.settings,
+                        host_id=host_id,
+                        policy_key="firewall",
+                        status=reported.decision_status,
+                        policy_hash=reported.decision_hash,
+                        policy_revision=reported.decision_revision,
+                        reason=reported.decision_reason,
+                        decided_at=reported.decision_at,
                         now=now,
                     )
                     count = len(update.vpn_servers) + len(update.rules)
@@ -651,10 +666,31 @@ class HubDatabase:
     def list_firewall_policy_states(
         self,
     ) -> tuple[HubFirewallPolicyHostState, ...]:
-        """Read-only host status surface intended for future central UI/API."""
+        """Read-only host status surface intended for central UI/API."""
         with self.connect() as connection:
             with connection.cursor() as cursor:
-                return list_policy_host_states(cursor, self.settings)
+                states = list_policy_host_states(cursor, self.settings)
+                decisions = list_policy_decisions(
+                    cursor,
+                    self.settings,
+                    policy_key="firewall",
+                )
+        result: list[HubFirewallPolicyHostState] = []
+        for state in states:
+            decision = decisions.get(state.machine_id)
+            if decision is None:
+                result.append(state)
+                continue
+            status, digest, revision, reason, decided_at = decision
+            result.append(replace(
+                state,
+                decision_status=status,
+                decision_hash=digest,
+                decision_revision=revision,
+                decision_reason=reason,
+                decision_at=_utc_aware(decided_at) if decided_at is not None else None,
+            ))
+        return tuple(result)
 
 
     def _sync_ssh_security_accounts_provider(
