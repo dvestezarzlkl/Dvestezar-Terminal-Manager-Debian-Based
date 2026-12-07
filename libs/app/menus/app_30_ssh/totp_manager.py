@@ -205,7 +205,11 @@ def _backup(paths: TotpPaths) -> tuple[Path, bool]:
 
 
 def _rollback_script(
-    username: str, paths: TotpPaths, backup: Path, sshd_existed: bool
+    username: str,
+    paths: TotpPaths,
+    backup: Path,
+    sshd_existed: bool,
+    was_enabled: bool,
 ) -> str:
     commands = [
         "set -eu",
@@ -218,15 +222,25 @@ def _rollback_script(
         )
     else:
         commands.append("rm -f -- " + shlex.quote(str(paths.sshd_group)))
-    commands.append("gpasswd -d " + shlex.quote(username) + " " + shlex.quote(TOTP_GROUP) + " >/dev/null 2>&1 || true")
+    if not was_enabled:
+        commands.append(
+            "gpasswd -d " + shlex.quote(username) + " " +
+            shlex.quote(TOTP_GROUP) + " >/dev/null 2>&1 || true"
+        )
     commands.append("sshd -t")
     commands.append("(systemctl reload ssh.service || systemctl reload sshd.service)")
     return "; ".join(commands)
 
 
 def _arm_rollback(
-    username: str, paths: TotpPaths, backup: Path, sshd_existed: bool,
-    *, seconds: int, runner: Runner
+    username: str,
+    paths: TotpPaths,
+    backup: Path,
+    sshd_existed: bool,
+    was_enabled: bool,
+    *,
+    seconds: int,
+    runner: Runner,
 ) -> tuple[str, float]:
     if not 30 <= seconds <= 600:
         raise TotpManagerError("Rollback timeout must be 30..600 seconds.")
@@ -235,7 +249,9 @@ def _arm_rollback(
     runner([
         "systemd-run", "--quiet", "--unit", unit, "--on-active", f"{seconds}s",
         "--timer-property=AccuracySec=1s", "/bin/bash", "-c",
-        _rollback_script(username, paths, backup, sshd_existed),
+        _rollback_script(
+            username, paths, backup, sshd_existed, was_enabled
+        ),
     ], check=True, timeout=20)
     return unit, expires
 
@@ -252,15 +268,21 @@ def _reload(*, runner: Runner) -> None:
 
 
 def _restore(
-    username: str, paths: TotpPaths, backup: Path, sshd_existed: bool,
-    *, runner: Runner
+    username: str,
+    paths: TotpPaths,
+    backup: Path,
+    sshd_existed: bool,
+    was_enabled: bool,
+    *,
+    runner: Runner,
 ) -> None:
     shutil.copy2(backup / "pam-sshd", paths.pam_sshd)
     if sshd_existed:
         shutil.copy2(backup / "sshd-group.conf", paths.sshd_group)
     elif paths.sshd_group.exists():
         paths.sshd_group.unlink()
-    _remove_group_member(username, runner=runner)
+    if not was_enabled:
+        _remove_group_member(username, runner=runner)
     runner(["sshd", "-t"], check=True, timeout=15)
     _reload(runner=runner)
 
@@ -319,6 +341,8 @@ def enable_user(
         )
     if not _module_exists("pam_succeed_if.so"):
         raise TotpManagerError("pam_succeed_if.so is unavailable.")
+    if paths.pam_sshd.is_symlink() or not paths.pam_sshd.is_file():
+        raise TotpManagerError("Unsafe or missing /etc/pam.d/sshd.")
     current_pam = paths.pam_sshd.read_text(encoding="utf-8")
     pam_candidate = render_pam(current_pam)
     sshd_candidate = render_sshd_group()
@@ -326,10 +350,16 @@ def enable_user(
         _validate_effective(username, runner=runner)
         return TotpApplyResult("NO_CHANGE")
 
+    was_enabled = user_enabled(username)
     backup, sshd_existed = _backup(paths)
     unit, expires = _arm_rollback(
-        username, paths, backup, sshd_existed,
-        seconds=rollback_seconds, runner=runner
+        username,
+        paths,
+        backup,
+        sshd_existed,
+        was_enabled,
+        seconds=rollback_seconds,
+        runner=runner,
     )
     token = ""
     mutation_started = False
@@ -351,7 +381,14 @@ def enable_user(
         _reload(runner=runner)
         if not acknowledge(token, expires):
             _cancel(unit, runner=runner)
-            _restore(username, paths, backup, sshd_existed, runner=runner)
+            _restore(
+                username,
+                paths,
+                backup,
+                sshd_existed,
+                was_enabled,
+                runner=runner,
+            )
             return TotpApplyResult("ROLLED_BACK", str(backup))
         _cancel(unit, runner=runner)
         _validate_effective(username, runner=runner)
@@ -360,7 +397,14 @@ def enable_user(
         _cancel(unit, runner=runner)
         if mutation_started:
             try:
-                _restore(username, paths, backup, sshd_existed, runner=runner)
+                _restore(
+                username,
+                paths,
+                backup,
+                sshd_existed,
+                was_enabled,
+                runner=runner,
+            )
             except Exception:
                 pass
         raise
