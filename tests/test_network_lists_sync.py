@@ -26,6 +26,31 @@ class NetworkListsSyncTests(unittest.TestCase):
             lists=lists,
         )
 
+    def test_preexisting_local_lists_are_untracked_until_reconciled(self):
+        local = NetworkLists({"work": ("192.0.2.0/24",)})
+        self.assertTrue(
+            network_lists_sync.is_untracked_local_state(
+                network_lists_sync.NetworkListsHubState(),
+                local,
+            )
+        )
+        self.assertFalse(
+            network_lists_sync.is_untracked_local_state(
+                network_lists_sync.NetworkListsHubState(
+                    hub_revision=4,
+                    hub_hash="a" * 64,
+                    synced_at="2026-12-07T12:00:00+00:00",
+                ),
+                local,
+            )
+        )
+        self.assertFalse(
+            network_lists_sync.is_untracked_local_state(
+                network_lists_sync.NetworkListsHubState(),
+                NetworkLists({}),
+            )
+        )
+
     def test_hash_is_stable_across_list_name_order(self):
         first = (
             HubNetworkList("work", ("192.0.2.0/24",)),
