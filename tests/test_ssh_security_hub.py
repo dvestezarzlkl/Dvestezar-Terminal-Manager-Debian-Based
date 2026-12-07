@@ -104,6 +104,23 @@ class SshSecuritySummaryTests(unittest.TestCase):
         self.assertIn("keyboard-interactive", summary.risk_reason)
 
 
+    def test_enforced_totp_is_on_and_satisfies_keyboard_interactive(self):
+        state = _state(
+            "admin",
+            totp=TotpState(True, True, True, True, True),
+            ssh=SshEffectiveConfig(
+                permit_root_login="",
+                password_authentication="no",
+                pubkey_authentication="yes",
+                kbd_interactive_authentication="yes",
+                authentication_methods="publickey,keyboard-interactive:pam",
+            ),
+        )
+        summary = summarize_account(state, totp_required=True)
+        self.assertEqual(summary.totp_state, "ON")
+        self.assertEqual(summary.risk, "OK")
+
+
 class SshSecurityCollectorTests(unittest.TestCase):
     def test_collector_exports_sanitized_per_account_inventory(self):
         states = (
@@ -194,13 +211,13 @@ class SshSecurityDatabaseTests(unittest.TestCase):
         return connection
 
     @staticmethod
-    def _item(username="root", risk="WARN"):
+    def _item(username="root", risk="WARN", totp_state="OFF"):
         return HubSshSecurityAccount(
             username=username,
             role="UID0" if username == "root" else "SUDO",
             authorized_keys=1,
             password_state="LOCK",
-            totp_state="OFF",
+            totp_state=totp_state,
             pubkey_auth="yes",
             password_auth="yes",
             kbd_interactive_auth="no",
@@ -229,6 +246,19 @@ class SshSecurityDatabaseTests(unittest.TestCase):
         self.assertIn("hub_ssh_security_accounts", delete_sql[0])
         self.assertEqual(len(cursor.executemany_calls), 1)
         self.assertEqual(len(cursor.executemany_calls[0][1]), 2)
+
+    def test_writer_accepts_enforced_totp_state(self):
+        cursor = _Cursor()
+        self._bind(cursor)
+        snapshot = HubProviderSnapshot(
+            "ssh_security_accounts",
+            "ssh_security_accounts",
+            (self._item("admin", "OK", "ON"),),
+            min_schema_version=11,
+        )
+        result = self.db.sync_provider("machine-1", snapshot)
+        self.assertEqual(result.item_count, 1)
+        self.assertEqual(cursor.executemany_calls[0][1][0][5], "ON")
 
     def test_writer_rejects_duplicate_username_before_database_change(self):
         cursor = _Cursor()
