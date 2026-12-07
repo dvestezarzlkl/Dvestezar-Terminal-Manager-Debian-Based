@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "commit_message": "SSH Manager: add read-only authorized_keys inspection",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "from .menu_user_key_edit import menu_user_key_edit\nfrom .menu_user_totp import menu_user_totp",
+      "new": "from .menu_user_key_edit import menu_user_key_edit\nfrom .menu_user_authorized_keys import menu_user_authorized_keys\nfrom .menu_user_totp import menu_user_totp",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "            ))\n            c+=1\n            \n        \n        self.menu.append(c_menu_title_label(TXT_TITLE_05))",
+      "new": "            ))\n            c+=1\n\n        self.menu.append(c_menu_item(\n            TXT_AUTH_KEYS_MENU,\n            \"authkeys\",\n            menu_user_authorized_keys(),\n            data=self._mData,\n            atRight=TXT_AUTH_KEYS_COUNT_SHORT.format(count=active_key_count),\n        ))\n\n        self.menu.append(c_menu_title_label(TXT_TITLE_05))",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/default.py",
+      "old": "TXT_SSH_USER_KEY_SUMMARY = \"{role}, managed: {managed}, authorized: {authorized}\"\n\nTXT_SSH_MAIL_INVALID_RECIPIENT",
+      "new": "TXT_SSH_USER_KEY_SUMMARY = \"{role}, managed: {managed}, authorized: {authorized}\"\nTXT_AUTH_KEYS_MENU = \"Show active authorized_keys\"\nTXT_AUTH_KEYS_TITLE = \"Active authorized_keys\"\nTXT_AUTH_KEYS_SECTION = \"Authorized public keys\"\nTXT_AUTH_KEYS_COUNT = \"Entries\"\nTXT_AUTH_KEYS_COUNT_SHORT = \"{count} active\"\nTXT_AUTH_KEYS_EMPTY = \"No active authorized_keys entries.\"\nTXT_AUTH_KEYS_NO_COMMENT = \"(no comment)\"\nTXT_AUTH_KEYS_INVALID_LINE = \"Unparsed authorized_keys line {line}\"\nTXT_AUTH_KEYS_INVALID = \"INVALID / UNPARSED\"\nTXT_AUTH_KEYS_INVALID_SELECTION = \"Invalid authorized_keys selection.\"\nTXT_AUTH_KEYS_DETAIL_TITLE = \"authorized_keys entry - source line {line}\"\nTXT_AUTH_KEYS_TYPE = \"Key type\"\nTXT_AUTH_KEYS_FINGERPRINT = \"SHA256 fingerprint\"\nTXT_AUTH_KEYS_COMMENT = \"Comment\"\nTXT_AUTH_KEYS_OPTIONS = \"Options\"\nTXT_AUTH_KEYS_VALID = \"Parsed\"\nTXT_AUTH_KEYS_PUBLIC_LINE = \"Full public authorized_keys line:\"\n\nTXT_SSH_MAIL_INVALID_RECIPIENT",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/cs-CZ.py",
+      "old": "TXT_SSH_USER_KEY_SUMMARY = \"{role}, managed: {managed}, authorized: {authorized}\"\n\nTXT_MENU2_TITLE_40",
+      "new": "TXT_SSH_USER_KEY_SUMMARY = \"{role}, managed: {managed}, authorized: {authorized}\"\nTXT_AUTH_KEYS_MENU = \"Zobrazit aktivní authorized_keys\"\nTXT_AUTH_KEYS_TITLE = \"Aktivní authorized_keys\"\nTXT_AUTH_KEYS_SECTION = \"Autorizované veřejné klíče\"\nTXT_AUTH_KEYS_COUNT = \"Položky\"\nTXT_AUTH_KEYS_COUNT_SHORT = \"{count} aktivních\"\nTXT_AUTH_KEYS_EMPTY = \"Uživatel nemá žádnou aktivní položku v authorized_keys.\"\nTXT_AUTH_KEYS_NO_COMMENT = \"(bez komentáře)\"\nTXT_AUTH_KEYS_INVALID_LINE = \"Nerozpoznaný řádek authorized_keys {line}\"\nTXT_AUTH_KEYS_INVALID = \"NEPLATNÝ / NEROZPOZNANÝ\"\nTXT_AUTH_KEYS_INVALID_SELECTION = \"Neplatný výběr authorized_keys.\"\nTXT_AUTH_KEYS_DETAIL_TITLE = \"Položka authorized_keys - zdrojový řádek {line}\"\nTXT_AUTH_KEYS_TYPE = \"Typ klíče\"\nTXT_AUTH_KEYS_FINGERPRINT = \"SHA256 fingerprint\"\nTXT_AUTH_KEYS_COMMENT = \"Komentář\"\nTXT_AUTH_KEYS_OPTIONS = \"Options\"\nTXT_AUTH_KEYS_VALID = \"Rozpoznán\"\nTXT_AUTH_KEYS_PUBLIC_LINE = \"Celý veřejný řádek authorized_keys:\"\n\nTXT_MENU2_TITLE_40",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "from libs.app.menus.app_30_ssh import menu_user_edit as user_menu\nfrom libs.app.menus.app_30_ssh import menu_network_lists as network_menu",
+      "new": "from libs.app.menus.app_30_ssh import menu_user_edit as user_menu\nfrom libs.app.menus.app_30_ssh import menu_user_authorized_keys as auth_keys_menu\nfrom libs.app.menus.app_30_ssh import menu_network_lists as network_menu",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "class UserPasswordLockMenuTests(unittest.TestCase):",
+      "new": "class AuthorizedKeysMenuTests(unittest.TestCase):\n    @staticmethod\n    def _entry(line_no=1, comment=\"root@example\"):\n        return auth_keys_menu.AuthorizedKeyEntry(\n            line_no=line_no,\n            key_type=\"ssh-ed25519\",\n            fingerprint=\"SHA256:testfingerprint\",\n            comment=comment,\n            options=\"\",\n            line=f\"ssh-ed25519 AAAA {comment}\",\n            valid=True,\n        )\n\n    def test_menu_lists_effective_authorized_keys(self):\n        screen = auth_keys_menu.menu_user_authorized_keys()\n        screen._mData = SimpleNamespace(\n            selectedUser=SimpleNamespace(userName=\"root\")\n        )\n        entries = (\n            self._entry(1, \"first\"),\n            self._entry(3, \"second\"),\n        )\n        with patch.object(\n            auth_keys_menu,\n            \"list_authorized_keys\",\n            return_value=entries,\n        ):\n            screen.onShowMenu()\n\n        rows = [\n            item for item in screen.menu\n            if getattr(item, \"choice\", None) in {\"0\", \"1\"}\n        ]\n        self.assertEqual(len(rows), 2)\n        self.assertIn(\"first\", rows[0].text)\n        self.assertEqual(rows[0].atRight, \"SHA256:testfingerprint\")\n\n    def test_detail_shows_full_public_line_without_mutation(self):\n        screen = auth_keys_menu.menu_user_authorized_keys()\n        entry = self._entry()\n        selected = SimpleNamespace(data=entry)\n        with (\n            patch.object(auth_keys_menu, \"cls\"),\n            patch.object(auth_keys_menu, \"anyKey\"),\n            patch(\"builtins.print\") as printer,\n        ):\n            result = screen.showEntry(selected)\n        self.assertIsNone(result)\n        printer.assert_any_call(entry.line)\n\n\nclass UserPasswordLockMenuTests(unittest.TestCase):",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "- User/key safety decisions must use the effective active `authorized_keys` count, not only keys present in `~/.ssh/sshManager`. The user detail must show managed-key and authorized-key counts separately so externally provisioned keys remain visible.",
+      "new": "- User/key safety decisions must use the effective active `authorized_keys` count, not only keys present in `~/.ssh/sshManager`. The user detail must show managed-key and authorized-key counts separately so externally provisioned keys remain visible.\n- Effective `authorized_keys` inspection is read-only and available for every SSH user, including externally provisioned/root keys. Show type, SHA256 fingerprint, comment and options in a bounded list/detail flow; full public lines may be displayed on explicit detail selection, but never expose private material. Escape terminal control characters from file-provided text before rendering.",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "## v2.22.0\n\n- HOTFIX SSH key UX znovu zpřístupňuje import existujícího public key",
+      "new": "## v2.22.0\n\n- UX SSH user detail přidává read-only `Show active authorized_keys`: seznam skutečně aktivních public klíčů z user home s typem, SHA256 fingerprintem a commentem; detail ukáže options a celý public řádek. Funguje i pro externě provisionované/root klíče mimo SSH Manager a před renderem escapuje terminal control znaky.\n- HOTFIX SSH key UX znovu zpřístupňuje import existujícího public key",
+      "expected": 1
+    }
+  ]
+}
