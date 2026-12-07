@@ -142,7 +142,7 @@ class menu_admin_security(ssh_menu):
                 data = None
             self.menu.append(c_menu_item(
                 self._row_text(summary),
-                f"{local_idx:02}",
+                str(local_idx),
                 target,
                 None,
                 data,
@@ -190,9 +190,9 @@ class menu_admin_security(ssh_menu):
         reset()
         value = get_input(
             TXT_ADMIN_FILTER_PROMPT,
-            True,
-            titleNote=TXT_ADMIN_FILTER_NOTE,
             accept_empty=True,
+            clearScreen=True,
+            titleNote=TXT_ADMIN_FILTER_NOTE,
         )
         if value is None:
             return None
