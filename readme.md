@@ -66,7 +66,7 @@ Hlavní menu automaticky načte každý plugin, který obsahuje `menu.py`, takž
 - root policy se aplikuje pouze přes `sshd -t` + `sshd -T -C`, předem aktivovaný systemd rollback a potvrzení z nového přímého root SSH spojení
 - volitelná instalace a per-user správa Google Authenticator/TOTP; aktivace používá izolovanou skupinu `jb-ssh-totp`, takže běžné SSH/SFTP účty zůstávají na původním PAM `common-auth`
 - administrátorský audit je tabulkový, stránkovaný po 25 a filtrovatelný; krátké stavy `LOCK/SET/NONE/N/A`, `K/P/I/M/R` a `OK/WARN/CRIT/UNK` dávají rychlý přehled bez duplicitního výpisu
-- Unix password lze bezpečně zamknout/odemknout (`passwd -l/-u`) bez smazání SSH klíčů; `passwd -d` se jako bezpečnostní akce nenabízí
+- Unix password lze bezpečně zamknout/odemknout (`passwd -l/-u`) bez smazání SSH klíčů; změna hesla zachová existující `LOCK` a `passwd -d` se jako bezpečnostní akce nenabízí
 - SysApps Hub publikuje agregovaný health i schema 011 sanitizovaný per-user efektivní SSH inventář napříč hosty; neposílá key material, password hash, TOTP secret ani IP/CIDR allowlist
 - přehled systémových uživatelů relevantních pro SSH správu
 - vytvoření nového systémového uživatele
