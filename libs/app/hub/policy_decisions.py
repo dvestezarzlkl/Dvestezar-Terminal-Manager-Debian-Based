@@ -104,7 +104,7 @@ def list_policy_decisions(
     settings: HubSettings,
     *,
     policy_key: str,
-) -> dict[int, tuple[str, str, int, str, datetime | None]]:
+) -> dict[str, tuple[str, str, int, str, datetime | None]]:
     key = str(policy_key or "").strip()
     if not _POLICY_KEY_RE.fullmatch(key):
         raise ValueError("Invalid policy decision key.")
@@ -112,13 +112,16 @@ def list_policy_decisions(
         return {}
 
     table = table_identifier(settings, "policy_host_decisions")
+    hosts = table_identifier(settings, "hosts")
     cursor.execute(
-        f"SELECT host_id,status,policy_hash,policy_revision,reason,decided_at "
-        f"FROM {table} WHERE policy_key=%s",
+        f"SELECT h.machine_id,d.status,d.policy_hash,d.policy_revision,"
+        "d.reason,d.decided_at "
+        f"FROM {table} d JOIN {hosts} h ON h.id=d.host_id "
+        "WHERE d.policy_key=%s",
         (key,),
     )
     return {
-        int(row[0]): (
+        str(row[0]): (
             str(row[1] or "none"),
             str(row[2] or ""),
             int(row[3] or 0),
