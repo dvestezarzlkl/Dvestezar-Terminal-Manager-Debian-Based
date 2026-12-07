@@ -380,7 +380,6 @@ def enable_user(
         _validate_effective(username, runner=runner)
         _reload(runner=runner)
         if not acknowledge(token, expires):
-            _cancel(unit, runner=runner)
             _restore(
                 username,
                 paths,
@@ -389,24 +388,29 @@ def enable_user(
                 was_enabled,
                 runner=runner,
             )
+            _cancel(unit, runner=runner)
             return TotpApplyResult("ROLLED_BACK", str(backup))
-        _cancel(unit, runner=runner)
         _validate_effective(username, runner=runner)
+        _cancel(unit, runner=runner)
         return TotpApplyResult("APPLIED", str(backup))
     except Exception:
-        _cancel(unit, runner=runner)
         if mutation_started:
             try:
                 _restore(
-                username,
-                paths,
-                backup,
-                sshd_existed,
-                was_enabled,
-                runner=runner,
-            )
+                    username,
+                    paths,
+                    backup,
+                    sshd_existed,
+                    was_enabled,
+                    runner=runner,
+                )
             except Exception:
-                pass
+                # Keep the independent systemd rollback armed if manual restore fails.
+                raise
+            else:
+                _cancel(unit, runner=runner)
+        else:
+            _cancel(unit, runner=runner)
         raise
     finally:
         if token:
