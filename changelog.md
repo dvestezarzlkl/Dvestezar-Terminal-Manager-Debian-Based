@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.22.0
+
+- ADD SSH Manager 1.4.0 zavádí per-user SSH password policy s režimy `INHERIT / DISABLED / SOURCES`. IP/CIDR omezení je obecná source policy, nikoliv vlastnost klíče: běžný účet může povolit heslo pouze z vybraných named/direct CIDR, zatímco mimo allowlist zůstane key-only.
+- POLICY root zůstává záměrně autoritativně `key-only + source allowlist`; per-user password source policy není pro root dostupná a nemůže vrátit root password login.
+- SAFE `SOURCES` generuje nejprve `Match User <user> Address <allowlist>` s `PasswordAuthentication yes` a následný obecný `Match User <user>` s password/keyboard-interactive disabled + `AuthenticationMethods publickey`. Aktivní managed key+TOTP má přednost a režim SOURCES se s ním odmítne kombinovat.
+- UX user detail už neskrývá binární Enable/Disable password akci podle počtu klíčů; vždy zobrazuje stavové submenu `SSH password access policy` s aktuálním režimem. Named listy se vybírají standardním `select()`, direct CIDR přes sdílený JBLibs `edit_ip_cidr_list()` a parent/header zobrazuje pouze počty.
+- SAFETY desired per-user policy je oddělená od live `sshd_config.d`. Změna shared network listu sama nerealoaduje sshd; pouze způsobí `PENDING APPLY`. Apply provede backup, atomickou změnu, `sshd -t`, reload a effective `sshd -T -C` validaci; při chybě obnoví původní managed soubor.
+- COMPAT starý `90-jb-user-<user>.conf` vytvořený původním Disable SSH password login se při chybějícím desired souboru načte jako legacy `DISABLED` stav a při prvním Apply se převede na nový jednoznačný kontrakt.
+- TEST regrese pokrývají render allowed/fallback bloků, zákaz `/0`, TOTP konflikt, desired round-trip, legacy adoption, key guard pro DISABLED, effective allowed/denied probe a odstranění managed override v režimu INHERIT.
 ## v2.21.1
 
 - UX SSH Manager 1.3.1 převádí sdílené síťové seznamy na společný JBLibs 1.2.41 `edit_ip_cidr_list()`: jednotlivé IP/CIDR se přidávají a mažou samostatně, Save vrací normalizovaný tuple a top-level menu zobrazuje pouze počet položek místo dlouhého seznamu adres.

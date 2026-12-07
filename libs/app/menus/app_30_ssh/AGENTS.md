@@ -12,3 +12,8 @@
 
 - Shared IPv4/IPv6 CIDR collections must use JBLibs `edit_ip_cidr_list()` rather than whole-list CSV text replacement. Named shared network-list rows and root source-policy rows should display compact counts in the parent menu; detailed addresses belong in the editor/preview, not in long `atRight` strings.
 - Root SSH source-list references are edited with the standard JBLibs `select()` toggle workflow. Parent-menu status must show selected-list count and CIDR counts without forcing entry into an input/editor merely to inspect state.
+
+- Per-user SSH password source policy is owned by `user_password_policy.py` + `menu_user_password_policy.py`. The authoritative modes are `INHERIT`, `DISABLED` and `SOURCES`; do not reintroduce the old direct `setPasswordLogin()` UI as a parallel path.
+- Source restriction and authentication method are orthogonal. Root remains fixed key-only + source allowlist. For ordinary users, `SOURCES` means password is accepted only from resolved named/direct CIDR and all other addresses are key-only. Shared network-list edits change desired resolution only; live sshd changes exclusively through explicit local Apply.
+- Managed TOTP has higher precedence than per-user password SOURCES. A user with active key+TOTP must not be switched to source-restricted password mode unless the policies are explicitly redesigned together.
+- Parent menus and headers show only counts/mode for source policies; full resolved CIDR content belongs in editor/preview so the terminal layout remains bounded.
