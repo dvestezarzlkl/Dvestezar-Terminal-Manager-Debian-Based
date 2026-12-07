@@ -476,13 +476,13 @@ def apply_policy(
     backup, live_existed, legacy_existed = _backup(name, paths)
     mutation_started = False
     try:
+        mutation_started = True
         if candidate:
             _atomic_write(live, candidate, 0o644)
         elif live.exists():
             live.unlink()
         if legacy.exists():
             legacy.unlink()
-        mutation_started = True
         touch_runtime_operation()
         runner(["sshd", "-t"], check=True, timeout=15)
         _reload_sshd(runner=runner)
