@@ -8,6 +8,8 @@ import unittest
 from libs.app.hub.database import HubDatabase
 from libs.app.hub.models import (
     HubDisk,
+    HubNetworkList,
+    HubNetworkListsStatus,
     HubFirewallPolicyActor,
     HubFirewallPolicyStatus,
     HubFirewallPolicyTarget,
@@ -193,7 +195,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                     ("host-a.example.test", "service.host-a.example.test"),
                 )
                 cursor.execute(f"SELECT MAX(version) FROM {migrations}")
-                self.assertEqual(cursor.fetchone()[0], 11)
+                self.assertEqual(cursor.fetchone()[0], 13)
 
     def test_upgrade_003_to_004_preserves_existing_hosts(self) -> None:
         old_settings = replace(
