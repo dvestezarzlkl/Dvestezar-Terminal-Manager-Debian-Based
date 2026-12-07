@@ -1,4 +1,8 @@
-"""Read-only effective SSH administrator inventory for SysApps Hub."""
+"""Read-only effective SSH administrator inventory for SysApps Hub.
+
+Exports audit metadata only. TOTP READY means prepared; ON means enforced for
+that account. Secrets, key material and source allowlists never leave the host.
+"""
 from __future__ import annotations
 
 from libs.JBLibs.ssh_security import inspect_admin_accounts
