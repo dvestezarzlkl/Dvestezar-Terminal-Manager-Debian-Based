@@ -104,6 +104,23 @@ class SshSecuritySummaryTests(unittest.TestCase):
         self.assertIn("keyboard-interactive", summary.risk_reason)
 
 
+    def test_password_only_sudo_account_is_critical(self):
+        state = _state(
+            "admin",
+            keys=0,
+            password=PasswordState("P", True, False),
+            ssh=SshEffectiveConfig(
+                permit_root_login="",
+                password_authentication="yes",
+                pubkey_authentication="yes",
+                kbd_interactive_authentication="no",
+                authentication_methods="any",
+            ),
+        )
+        summary = summarize_account(state)
+        self.assertEqual(summary.risk, "CRIT")
+        self.assertIn("password-only", summary.risk_reason)
+
     def test_enforced_totp_is_on_and_satisfies_keyboard_interactive(self):
         state = _state(
             "admin",
@@ -137,7 +154,7 @@ class SshSecurityCollectorTests(unittest.TestCase):
         self.assertEqual(len(snapshot.items), 2)
         self.assertTrue(all(isinstance(item, HubSshSecurityAccount) for item in snapshot.items))
         self.assertEqual(snapshot.items[0].username, "root")
-        self.assertEqual(snapshot.items[1].risk, "WARN")
+        self.assertEqual(snapshot.items[1].risk, "CRIT")
         self.assertFalse(hasattr(snapshot.items[0], "password_hash"))
         self.assertFalse(hasattr(snapshot.items[0], "totp_secret"))
 
