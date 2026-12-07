@@ -7,6 +7,7 @@ from typing import Callable, Optional
 
 from libs.JBLibs.helper import getLogger
 from libs.app.service_host import configured_service_host
+from libs.app.runtime_lock import tracked_operation
 
 from .core_provider import collect_host_snapshot
 from .database import HubDatabase
@@ -230,6 +231,7 @@ class HubRuntime:
         )
         return result.item_count
 
+    @tracked_operation("hub.sync")
     def sync_all_locked(
         self,
         progress: Callable[[int, int, str], None] | None = None,
@@ -388,6 +390,7 @@ class HubRuntime:
         if not ok:
             log.warning("Best-effort SysApps Hub sync skipped/failed for %s: %s", key, error)
 
+    @tracked_operation("hub.network-lists.sync")
     def sync_network_lists_now(self) -> tuple[bool, str]:
         """Explicitly reconcile the shared network-list cache with Hub.
 
