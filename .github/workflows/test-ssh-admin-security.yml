@@ -14,7 +14,6 @@ on:
       - "tests/test_ssh_admin_security.py"
       - "tests/test_ssh_security_hub.py"
       - "tests/test_hub_firewall_ack.py"
-      - "venv_run.py"
       - ".github/workflows/test-ssh-admin-security.yml"
   push:
     branches:
