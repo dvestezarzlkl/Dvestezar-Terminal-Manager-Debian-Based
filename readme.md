@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager - Debian Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.18.1
+v2.19.0
 
 [ENG](readme_en.md)
 
@@ -60,6 +60,8 @@ Hlavní menu automaticky načte každý plugin, který obsahuje `menu.py`, takž
 
 ### SSH manager
 
+- read-only přehled administrátorských účtů (root/UID0/sudo), skutečných `authorized_keys`, stavu hesla, Google Authenticator/PAM a efektivní `sshd -T -C` autentizace
+- root používá existující detail uživatele, ale destruktivní user/sudo/dialout operace a stará nechráněná změna SSH politiky jsou pro root blokované
 - přehled systémových uživatelů relevantních pro SSH správu
 - vytvoření nového systémového uživatele
 - správa SSH klíčů uživatele a `authorized_keys`
