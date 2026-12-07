@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -78,6 +79,69 @@ class RuntimeLockTests(unittest.TestCase):
         self.assertIn("select_item(", source)
         self.assertIn("confirm(", source)
         self.assertNotIn("getKey(", source)
+
+    def test_recent_heartbeat_hides_recovery_signals_from_select(self):
+        now = datetime.now(timezone.utc)
+        owner = runtime_lock.RuntimeLockOwner(
+            identity=runtime_lock.ProcessIdentity(
+                pid=123,
+                start_ticks=456,
+                ppid=1,
+                uid=0,
+                user="root",
+                command="python3 venv_run.py",
+                tty="/dev/pts/1",
+                session="ssh",
+                age_seconds=120,
+            ),
+            operation="firewall.apply",
+            operation_started_at=(now - timedelta(minutes=2)).isoformat(),
+            operation_heartbeat_at=(now - timedelta(seconds=5)).isoformat(),
+            metadata_valid=True,
+        )
+        with (
+            patch.object(runtime_lock, "try_acquire_interactive_lock", return_value=(None, owner)),
+            patch.object(runtime_lock, "owner_still_matches", return_value=True),
+            patch("libs.JBLibs.input.select") as select,
+        ):
+            select.return_value = SimpleNamespace(item=None)
+            self.assertIsNone(runtime_lock.acquire_interactive_lock_with_recovery(Path("/tmp/test.lock")))
+
+        choices = select.call_args.args[1]
+        self.assertEqual([item.data for item in choices], ["wait"])
+
+    def test_stale_heartbeat_offers_soft_and_force_recovery(self):
+        now = datetime.now(timezone.utc)
+        owner = runtime_lock.RuntimeLockOwner(
+            identity=runtime_lock.ProcessIdentity(
+                pid=123,
+                start_ticks=456,
+                ppid=1,
+                uid=0,
+                user="root",
+                command="python3 venv_run.py",
+                tty="/dev/pts/1",
+                session="ssh",
+                age_seconds=7200,
+            ),
+            operation="hub.sync",
+            operation_started_at=(now - timedelta(minutes=10)).isoformat(),
+            operation_heartbeat_at=(now - timedelta(minutes=6)).isoformat(),
+            metadata_valid=True,
+        )
+        with (
+            patch.object(runtime_lock, "try_acquire_interactive_lock", return_value=(None, owner)),
+            patch.object(runtime_lock, "owner_still_matches", return_value=True),
+            patch("libs.JBLibs.input.select") as select,
+        ):
+            select.return_value = SimpleNamespace(item=None)
+            self.assertIsNone(runtime_lock.acquire_interactive_lock_with_recovery(Path("/tmp/test.lock")))
+
+        choices = select.call_args.args[1]
+        self.assertEqual(
+            [item.data for item in choices],
+            ["wait", "soft", "force"],
+        )
 
     def test_second_acquire_reports_existing_owner(self):
         with tempfile.TemporaryDirectory() as tmp:
