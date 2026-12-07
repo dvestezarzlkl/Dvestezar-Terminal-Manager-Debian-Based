@@ -17,6 +17,7 @@ from libs.app.menus.app_30_ssh.totp_manager import user_enabled as totp_user_ena
 
 HUB_PROVIDER_KEY = "ssh_security_accounts"
 DATASET = "ssh_security_accounts"
+MIN_SCHEMA_VERSION = 11
 
 
 def hub_collect(context: HubContext) -> HubProviderSnapshot:
@@ -46,5 +47,5 @@ def hub_collect(context: HubContext) -> HubProviderSnapshot:
         source_key=HUB_PROVIDER_KEY,
         dataset=DATASET,
         items=tuple(items),
-        min_schema_version=11,
+        min_schema_version=MIN_SCHEMA_VERSION,
     )
