@@ -212,6 +212,10 @@ def save_policy(
     name = _validate_username(username)
     normalized = _normalize_policy(policy)
     if normalized.mode == MODE_SOURCES:
+        if totp_user_enabled(name):
+            raise UserPasswordPolicyError(
+                "Source-restricted password login conflicts with active key+TOTP policy."
+            )
         resolve_sources(normalized)
     path = paths.desired_dir / f"{name}.json"
     payload = json.dumps({
@@ -233,6 +237,7 @@ def render_sshd(username: str, policy: UserPasswordPolicy) -> str:
         return (
             "# Managed by SysApps SSH Manager - per-user password policy\n"
             f"Match User {name}\n"
+            "    PubkeyAuthentication yes\n"
             "    PasswordAuthentication no\n"
             "    KbdInteractiveAuthentication no\n"
             "    AuthenticationMethods publickey\n"
@@ -249,11 +254,13 @@ def render_sshd(username: str, policy: UserPasswordPolicy) -> str:
     return (
         "# Managed by SysApps SSH Manager - per-user password source policy\n"
         f"Match User {name} Address {expression}\n"
+        "    PubkeyAuthentication yes\n"
         "    PasswordAuthentication yes\n"
         "    KbdInteractiveAuthentication no\n"
         "    AuthenticationMethods any\n"
         "\n"
         f"Match User {name}\n"
+        "    PubkeyAuthentication yes\n"
         "    PasswordAuthentication no\n"
         "    KbdInteractiveAuthentication no\n"
         "    AuthenticationMethods publickey\n"
@@ -334,6 +341,8 @@ def validate_effective(
 
     if normalized.mode == MODE_DISABLED:
         values = _effective(name, "198.51.100.1", runner=runner)
+        if values.get("pubkeyauthentication") != "yes":
+            raise UserPasswordPolicyError("Public-key authentication is not effective.")
         if values.get("passwordauthentication") != "no":
             raise UserPasswordPolicyError("Password authentication is still effective.")
         if totp_user_enabled(name):
@@ -355,6 +364,10 @@ def validate_effective(
     sources = resolve_sources(normalized)
     for network in sources:
         values = _effective(name, _allowed_probe(network), runner=runner)
+        if values.get("pubkeyauthentication") != "yes":
+            raise UserPasswordPolicyError(
+                f"Public-key authentication is not effective from allowed source {network}."
+            )
         if values.get("passwordauthentication") != "yes":
             raise UserPasswordPolicyError(
                 f"Password authentication is not effective from allowed source {network}."
@@ -369,6 +382,8 @@ def validate_effective(
             )
 
     denied = _effective(name, _denied_probe(sources), runner=runner)
+    if denied.get("pubkeyauthentication") != "yes":
+        raise UserPasswordPolicyError("Public-key authentication is not effective outside the allowlist.")
     if denied.get("passwordauthentication") != "no":
         raise UserPasswordPolicyError("Password authentication is still effective outside the allowlist.")
     if denied.get("kbdinteractiveauthentication") != "no":
