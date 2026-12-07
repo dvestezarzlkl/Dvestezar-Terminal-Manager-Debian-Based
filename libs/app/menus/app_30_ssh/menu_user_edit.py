@@ -464,32 +464,3 @@ class menu_user_edit (ssh_menu):
         anyKey()
         return None
     
-    def disablePasswordLogin(self,selItem:c_menu_item) -> onSelReturn:
-        """
-        Disable SSH password login for user.
-        """
-        if self._mData.selectedUser.userName == "root":
-            return TXT_ROOT_SSH_POLICY
-        cls()
-        print(f"{TXT_MENU2_TITLE_36} {self._mData.selectedUser.userName}")
-        if(e:=self._mData.selectedUser.setPasswordLogin(enable=False)):
-            print(e)
-        else:
-            print(TXT_MENU2_TITLE_37)
-        anyKey()
-        return None
-    
-    def enablePasswordLogin(self,selItem:c_menu_item) -> onSelReturn:
-        """
-        Enable SSH password login for user.
-        """
-        if self._mData.selectedUser.userName == "root":
-            return TXT_ROOT_SSH_POLICY
-        cls()
-        print(f"{TXT_MENU2_TITLE_38} {self._mData.selectedUser.userName}")
-        if(e:=self._mData.selectedUser.setPasswordLogin(enable=True)):
-            print(e)
-        else:
-            print(TXT_MENU2_TITLE_39)
-        anyKey()
-        return None
