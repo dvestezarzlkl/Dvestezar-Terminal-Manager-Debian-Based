@@ -18,6 +18,8 @@ from .models import (
     HubFirewallRule,
     HubFirewallVpnServer,
     HubHostSnapshot,
+    HubNetworkListsStatus,
+    HubNetworkListsUpdate,
     HubNodeRedInstance,
     HubProviderSnapshot,
     HubProviderSyncResult,
@@ -32,6 +34,10 @@ from .firewall_policy_store import (
     list_policy_host_states,
     load_effective_central_policy,
     sync_policy_host_state,
+)
+from .network_lists_store import (
+    load_network_lists_update,
+    replace_network_lists as replace_shared_network_lists,
 )
 from .policy_decisions import list_policy_decisions, sync_policy_decision
 from .schema import HubSchemaManager, table_identifier
@@ -369,6 +375,8 @@ class HubDatabase:
             return self._sync_firewall_vpn_servers_provider(machine_id, snapshot)
         if snapshot.dataset == "firewall_central_policy":
             return self._sync_firewall_central_policy_provider(machine_id, snapshot)
+        if snapshot.dataset == "network_lists":
+            return self._sync_network_lists_provider(machine_id, snapshot)
         raise ValueError(f"Unsupported Hub dataset: {snapshot.dataset}")
 
     def _sync_firewall_vpn_servers_provider(
@@ -557,6 +565,84 @@ class HubDatabase:
                     )
                 connection.commit()
                 return HubProviderSyncResult(len(normalized))
+            except Exception:
+                connection.rollback()
+                raise
+
+    def _sync_network_lists_provider(
+        self,
+        machine_id: str,
+        snapshot: HubProviderSnapshot,
+    ) -> HubProviderSyncResult:
+        """Return central network lists when the local cache is stale."""
+        if snapshot.source_key != "network_lists":
+            raise ValueError("Invalid network-list provider key.")
+        if len(snapshot.items) != 1 or not isinstance(
+            snapshot.items[0], HubNetworkListsStatus
+        ):
+            raise ValueError("Network-list provider requires exactly one status item.")
+
+        now = _utc_now()
+        with self.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    host_id = self._host_id(cursor, machine_id)
+                    update = load_network_lists_update(
+                        cursor,
+                        self.settings,
+                        generated_at=_utc_aware(now),
+                    )
+                    status = snapshot.items[0]
+                    remote_updates = ()
+                    if update.revision > 0 and (
+                        status.hub_revision != update.revision
+                        or status.hub_hash != update.policy_hash
+                        or status.local_hash != update.policy_hash
+                    ):
+                        remote_updates = (update,)
+                    self._upsert_source(
+                        cursor,
+                        host_id,
+                        snapshot.source_key,
+                        "ok",
+                        len(update.lists),
+                    )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+        return HubProviderSyncResult(len(update.lists), remote_updates)
+
+    def get_shared_network_lists(self) -> HubNetworkListsUpdate:
+        with self.connect() as connection:
+            with connection.cursor() as cursor:
+                return load_network_lists_update(
+                    cursor,
+                    self.settings,
+                    generated_at=datetime.now(timezone.utc),
+                )
+
+    def replace_shared_network_lists(
+        self,
+        *,
+        expected_revision: int,
+        lists,
+        updated_by: str,
+    ) -> HubNetworkListsUpdate:
+        now = _utc_now()
+        with self.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    update = replace_shared_network_lists(
+                        cursor,
+                        self.settings,
+                        expected_revision=expected_revision,
+                        lists=lists,
+                        updated_by=updated_by,
+                        now=now,
+                    )
+                connection.commit()
+                return update
             except Exception:
                 connection.rollback()
                 raise
