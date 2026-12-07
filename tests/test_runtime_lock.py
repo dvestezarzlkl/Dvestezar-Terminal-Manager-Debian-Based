@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import tempfile
 import unittest
@@ -37,6 +38,46 @@ class RuntimeLockTests(unittest.TestCase):
             self.assertEqual(idle.operation, "")
             lock.close()
             self.assertIsNone(runtime_lock.inspect_lock_owner(path))
+
+    def test_recent_operation_is_based_on_heartbeat_not_total_runtime(self):
+        identity = runtime_lock.ProcessIdentity(
+            pid=123,
+            start_ticks=456,
+            ppid=1,
+            uid=0,
+            user="root",
+            command="python3 venv_run.py",
+            tty="/dev/pts/1",
+            session="ssh",
+            age_seconds=7200,
+        )
+        now = datetime.now(timezone.utc)
+        owner = runtime_lock.RuntimeLockOwner(
+            identity=identity,
+            operation="firewall.apply",
+            operation_started_at=(now - timedelta(hours=1)).isoformat(),
+            operation_heartbeat_at=(now - timedelta(seconds=20)).isoformat(),
+            metadata_valid=True,
+        )
+        self.assertTrue(owner.operation_recent)
+
+        stale = runtime_lock.RuntimeLockOwner(
+            identity=identity,
+            operation="firewall.apply",
+            operation_started_at=(now - timedelta(hours=1)).isoformat(),
+            operation_heartbeat_at=(now - timedelta(minutes=6)).isoformat(),
+            metadata_valid=True,
+        )
+        self.assertFalse(stale.operation_recent)
+
+    def test_recovery_ui_uses_standard_select_not_manual_getkey(self):
+        source = (Path(__file__).resolve().parents[1] / "libs/app/runtime_lock.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("select(", source)
+        self.assertIn("select_item(", source)
+        self.assertIn("confirm(", source)
+        self.assertNotIn("getKey(", source)
 
     def test_second_acquire_reports_existing_owner(self):
         with tempfile.TemporaryDirectory() as tmp:
