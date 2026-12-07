@@ -92,7 +92,7 @@ Delivery ACK vzniká až po úspěšném lokálním validovaném atomickém cach
 
 ### SSH security inventář (schema 011)
 
-Schema 011 přidává `ssh_security_accounts` jako čistě read-only inventář efektivního administrátorského SSH stavu. Headless provider `ssh_security_accounts` publikuje pouze sanitizovaná metadata: username, roli UID0/sudo, počet aktivních `authorized_keys`, stav Unix hesla, managed TOTP stav, efektivní `PubkeyAuthentication` / `PasswordAuthentication` / `KbdInteractiveAuthentication` / `AuthenticationMethods`, u UID0 také `PermitRootLogin`, managed sudo NOPASSWD a odvozený risk `OK/WARN/CRIT/UNK` s krátkým důvodem.
+Schema 011 přidává `ssh_security_accounts` jako čistě read-only inventář efektivního administrátorského SSH stavu. Headless provider `ssh_security_accounts` publikuje pouze sanitizovaná metadata: username, roli UID0/sudo, počet aktivních `authorized_keys`, stav Unix hesla, managed TOTP stav, efektivní `PubkeyAuthentication` / `PasswordAuthentication` / `KbdInteractiveAuthentication` / `AuthenticationMethods`, u UID0 také `PermitRootLogin`, managed sudo NOPASSWD a odvozený risk `OK/WARN/CRIT/UNK` s krátkým důvodem. U TOTP se `READY` a `ON` záměrně liší: `READY` znamená připravený secret/PAM, zatímco `ON` potvrzuje, že je uživatel skutečně v `jb-ssh-totp` a TOTP je pro něj vyžadované.
 
 Do Hubu se neposílá obsah klíčů ani fingerprinty, password hash, TOTP secret, recovery codes ani obsah root source allowlistů. Úspěšný snapshot nahrazuje pouze řádky daného hostu; chyba collectoru zachová poslední úspěšná data stejně jako ostatní providery. Provider deklaruje `min_schema_version=11`, takže klient se schema 010 dál synchronizuje bez tohoto datasetu.
 
