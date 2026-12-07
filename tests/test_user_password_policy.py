@@ -114,6 +114,13 @@ class UserPasswordPolicyTests(unittest.TestCase):
             "vpn": ("10.8.88.0/23",),
         })
 
+    def test_managed_dropin_precedes_common_distro_overrides(self):
+        with patch.object(upp.pwd, "getpwnam", return_value=self._user()):
+            path = upp.managed_sshd_path("alice")
+            legacy = upp.legacy_sshd_path("alice")
+        self.assertEqual(path.name, "02-jb-sys-apps-user-alice.conf")
+        self.assertEqual(legacy.name, "90-jb-user-alice.conf")
+
     def test_sources_render_password_allow_then_key_only_fallback(self):
         policy = upp.UserPasswordPolicy(
             upp.MODE_SOURCES,
