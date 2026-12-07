@@ -123,6 +123,8 @@ def _risk(state: AdminAccountState) -> tuple[str, str]:
         return "OK", ""
 
     is_sudo = state.effective_sudo is True or state.sudo_group
+    if "keyboard-interactive" in methods and totp_label(state.totp) != "READY":
+        return "WARN", "AuthenticationMethods requires keyboard-interactive but managed TOTP is not ready"
     if is_sudo and state.authorized_keys < 1:
         return "WARN", "sudo account has no authorized SSH key"
     if is_sudo and password == "yes" and has_live_password:
