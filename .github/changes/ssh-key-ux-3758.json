@@ -23,7 +23,7 @@
     {
       "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
       "old": "        self._mData.selectedUser.refresh()\n        \n        t=TXT_MENU2_TITLE_01 + \" (\" + ( TXT_MENU_01 if self._mData.selectedUser.hasSudo else TXT_MENU_00 ) + \")\"\n        cl=en_color.GREEN if self._mData.selectedUser.keyCount>0 else en_color.BRIGHT_BLACK\n        recipient=user_contact.get_user_email(self._mData.selectedUser.userName)",
-      "new": "        self._mData.selectedUser.refresh()\n        username=self._mData.selectedUser.userName\n        managed_key_count=self._mData.selectedUser.keyCount\n        active_key_count=authorized_key_count(username)\n        \n        t=TXT_MENU2_TITLE_01 + \" (\" + ( TXT_MENU_01 if self._mData.selectedUser.hasSudo else TXT_MENU_00 ) + \")\"\n        managed_cl=en_color.GREEN if managed_key_count>0 else en_color.BRIGHT_BLACK\n        active_cl=en_color.GREEN if active_key_count>0 else en_color.BRIGHT_BLACK\n        recipient=user_contact.get_user_email(username)",
+      "new": "        self._mData.selectedUser.refresh()\n        username=self._mData.selectedUser.userName\n        managed_key_count=self._mData.selectedUser.keyCount\n        active_key_count=authorized_key_count(username)\n\n        t=TXT_MENU2_TITLE_01 + \" (\" + ( TXT_MENU_01 if self._mData.selectedUser.hasSudo else TXT_MENU_00 ) + \")\"\n        managed_cl=en_color.GREEN if managed_key_count>0 else en_color.BRIGHT_BLACK\n        active_cl=en_color.GREEN if active_key_count>0 else en_color.BRIGHT_BLACK\n        recipient=user_contact.get_user_email(username)",
       "expected": 1
     },
     {
@@ -71,13 +71,13 @@
     {
       "path": "libs/app/menus/app_30_ssh/menu_user_key_edit.py",
       "old": "        self._mData.selectedUser.refresh()\n        self._mData.selectedKey.check()\n        \n        self._setAppHeader(TXT_MENU3_TITLE_01,\"\",\n            [\n                [TXT_MENU3_TITLE_02, TXT_INCLUDED if self._mData.selectedKey.included else TXT_NOT_INCLUDED]\n            ],\n            systemUser=self._mData.selectedUser.userName,",
-      "new": "        self._mData.selectedUser.refresh()\n        self._mData.selectedKey.check()\n        username=self._mData.selectedUser.userName\n        key_name=self._mData.selectedKey.fileName\n        key_ok,key_pair,_=ssh_key_bundle.read_managed_key_pair(username,key_name)\n        has_private=bool(key_ok and key_pair is not None and key_pair[1])\n        key_kind=(\n            TXT_SSH_KEY_TYPE_PAIR\n            if has_private\n            else TXT_SSH_KEY_TYPE_PUBLIC if key_ok else TXT_SSH_KEY_TYPE_UNKNOWN\n        )\n        \n        self._setAppHeader(TXT_MENU3_TITLE_01,\"\",\n            [\n                [TXT_MENU3_TITLE_02, TXT_INCLUDED if self._mData.selectedKey.included else TXT_NOT_INCLUDED],\n                [TXT_SSH_KEY_TYPE, key_kind],\n            ],\n            systemUser=username,",
+      "new": "        self._mData.selectedUser.refresh()\n        self._mData.selectedKey.check()\n        username=self._mData.selectedUser.userName\n        key_name=self._mData.selectedKey.fileName\n        key_ok,key_pair,_=ssh_key_bundle.read_managed_key_pair(username,key_name)\n        has_private=bool(key_ok and key_pair is not None and key_pair[1])\n        key_kind=(\n            TXT_SSH_KEY_TYPE_PAIR\n            if has_private\n            else TXT_SSH_KEY_TYPE_PUBLIC if key_ok else TXT_SSH_KEY_TYPE_UNKNOWN\n        )\n\n        self._setAppHeader(TXT_MENU3_TITLE_01,\"\",\n            [\n                [TXT_MENU3_TITLE_02, TXT_INCLUDED if self._mData.selectedKey.included else TXT_NOT_INCLUDED],\n                [TXT_SSH_KEY_TYPE, key_kind],\n            ],\n            systemUser=username,",
       "expected": 1
     },
     {
       "path": "libs/app/menus/app_30_ssh/menu_user_key_edit.py",
       "old": "        self.menu.append(c_menu_item(TXT_MENU2_TITLE_07,\"show\",self.showKey))\n        \n        if self._mData.selectedKey.included:",
-      "new": "        self.menu.append(c_menu_item(TXT_SSH_KEY_SHOW_PUBLIC,\"pub\",self.showPublicKey))\n        if has_private:\n            self.menu.append(c_menu_item(TXT_SSH_KEY_SHOW_PRIVATE,\"private\",self.showPrivateKey))\n        \n        if self._mData.selectedKey.included:",
+      "new": "        self.menu.append(c_menu_item(TXT_SSH_KEY_SHOW_PUBLIC,\"pub\",self.showPublicKey))\n        if has_private:\n            self.menu.append(c_menu_item(TXT_SSH_KEY_SHOW_PRIVATE,\"private\",self.showPrivateKey))\n\n        if self._mData.selectedKey.included:",
       "expected": 1
     },
     {
