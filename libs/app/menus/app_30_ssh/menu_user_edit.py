@@ -11,6 +11,7 @@ from libs.app import mail_hlp,user_contact
 from libs.JBLibs.term import cls
 from libs.JBLibs.term import text_color,en_color
 from libs.JBLibs.systemUserManager import sshMng
+from libs.JBLibs.ssh_security import password_state
 
 from libs.JBLibs.helper import getLogger,loadLng
 log = getLogger(__name__)
@@ -37,11 +38,25 @@ class menu_user_edit (ssh_menu):
         shell=sshMng.getUserShell(self._mData.selectedUser.userName)
         shell_is_bash=sshMng.userUsesBash(self._mData.selectedUser.userName)
         shell_color=en_color.GREEN if shell_is_bash else en_color.BRIGHT_RED
+        unix_pwd_state=password_state(self._mData.selectedUser.userName)
+        if unix_pwd_state.locked is True:
+            unix_pwd_label=TXT_USER_PWD_LOCK
+            unix_pwd_color=en_color.GREEN
+        elif unix_pwd_state.has_password is True:
+            unix_pwd_label=TXT_USER_PWD_SET
+            unix_pwd_color=en_color.YELLOW
+        elif unix_pwd_state.has_password is False:
+            unix_pwd_label=TXT_USER_PWD_NONE
+            unix_pwd_color=en_color.GREEN
+        else:
+            unix_pwd_label=TXT_USER_PWD_NA
+            unix_pwd_color=en_color.BRIGHT_BLACK
         self._setAppHeader(t,"",
             c_menu_block_items([
                 ( text_color(TXT_MENU2_TITLE_02,color=cl)      ,text_color(str( self._mData.selectedUser.keyCount ),color=cl) ),
                 ( TXT_MENU2_TITLE_40, recipient or TXT_MENU2_TITLE_41 ),
                 ( TXT_MENU2_TITLE_48, text_color(shell or TXT_MENU2_TITLE_49, color=shell_color) ),
+                ( TXT_USER_PWD_STATE, text_color(unix_pwd_label, color=unix_pwd_color) ),
             ]),
             self._mData.selectedUser.userName
         )
@@ -165,8 +180,29 @@ class menu_user_edit (ssh_menu):
                 "d",
                 self.deleteUser
             ))
+        self.menu.append(c_menu_item(TXT_MENU2_TITLE_09, "p", self.pwdUser))
+        if unix_pwd_state.locked is True:
+            self.menu.append(c_menu_item(
+                text_color(TXT_USER_PWD_UNLOCK, color=en_color.YELLOW),
+                "punlock",
+                self.unlockUserPassword
+            ))
+        elif unix_pwd_state.has_password is True:
+            if self._mData.selectedUser.enabledKeysCount > 0:
+                self.menu.append(c_menu_item(
+                    text_color(TXT_USER_PWD_LOCK_ACTION, color=en_color.GREEN),
+                    "plock",
+                    self.lockUserPassword
+                ))
+            else:
+                self.menu.append(c_menu_item(
+                    text_color(TXT_USER_PWD_LOCK_NO_KEY, color=en_color.BRIGHT_BLACK)
+                ))
+        elif unix_pwd_state.has_password is False:
+            self.menu.append(c_menu_item(
+                text_color(TXT_USER_PWD_NO_HASH, color=en_color.BRIGHT_BLACK)
+            ))
         self.menu.extend([
-            c_menu_item(TXT_MENU2_TITLE_09, "p", self.pwdUser),
             c_menu_item(TXT_MENU2_TITLE_42, "mail", self.setUserMail),
             c_menu_item(
                 text_color(TXT_MENU2_TITLE_10, color=en_color.YELLOW),
@@ -322,6 +358,28 @@ class menu_user_edit (ssh_menu):
         from libs.JBLibs.systemUserManager import sshMng
         return sshMng.changeSystemUserPwd(self._mData.selectedUser.userName)
     
+    def lockUserPassword(self,selItem:c_menu_item) -> onSelReturn:
+        """Lock Unix password authentication while preserving SSH keys."""
+        username=self._mData.selectedUser.userName
+        if self._mData.selectedUser.enabledKeysCount < 1:
+            return TXT_USER_PWD_LOCK_NO_KEY
+        if not confirm(TXT_USER_PWD_LOCK_CONFIRM.format(user=username)):
+            return None
+        error=sshMng.lockSystemUserPwd(username)
+        if error:
+            return error
+        return onSelReturn().okRet(TXT_USER_PWD_LOCKED.format(user=username))
+
+    def unlockUserPassword(self,selItem:c_menu_item) -> onSelReturn:
+        """Unlock the existing Unix password hash."""
+        username=self._mData.selectedUser.userName
+        if not confirm(TXT_USER_PWD_UNLOCK_CONFIRM.format(user=username)):
+            return None
+        error=sshMng.unlockSystemUserPwd(username)
+        if error:
+            return error
+        return onSelReturn().okRet(TXT_USER_PWD_UNLOCKED.format(user=username))
+
     def updateUserSSH(self,selItem:c_menu_item) -> onSelReturn:
         """
         Update user SSH directory.
