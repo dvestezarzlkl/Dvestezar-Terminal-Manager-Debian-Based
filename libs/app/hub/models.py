@@ -271,6 +271,33 @@ class HubDiskNameUpdate:
     updated_at: datetime
 
 
+@dataclass(frozen=True)
+class HubSshSecurityAccount:
+    username: str
+    role: str
+    authorized_keys: int
+    password_state: str
+    totp_state: str
+    pubkey_auth: str
+    password_auth: str
+    kbd_interactive_auth: str
+    authentication_methods: str
+    permit_root_login: str
+    sudo_nopasswd: bool
+    risk: str
+    risk_reason: str
+
+
+@dataclass(frozen=True)
+class HubSshSecurityAccountRecord:
+    machine_id: str
+    hostname: str
+    fqdn: str
+    service_host: str
+    account: HubSshSecurityAccount
+    last_seen_at: Optional[datetime] = None
+
+
 HubProviderItem = (
     HubNodeRedInstance
     | HubDisk
@@ -278,6 +305,7 @@ HubProviderItem = (
     | HubFirewallVpnServer
     | HubFirewallRule
     | HubFirewallPolicyStatus
+    | HubSshSecurityAccount
 )
 HubRemoteUpdate = HubDiskNameUpdate | HubFirewallPolicyUpdate
 
