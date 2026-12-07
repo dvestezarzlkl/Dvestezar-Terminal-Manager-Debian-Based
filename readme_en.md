@@ -56,6 +56,10 @@ The main menu automatically loads every plugin that contains a `menu.py` entry p
 
 - read-only administrator-account audit (root/UID0/sudo), actual `authorized_keys`, password state, Google Authenticator/PAM state, and effective `sshd -T -C` authentication
 - root reuses the existing user detail, while destructive user/sudo/dialout actions and the legacy unguarded root SSH-policy toggle are blocked
+- shared named IPv4/IPv6 CIDR lists (for example work/home/VPN) and a guarded root source policy: key-only from the allowlist and root SSH denied outside it
+- root-policy Apply requires `sshd -t` + `sshd -T -C`, a pre-armed systemd rollback and acknowledgement from a fresh direct-root SSH transport
+- optional Google Authenticator/TOTP installation and per-user management; activation is isolated through the `jb-ssh-totp` group so ordinary SSH/SFTP users keep the original PAM `common-auth` path
+- SysApps Hub publishes only aggregate SSH-security health `ok/warning/critical/unknown`, never account names, addresses or secrets
 - list relevant system users for SSH administration
 - create a new system user
 - manage user SSH keys and `authorized_keys`
