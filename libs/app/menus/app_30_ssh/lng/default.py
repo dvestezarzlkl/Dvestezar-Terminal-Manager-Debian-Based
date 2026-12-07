@@ -294,4 +294,4 @@ TXT_USER_PWD_UNLOCK_CONFIRM = "Unlock the Unix password for {user}? This may re-
 TXT_USER_PWD_LOCKED = "Unix password locked for {user}."
 TXT_USER_PWD_UNLOCKED = "Unix password unlocked for {user}."
 
-TXT_USER_PWD_ROOT_FALLBACK = "Root password cannot be locked until a non-root sudo administrator with an enabled SSH key exists."\n
+TXT_USER_PWD_ROOT_FALLBACK = "Root password cannot be locked until a non-root sudo administrator with an enabled SSH key exists."
