@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.19.0
+
+- ADD SSH Manager 1.1.0 / JBLibs 1.2.38: nový read-only přehled administrátorských účtů zahrnuje root/UID0 a sudo účty, skutečný počet aktivních řádků v `authorized_keys`, stav hesla, managed NOPASSWD, dostupnost Google Authenticator/PAM a efektivní autentizační stav z `sshd -T -C`.
+- SAFETY root používá existující user detail a správu klíčů, ale delete/sudo/dialout a staré přímé zapnutí/vypnutí SSH password policy jsou pro root zablokované i obranně v callbacku. Root SSH policy bude aplikována pouze novým protected workflow s validací a rollbackem.
+- REFACTOR Firewall Manager používá JBLibs 1.2.37 shared fresh-SSH acknowledgement guard; jeho existující `sys_apps ufw <token>` kontrakt, hash tokenu, fresh-transport kontrola a rollback workflow zůstávají kompatibilní.
+- TEST JBLibs pokrývá shared session ACK včetně ověření konkrétního SSH uživatele přes přímý login i sudo a read-only SSH security audit. Live SSH/PAM konfigurace se touto etapou ještě nemění.
+
 ## v2.18.1
 
 - FIX Firewall Manager 0.13.1: hlavní položka chráněného Apply nyní zobrazuje dynamický stav `ČEKAJÍ ZMĚNY` / `AKTUÁLNÍ` podle skutečného diffu efektivní lokální + Hub policy proti aktuálně načteným UFW `before.rules` / `before6.rules`. Uložení pravidla tím není zaměnitelné za jeho aplikaci.
