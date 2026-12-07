@@ -9,6 +9,85 @@ from unittest.mock import patch
 
 from libs.app import network_lists
 from libs.app.menus.app_30_ssh import user_password_policy as upp
+from libs.app.menus.app_30_ssh import menu_user_password_policy as upp_menu
+
+
+class UserPasswordPolicyMenuTests(unittest.TestCase):
+    @staticmethod
+    def _screen():
+        screen = upp_menu.menu_user_password_policy()
+        screen._mData = SimpleNamespace(
+            selectedUser=SimpleNamespace(userName="alice")
+        )
+        return screen
+
+    def test_parent_rows_show_mode_and_counts_only(self):
+        screen = self._screen()
+        policy = upp.UserPasswordPolicy(
+            upp.MODE_SOURCES,
+            ("lan",),
+            ("203.0.113.10/32",),
+        )
+        networks = network_lists.NetworkLists({
+            "lan": tuple(f"192.0.2.{idx}/32" for idx in range(1, 21)),
+            "vpn": ("10.8.88.0/23",),
+        })
+        resolved = networks.resolve(policy.source_lists, policy.sources)
+        with (
+            patch.object(upp_menu, "load_policy", return_value=policy),
+            patch.object(upp_menu, "load_network_lists", return_value=networks),
+            patch.object(upp_menu, "resolve_sources", return_value=resolved),
+            patch.object(upp_menu, "live_status", return_value="effective"),
+            patch.object(upp_menu, "totp_user_enabled", return_value=False),
+        ):
+            screen.onShowMenu()
+
+        by_choice = {
+            item.choice: item
+            for item in screen.menu
+            if getattr(item, "choice", "")
+        }
+        self.assertEqual(
+            by_choice["refs"].atRight,
+            upp_menu.TXT_ROOT_SELECTED_LIST_COUNT.format(count=1),
+        )
+        self.assertEqual(
+            by_choice["direct"].atRight,
+            upp_menu.TXT_ROOT_CIDR_COUNT.format(count=1),
+        )
+        self.assertEqual(
+            by_choice["mode"].atRight,
+            upp_menu.TXT_USER_AUTH_MODE_SOURCES,
+        )
+        self.assertNotIn("192.0.2.", by_choice["refs"].atRight)
+
+    def test_direct_sources_use_shared_ip_editor(self):
+        screen = self._screen()
+        policy = upp.UserPasswordPolicy(
+            upp.MODE_INHERIT,
+            (),
+            ("203.0.113.10/32",),
+        )
+        replacement = ("203.0.113.10/32", "2001:db8::1/128")
+        with (
+            patch.object(upp_menu, "load_policy", return_value=policy),
+            patch.object(
+                upp_menu,
+                "edit_ip_cidr_list",
+                return_value=replacement,
+            ) as editor,
+            patch.object(upp_menu, "save_policy") as save,
+        ):
+            result = screen.edit_direct(SimpleNamespace())
+
+        self.assertIsNotNone(result)
+        editor.assert_called_once_with(
+            policy.sources,
+            title=upp_menu.TXT_USER_AUTH_DIRECT_TITLE.format(user="alice"),
+            allowEmpty=True,
+        )
+        saved = save.call_args.args[1]
+        self.assertEqual(saved.sources, replacement)
 
 
 class UserPasswordPolicyTests(unittest.TestCase):
