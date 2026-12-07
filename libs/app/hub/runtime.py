@@ -408,7 +408,9 @@ class HubRuntime:
                 from libs.app.hub.models import HubNetworkList
                 from libs.app.network_lists import load as load_network_lists
                 from libs.app.network_lists_sync import (
+                    is_untracked_local_state,
                     load_state,
+                    local_hash,
                     mark_sync_error,
                     mark_synced,
                 )
@@ -416,10 +418,20 @@ class HubRuntime:
                 local = load_network_lists()
                 state = load_state()
                 central = database.get_shared_network_lists()
-                should_publish = state.dirty or (
-                    central.revision == 0 and bool(local.lists)
+                should_publish = state.dirty or is_untracked_local_state(
+                    state,
+                    local,
                 )
                 if should_publish:
+                    digest = local_hash(local)
+                    if central.revision > 0 and digest == central.policy_hash:
+                        mark_synced(central)
+                        self.last_sync_at = datetime.now().astimezone()
+                        self.refresh_status()
+                        return True, (
+                            f"Adopted existing shared network lists from Hub "
+                            f"revision {central.revision}; content was already identical."
+                        )
                     if state.hub_revision != central.revision:
                         error = (
                             "Network-list revision conflict: local base "
