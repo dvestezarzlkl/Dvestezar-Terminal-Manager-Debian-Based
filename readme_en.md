@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager – Debian-Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.20.0
+v2.21.0
 
 [CZ](readme.md)
 
@@ -56,7 +56,7 @@ The main menu automatically loads every plugin that contains a `menu.py` entry p
 
 - read-only administrator-account audit (root/UID0/sudo), actual `authorized_keys`, password state, Google Authenticator/PAM state, and effective `sshd -T -C` authentication
 - root reuses the existing user detail, while destructive user/sudo/dialout actions and the legacy unguarded root SSH-policy toggle are blocked
-- shared named IPv4/IPv6 CIDR lists (for example work/home/VPN) and a guarded root source policy: key-only from the allowlist and root SSH denied outside it
+- shared named IPv4/IPv6 CIDR lists (for example work/home/VPN) are centrally revisioned through Hub schema 013 with a local cache, optimistic revision guard and explicit `Sync now`; synchronization itself never applies SSH or UFW. The guarded root source policy remains key-only from the allowlist and denies root SSH outside it
 - root-policy Apply requires `sshd -t` + `sshd -T -C`, a pre-armed systemd rollback and acknowledgement from a fresh direct-root SSH transport
 - optional Google Authenticator/TOTP installation and per-user management; activation is isolated through the `jb-ssh-totp` group so ordinary SSH/SFTP users keep the original PAM `common-auth` path
 - the administrator audit is a 25-row paged/filterable table using compact `LOCK/SET/NONE/N/A`, `K/P/I/M/R` and `OK/WARN/CRIT/UNK` states instead of a duplicate effective-auth list
