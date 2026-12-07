@@ -10,6 +10,7 @@ from libs.app.menus.app_30_ssh import security_policy as policy
 from libs.app.menus.app_30_ssh import totp_manager as totp
 from libs.app.menus.app_30_ssh import hub_provider as ssh_hub
 from libs.app.menus.app_30_ssh import menu_user_edit as user_menu
+from libs.app.menus.app_30_ssh import menu_network_lists as network_menu
 
 
 class NetworkListsTests(unittest.TestCase):
@@ -30,6 +31,59 @@ class NetworkListsTests(unittest.TestCase):
         cfg = network_lists.NetworkLists({"work": ("192.0.2.1/32",)})
         with self.assertRaises(network_lists.NetworkListError):
             cfg.resolve(("missing",), ())
+
+
+class NetworkListMenuTests(unittest.TestCase):
+    def test_top_level_rows_show_count_only(self):
+        cfg = network_lists.NetworkLists({
+            "work": tuple(f"192.0.2.{idx}/32" for idx in range(1, 21)),
+            "vpn": ("10.8.88.0/23",),
+        })
+        state = SimpleNamespace(
+            dirty=False,
+            hub_revision=13,
+            hub_hash="a" * 64,
+            last_error="",
+        )
+        screen = network_menu.menu_network_lists()
+        with (
+            patch.object(network_menu, "load_network_lists", return_value=cfg),
+            patch.object(network_menu, "load_state", return_value=state),
+        ):
+            screen.onShowMenu()
+
+        rows = [item for item in screen.menu if getattr(item, "data", None) in {"work", "vpn"}]
+        self.assertEqual(len(rows), 2)
+        by_name = {item.data: item for item in rows}
+        self.assertEqual(by_name["work"].atRight, "(20)")
+        self.assertEqual(by_name["vpn"].atRight, "(1)")
+        self.assertNotIn("192.0.2.", by_name["work"].atRight)
+
+    def test_edit_list_uses_shared_ip_cidr_editor_and_saves_result(self):
+        cfg = network_lists.NetworkLists({"work": ("192.0.2.10/32",)})
+        screen = network_menu.menu_network_lists()
+        selected = SimpleNamespace(data="work")
+        replacement = ("192.0.2.10/32", "198.51.100.0/24")
+        with (
+            patch.object(network_menu, "load_network_lists", return_value=cfg),
+            patch.object(
+                network_menu,
+                "edit_ip_cidr_list",
+                return_value=replacement,
+            ) as editor,
+            patch.object(network_menu, "save_network_lists") as save,
+            patch.object(screen, "_saved_and_sync", return_value="saved"),
+        ):
+            result = screen.edit_list(selected)
+
+        self.assertEqual(result, "saved")
+        editor.assert_called_once_with(
+            cfg.lists["work"],
+            title=network_menu.TXT_NETLIST_EDITOR_TITLE.format(name="work"),
+            allowEmpty=False,
+        )
+        saved_cfg = save.call_args.args[0]
+        self.assertEqual(saved_cfg.lists["work"], replacement)
 
 
 class RootPolicyTests(unittest.TestCase):
