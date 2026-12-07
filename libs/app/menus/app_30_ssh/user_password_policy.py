@@ -81,6 +81,13 @@ def desired_path(username: str, paths: UserPasswordPolicyPaths = UserPasswordPol
 
 def managed_sshd_path(username: str, paths: UserPasswordPolicyPaths = UserPasswordPolicyPaths()) -> Path:
     name = _validate_username(username)
+    # 00 = root policy, 01 = managed TOTP. Per-user password source policy
+    # intentionally comes next and therefore before common 50/90 distro overrides.
+    return paths.sshd_dir / f"02-jb-sys-apps-user-{name}.conf"
+
+
+def legacy_sshd_path(username: str, paths: UserPasswordPolicyPaths = UserPasswordPolicyPaths()) -> Path:
+    name = _validate_username(username)
     return paths.sshd_dir / f"{sshMng.SSHD_USER_PREFIX}{name}.conf"
 
 
@@ -153,7 +160,7 @@ def resolve_sources(policy: UserPasswordPolicy) -> tuple[str, ...]:
 
 
 def _legacy_live_policy(username: str, paths: UserPasswordPolicyPaths) -> UserPasswordPolicy | None:
-    path = managed_sshd_path(username, paths)
+    path = legacy_sshd_path(username, paths)
     if not path.exists():
         return None
     if path.is_symlink() or not path.is_file():
@@ -373,33 +380,46 @@ def validate_effective(
 def _backup(
     username: str,
     paths: UserPasswordPolicyPaths,
-) -> tuple[Path, bool]:
+) -> tuple[Path, bool, bool]:
     live = managed_sshd_path(username, paths)
+    legacy = legacy_sshd_path(username, paths)
     stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
     target = paths.backups / f"{stamp}-{username}-{uuid4().hex[:8]}"
     target.mkdir(parents=True, mode=0o700, exist_ok=False)
     os.chmod(target, 0o700)
-    existed = live.exists()
-    if existed:
-        if live.is_symlink() or not live.is_file():
-            raise UserPasswordPolicyError(f"Unsafe managed sshd path: {live}")
-        shutil.copy2(live, target / "managed.conf")
-    return target, existed
+    live_existed = live.exists()
+    legacy_existed = legacy.exists()
+    for path, backup_name in (
+        (live, "managed.conf"),
+        (legacy, "legacy-90.conf"),
+    ):
+        if not path.exists():
+            continue
+        if path.is_symlink() or not path.is_file():
+            raise UserPasswordPolicyError(f"Unsafe managed sshd path: {path}")
+        shutil.copy2(path, target / backup_name)
+    return target, live_existed, legacy_existed
 
 
 def _restore(
     username: str,
     backup: Path,
-    existed: bool,
+    live_existed: bool,
+    legacy_existed: bool,
     paths: UserPasswordPolicyPaths,
     *,
     runner: Runner,
 ) -> None:
     live = managed_sshd_path(username, paths)
-    if existed:
+    legacy = legacy_sshd_path(username, paths)
+    if live_existed:
         shutil.copy2(backup / "managed.conf", live)
     elif live.exists():
         live.unlink()
+    if legacy_existed:
+        shutil.copy2(backup / "legacy-90.conf", legacy)
+    elif legacy.exists():
+        legacy.unlink()
     runner(["sshd", "-t"], check=True, timeout=15)
     _reload_sshd(runner=runner)
 
@@ -430,17 +450,23 @@ def apply_policy(
         if live.is_symlink() or not live.is_file():
             raise UserPasswordPolicyError(f"Unsafe managed sshd path: {live}")
         current = live.read_text(encoding="utf-8")
-    if current == candidate or (not candidate and not live.exists()):
+    legacy = legacy_sshd_path(name, paths)
+    if (
+        not legacy.exists()
+        and (current == candidate or (not candidate and not live.exists()))
+    ):
         validate_effective(name, normalized, runner=runner)
         return ApplyResult("NO_CHANGE")
 
-    backup, existed = _backup(name, paths)
+    backup, live_existed, legacy_existed = _backup(name, paths)
     mutation_started = False
     try:
         if candidate:
             _atomic_write(live, candidate, 0o644)
         elif live.exists():
             live.unlink()
+        if legacy.exists():
+            legacy.unlink()
         mutation_started = True
         touch_runtime_operation()
         runner(["sshd", "-t"], check=True, timeout=15)
@@ -450,7 +476,14 @@ def apply_policy(
         return ApplyResult("APPLIED", str(backup))
     except Exception:
         if mutation_started:
-            _restore(name, backup, existed, paths, runner=runner)
+            _restore(
+                name,
+                backup,
+                live_existed,
+                legacy_existed,
+                paths,
+                runner=runner,
+            )
         raise
 
 
@@ -465,6 +498,9 @@ def live_status(
     normalized = _normalize_policy(policy)
     candidate = render_sshd(name, normalized)
     live = managed_sshd_path(name, paths)
+    legacy = legacy_sshd_path(name, paths)
+    if legacy.exists():
+        return "pending"
     if not live.exists():
         if normalized.mode == MODE_INHERIT:
             return "effective"
