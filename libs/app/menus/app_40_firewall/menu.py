@@ -12,6 +12,12 @@ from libs.JBLibs.helper import loadLng, sleep_ms
 loadLng()
 
 from libs.app import cfg as app_cfg
+from libs.app.policy_control import (
+    PolicyControlError,
+    clear_policy_decision,
+    load_policy_decision,
+    record_policy_rejection,
+)
 
 from libs.JBLibs.c_menu import (
     c_menu, c_menu_block_items, c_menu_item, c_menu_title_label, onSelReturn,
@@ -58,6 +64,7 @@ from .composition import (
     FirewallCompositionError,
     compose_firewall_policy,
 )
+from .firewall_diff import firewall_rule_diff
 from .hub_provider import HUB_PROVIDER_KEY, hub_collect, inspect_ufw_service
 from .hub_sync import (
     sync_central_policy_state_best_effort,
@@ -141,8 +148,16 @@ class menu(c_menu):
         try:
             central = load_central_policy_update()
             applied = load_central_apply_state()
+            decision = load_policy_decision("firewall")
             if central is None:
                 central_status = TXT_FW_CENTRAL_NONE
+            elif decision is not None and decision.matches(
+                central.policy_hash,
+                central.policy_revision,
+            ):
+                central_status = TXT_FW_CENTRAL_REJECTED.format(
+                    revision=central.policy_revision
+                )
             elif (
                 applied.applied_hash == central.policy_hash
                 or (
@@ -160,7 +175,7 @@ class menu(c_menu):
                     revision=central.policy_revision
                 )
             title.append((TXT_FW_CENTRAL_POLICY, central_status))
-        except FirewallCentralPolicyError as exc:
+        except (FirewallCentralPolicyError, PolicyControlError) as exc:
             title.append((
                 TXT_FW_CENTRAL_POLICY,
                 TXT_FW_CENTRAL_ERROR.format(reason=str(exc)),
@@ -216,6 +231,16 @@ class menu(c_menu):
                 "a",
                 self.apply_rules,
                 atRight=self._apply_runtime_state(),
+            ),
+            c_menu_item(
+                text_color(TXT_FW_PENDING_DETAIL, en_color.BRIGHT_CYAN),
+                "v",
+                self.preview_pending_changes,
+            ),
+            c_menu_item(
+                text_color(TXT_FW_CENTRAL_REJECT, en_color.BRIGHT_RED),
+                "r",
+                self.reject_central_policy,
             ),
             c_menu_item(
                 text_color(TXT_FW_DISABLE, en_color.BRIGHT_RED),
@@ -437,6 +462,130 @@ class menu(c_menu):
         anyKey()
         return onSelReturn()
 
+    def _print_pending_diff(self, compiled: CompiledFirewall) -> None:
+        print(TXT_FW_DIFF_TITLE)
+        diff4 = firewall_rule_diff(
+            _BEFORE_RULES.read_text(encoding="utf-8"),
+            compiled.ipv4,
+            allow_openvpn=True,
+        )
+        families = [("IPv4", diff4)]
+        if _BEFORE6_RULES.is_file():
+            families.append((
+                "IPv6",
+                firewall_rule_diff(
+                    _BEFORE6_RULES.read_text(encoding="utf-8"),
+                    compiled.ipv6,
+                    allow_openvpn=False,
+                ),
+            ))
+
+        for family, diff in families:
+            print(TXT_FW_DIFF_FAMILY.format(
+                family=family,
+                count=diff.total_changes,
+            ))
+            if not diff.entries:
+                print(TXT_FW_DIFF_NONE)
+                continue
+            for entry in diff.entries:
+                color = (
+                    en_color.BRIGHT_GREEN
+                    if entry.operation == "add"
+                    else en_color.BRIGHT_RED
+                )
+                print(text_color(
+                    f"{entry.marker} {entry.value}",
+                    color=color,
+                ))
+            if diff.truncated:
+                print(TXT_FW_DIFF_TRUNCATED.format(
+                    shown=len(diff.entries),
+                    total=diff.total_changes,
+                ))
+
+    def preview_pending_changes(self, selItem: c_menu_item) -> onSelReturn:
+        del selItem
+        try:
+            local = resolve_node_red_access(load_config())
+            central = load_central_policy_update()
+            machine_id = str(
+                getattr(getattr(app_cfg, "machineInfo", None), "machine_id", "")
+                or ""
+            )
+            composed = compose_firewall_policy(
+                local,
+                central,
+                machine_id=machine_id,
+            )
+            compiled, result4, result6 = self._build_preview_for_config(
+                composed.config
+            )
+            self._print_preview(compiled, result4, result6)
+            self._print_pending_diff(compiled)
+            print(TXT_FW_DIFF_SAFE)
+            anyKey()
+            return onSelReturn()
+        except (
+            OSError,
+            UnicodeError,
+            FirewallPolicyError,
+            FirewallConfigError,
+            FirewallCentralPolicyError,
+            FirewallCompositionError,
+        ) as exc:
+            return onSelReturn().errRet(
+                TXT_FW_COMPOSE_FAIL.format(reason=str(exc))
+            )
+
+    def reject_central_policy(self, selItem: c_menu_item) -> onSelReturn:
+        del selItem
+        try:
+            central = load_central_policy_update()
+            if central is None:
+                return onSelReturn().errRet(TXT_FW_CENTRAL_REJECT_NONE)
+            applied = load_central_apply_state()
+            if applied.applied_hash == central.policy_hash:
+                return onSelReturn().errRet(TXT_FW_CENTRAL_REJECT_APPLIED)
+
+            current = load_policy_decision("firewall")
+            if current is not None and current.matches(
+                central.policy_hash,
+                central.policy_revision,
+            ):
+                return onSelReturn(ok=TXT_FW_CENTRAL_ALREADY_REJECTED.format(
+                    revision=central.policy_revision
+                ))
+
+            reason = get_input(
+                TXT_FW_CENTRAL_REJECT_REASON,
+                titleNote=TXT_FW_CENTRAL_REJECT_NOTE.format(
+                    revision=central.policy_revision
+                ),
+                clearScreen=True,
+            )
+            if reason is None:
+                return onSelReturn().errRet(TXT_FW_CANCELLED)
+            record_policy_rejection(
+                "firewall",
+                central.policy_hash,
+                central.policy_revision,
+                reason,
+            )
+            sync_central_policy_state_best_effort()
+            self.menuRecycle = True
+            return onSelReturn(ok=TXT_FW_CENTRAL_REJECTED_OK.format(
+                revision=central.policy_revision
+            ))
+        except (
+            FirewallCentralPolicyError,
+            PolicyControlError,
+            OSError,
+        ) as exc:
+            return onSelReturn().errRet(
+                TXT_FW_COMPOSE_FAIL.format(reason=str(exc))
+            )
+
     def _record_central_apply_result(
         self,
         central,
@@ -450,6 +599,7 @@ class menu(c_menu):
         try:
             if success:
                 mark_central_policy_applied(central)
+                clear_policy_decision("firewall")
             else:
                 mark_central_policy_apply_failed(
                     central,
@@ -458,7 +608,7 @@ class menu(c_menu):
                 )
             sync_central_policy_state_best_effort()
             return ""
-        except (FirewallCentralPolicyError, OSError) as exc:
+        except (FirewallCentralPolicyError, PolicyControlError, OSError) as exc:
             return str(exc)
 
     def apply_rules(self, selItem: c_menu_item) -> onSelReturn:
@@ -494,8 +644,9 @@ class menu(c_menu):
             return onSelReturn().errRet(TXT_FW_APPLY_FAIL.format(reason=str(exc)))
 
         # The operator always sees the exact effective local + cached central
-        # candidate before any guarded runtime mutation.
+        # candidate and semantic +/- diff before any guarded runtime mutation.
         self._print_preview(compiled, result4, result6)
+        self._print_pending_diff(compiled)
 
         changed = result4.changed or bool(result6 and result6.changed)
         if service.status == "active" and not changed:
