@@ -5,7 +5,7 @@ from collections.abc import Iterable
 
 from libs.app.policy_control import PolicyDiff, sequence_diff
 
-from .compiler import DesiredBlock
+from .compiler import CandidateResult, DesiredBlock
 from .policy import FirewallPolicyError, ManagedBlock, inspect_before_rules
 
 
@@ -15,6 +15,15 @@ def _flatten(blocks: Iterable[ManagedBlock | DesiredBlock]) -> tuple[str, ...]:
         for rule in block.rules:
             result.append(f"{block.label} :: {' '.join(rule)}")
     return tuple(result)
+
+
+def firewall_candidate_diff(result: CandidateResult, *, max_entries: int = 200) -> PolicyDiff:
+    """Diff the exact managed-rule snapshots already validated by build_candidate."""
+    return sequence_diff(
+        _flatten(result.current_blocks),
+        _flatten(result.desired_blocks),
+        max_entries=max_entries,
+    )
 
 
 def firewall_rule_diff(
