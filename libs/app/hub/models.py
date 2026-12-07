@@ -116,6 +116,29 @@ class HubCentralFirewallRule:
 
 
 @dataclass(frozen=True)
+class HubNetworkList:
+    name: str
+    networks: tuple[str, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class HubNetworkListsUpdate:
+    revision: int
+    generated_at: datetime
+    policy_hash: str = ""
+    lists: tuple[HubNetworkList, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class HubNetworkListsStatus:
+    local_hash: str = ""
+    hub_revision: int = 0
+    hub_hash: str = ""
+    dirty: bool = False
+    last_error: str = ""
+
+
+@dataclass(frozen=True)
 class HubFirewallPolicyUpdate:
     machine_id: str
     group_id: Optional[int]
@@ -321,9 +344,10 @@ HubProviderItem = (
     | HubFirewallVpnServer
     | HubFirewallRule
     | HubFirewallPolicyStatus
+    | HubNetworkListsStatus
     | HubSshSecurityAccount
 )
-HubRemoteUpdate = HubDiskNameUpdate | HubFirewallPolicyUpdate
+HubRemoteUpdate = HubDiskNameUpdate | HubFirewallPolicyUpdate | HubNetworkListsUpdate
 
 
 @dataclass(frozen=True)
