@@ -23,6 +23,8 @@ on:
       - "libs/JBLibs"
       - "libs/app/network_lists.py"
       - "libs/app/network_lists_sync.py"
+      - "libs/app/runtime_lock.py"
+      - "tests/test_runtime_lock.py"
       - "libs/app/menus/app_30_ssh/**"
       - "libs/app/menus/app_40_firewall/ack.py"
       - "tests/test_ssh_admin_security.py"
@@ -60,6 +62,7 @@ jobs:
             venv_run.py \
             libs/app/network_lists.py \
             libs/app/network_lists_sync.py \
+            libs/app/runtime_lock.py \
             libs/app/menus/app_30_ssh/headless.py \
             libs/app/menus/app_30_ssh/hub_provider.py \
             libs/app/menus/app_30_ssh/security_policy.py \
@@ -74,13 +77,15 @@ jobs:
             libs/app/menus/app_40_firewall/ack.py \
             tests/test_ssh_admin_security.py \
             tests/test_ssh_security_hub.py \
-            tests/test_hub_firewall_ack.py
+            tests/test_hub_firewall_ack.py \
+            tests/test_runtime_lock.py
       - name: Run SSH security regressions
         run: |
           python -m unittest -v \
             tests.test_ssh_admin_security \
             tests.test_ssh_security_hub \
-            tests.test_hub_firewall_ack
+            tests.test_hub_firewall_ack \
+            tests.test_runtime_lock
       - name: Verify versions
         run: |
           python - <<'PY'
