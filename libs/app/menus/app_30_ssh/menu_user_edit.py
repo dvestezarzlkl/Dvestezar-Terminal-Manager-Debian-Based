@@ -6,12 +6,17 @@ from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label
 from .ssh_menu import ssh_menu,sshMenu_data
 from .menu_user_key_edit import menu_user_key_edit
 from .menu_user_totp import menu_user_totp
+from .menu_user_password_policy import menu_user_password_policy
 from libs.JBLibs.input import confirm,anyKey,get_input
 from libs.app import mail_hlp,user_contact
 from libs.JBLibs.term import cls
 from libs.JBLibs.term import text_color,en_color
 from libs.JBLibs.systemUserManager import sshMng
 from libs.JBLibs.ssh_security import password_state
+from .user_password_policy import (
+    MODE_DISABLED, MODE_INHERIT, MODE_SOURCES,
+    UserPasswordPolicyError, load_policy as load_user_password_policy,
+)
 
 from libs.JBLibs.helper import getLogger,loadLng
 log = getLogger(__name__)
@@ -39,6 +44,15 @@ class menu_user_edit (ssh_menu):
         shell_is_bash=sshMng.userUsesBash(self._mData.selectedUser.userName)
         shell_color=en_color.GREEN if shell_is_bash else en_color.BRIGHT_RED
         unix_pwd_state=password_state(self._mData.selectedUser.userName)
+        try:
+            ssh_pwd_policy=load_user_password_policy(self._mData.selectedUser.userName)
+            ssh_pwd_policy_label={
+                MODE_INHERIT: TXT_USER_AUTH_MODE_INHERIT,
+                MODE_DISABLED: TXT_USER_AUTH_MODE_DISABLED,
+                MODE_SOURCES: TXT_USER_AUTH_MODE_SOURCES,
+            }.get(ssh_pwd_policy.mode, ssh_pwd_policy.mode)
+        except UserPasswordPolicyError:
+            ssh_pwd_policy_label=TXT_ADMIN_UNKNOWN
         if unix_pwd_state.locked is True:
             unix_pwd_label=TXT_USER_PWD_LOCK
             unix_pwd_color=en_color.GREEN
@@ -143,25 +157,13 @@ class menu_user_edit (ssh_menu):
                     )
                 ))
 
-            if self._mData.selectedUser.passwordLoginDisabled:
-                self.menu.append(c_menu_item(
-                    text_color(TXT_MENU2_TITLE_30, color=en_color.YELLOW),
-                    "plg",
-                    self.enablePasswordLogin
-                ))
-            elif self._mData.selectedUser.enabledKeysCount > 0:
-                self.menu.append(c_menu_item(
-                    text_color(TXT_MENU2_TITLE_31, color=en_color.RED),
-                    "plg",
-                    self.disablePasswordLogin
-                ))
-            else:
-                self.menu.append(c_menu_item(
-                    text_color(
-                        TXT_MENU2_TITLE_31_not_available,
-                        color=en_color.BRIGHT_BLACK
-                    )
-                ))
+            self.menu.append(c_menu_item(
+                TXT_USER_AUTH_MENU,
+                "plg",
+                menu_user_password_policy(),
+                data=self._mData,
+                atRight=ssh_pwd_policy_label,
+            ))
         
         if shell_is_bash:
             self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_55,color=en_color.BRIGHT_BLACK)))
