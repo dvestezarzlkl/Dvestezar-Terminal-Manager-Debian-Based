@@ -3,7 +3,7 @@
 -- statement
 CREATE TABLE IF NOT EXISTS `{{PREFIX}}ssh_security_accounts` (
     `host_id` BIGINT UNSIGNED NOT NULL,
-    `username` VARCHAR(64) NOT NULL,
+    `username` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `role` VARCHAR(8) NOT NULL,
     `authorized_keys` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
     `password_state` VARCHAR(8) NOT NULL DEFAULT 'N/A',
