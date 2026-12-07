@@ -88,7 +88,7 @@ TXT_HUB_SSH_SECURITY_FILTER_NOTE = "Např.: CRIT, WARN, root, P:Y, M:any nebo ho
 TXT_HUB_SSH_SECURITY_PAGE = "Stránka"
 TXT_HUB_SSH_SECURITY_NAV = "Navigace"
 TXT_HUB_SSH_SECURITY_LEGEND = "Legenda"
-TXT_HUB_SSH_SECURITY_LEGEND_VALUE = "PWD LOCK/SET/NONE/N/A; AUTH K=PubKey P=Password I=KeyboardInteractive M=AuthenticationMethods R=PermitRootLogin"
+TXT_HUB_SSH_SECURITY_LEGEND_VALUE = "PWD LOCK/SET/NONE/N/A; TOTP READY=připraveno ON=vynuceno; AUTH K=PubKey P=Password I=KeyboardInteractive M=AuthenticationMethods R=PermitRootLogin"
 TXT_HUB_SSH_SECURITY_DETAIL_TITLE = "Detail SSH security inventáře"
 TXT_HUB_SSH_SECURITY_DETAIL_HOST = "Host"
 TXT_HUB_SSH_SECURITY_DETAIL_USER = "Uživatel"
