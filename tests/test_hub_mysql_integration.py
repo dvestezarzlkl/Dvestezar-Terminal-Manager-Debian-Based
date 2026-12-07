@@ -17,6 +17,7 @@ from libs.app.hub.models import (
     HubHostSnapshot,
     HubProviderSnapshot,
     HubService,
+    HubSshSecurityAccount,
     HubState,
 )
 from libs.app.hub.firewall_policy_admin import (
@@ -52,8 +53,8 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 cursor.execute(f"DROP DATABASE IF EXISTS `{cls.settings.database}`")
             connection.commit()
         version = cls.database.initialize_or_upgrade_schema()
-        if version != 10:
-            raise AssertionError(f"Expected schema version 10, got {version}")
+        if version != 11:
+            raise AssertionError(f"Expected schema version 11, got {version}")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -234,6 +235,73 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 connection.commit()
 
 
+    def test_ssh_security_account_inventory_roundtrip(self) -> None:
+        self.database.sync_core(self._host("ssh-security-host", "ssh-security-host"))
+        root = HubSshSecurityAccount(
+            username="root",
+            role="UID0",
+            authorized_keys=1,
+            password_state="LOCK",
+            totp_state="OFF",
+            pubkey_auth="yes",
+            password_auth="yes",
+            kbd_interactive_auth="no",
+            authentication_methods="any",
+            permit_root_login="without-password",
+            sudo_nopasswd=False,
+            risk="WARN",
+            risk_reason="root AuthenticationMethods is not constrained",
+        )
+        admin = HubSshSecurityAccount(
+            username="dvestezar",
+            role="SUDO",
+            authorized_keys=1,
+            password_state="LOCK",
+            totp_state="READY",
+            pubkey_auth="yes",
+            password_auth="no",
+            kbd_interactive_auth="yes",
+            authentication_methods="publickey,keyboard-interactive:pam",
+            permit_root_login="",
+            sudo_nopasswd=False,
+            risk="OK",
+            risk_reason="",
+        )
+        snapshot = HubProviderSnapshot(
+            "ssh_security_accounts",
+            "ssh_security_accounts",
+            (root, admin),
+            min_schema_version=11,
+        )
+        result = self.database.sync_provider("ssh-security-host", snapshot)
+        self.assertEqual(result.item_count, 2)
+
+        warnings = self.database.list_ssh_security_accounts("WARN")
+        matching = [
+            row for row in warnings
+            if row.machine_id == "ssh-security-host"
+        ]
+        self.assertEqual(len(matching), 1)
+        self.assertEqual(matching[0].account.username, "root")
+        self.assertEqual(matching[0].account.password_state, "LOCK")
+
+        # A complete successful snapshot owns this host scope and removes stale rows.
+        result = self.database.sync_provider(
+            "ssh-security-host",
+            HubProviderSnapshot(
+                "ssh_security_accounts",
+                "ssh_security_accounts",
+                (admin,),
+                min_schema_version=11,
+            ),
+        )
+        self.assertEqual(result.item_count, 1)
+        rows = [
+            row for row in self.database.list_ssh_security_accounts()
+            if row.machine_id == "ssh-security-host"
+        ]
+        self.assertEqual([row.account.username for row in rows], ["dvestezar"])
+
     def test_optional_005_group_migration_and_user_owned_membership(self) -> None:
         # A separate fixture database protects unrelated Hub installation data.
         old_settings = replace(
@@ -255,7 +323,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             before = db.check_status()
             self.assertEqual(before.state, HubState.READY)
             self.assertEqual(before.schema_version, 4)
-            self.assertEqual(before.latest_schema_version, 10)
+            self.assertEqual(before.latest_schema_version, 11)
             self.assertEqual(before.message, "ready")
             db.sync_core(self._host("new-host", "new-host"))
 
@@ -335,7 +403,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 check = HubSchemaManager(old_settings).check(connection)
                 self.assertFalse(check.current)
                 self.assertEqual(check.current_version, 3)
-                self.assertEqual(check.latest_version, 10)
+                self.assertEqual(check.latest_version, 11)
             db.initialize_or_upgrade_schema()
             migrations = table_identifier(old_settings, "schema_migrations")
             with db.connect() as connection:
