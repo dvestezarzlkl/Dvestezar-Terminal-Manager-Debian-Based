@@ -10,6 +10,7 @@ from libs.app.hub.models import HubNetworkList
 from libs.app.network_lists import load as load_network_lists
 from libs.app.network_lists_sync import (
     apply_hub_update,
+    is_untracked_local_state,
     load_state,
     local_hash,
 )
@@ -26,7 +27,7 @@ def hub_collect(context: HubContext) -> HubProviderSnapshot:
         local_hash=local_hash(config),
         hub_revision=state.hub_revision,
         hub_hash=state.hub_hash,
-        dirty=state.dirty,
+        dirty=state.dirty or is_untracked_local_state(state, config),
         last_error=state.last_error,
         lists=tuple(
             HubNetworkList(name, tuple(values))
