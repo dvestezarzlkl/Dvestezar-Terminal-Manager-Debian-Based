@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.19.0
+
+- ADD SSH Manager 1.1.0 / JBLibs 1.2.38: nový read-only přehled administrátorských účtů zahrnuje root/UID0 a sudo účty, skutečný počet aktivních řádků v `authorized_keys`, stav hesla, managed NOPASSWD, dostupnost Google Authenticator/PAM a efektivní autentizační stav z `sshd -T -C`.
+- ADD sdílené pojmenované IPv4/IPv6 CIDR seznamy v `/etc/jb_sys_apps/network_lists.json` umožňují držet zdroje typu `work`, `home`, `vpn` odděleně od konkrétní SSH politiky. Neplatný CIDR, neznámý seznam nebo `/0` pro root fail-closed zablokuje Apply.
+- ADD chráněná root SSH source-policy generuje vlastní drop-in v `/etc/ssh/sshd_config.d/`: root je z povolených IP/CIDR pouze `publickey`, heslo i keyboard-interactive jsou vypnuté a mimo allowlist je `PermitRootLogin no`.
+- SAFETY root Apply vyžaduje existující root key, non-root SSH-key sudo fallback, aktuální management IP uvnitř nového allowlistu, `sshd -t`, efektivní `sshd -T -C` kontrolu povolených i zakázaného zdroje, předem ozbrojený systemd rollback a potvrzení z nového přímého root SSH transportu přes `sys_apps ssh-ack <token>`. Rollback zůstává ozbrojený až do poslední úspěšné verifikace/restore.
+- ADD volitelný Google Authenticator/TOTP workflow: instalace `libpam-google-authenticator` je explicitní a sama nic neaktivuje; user secret se inicializuje interaktivně. Aktivace je zatím bezpečně omezená na non-root sudo administrátory s SSH klíčem.
+- SAFETY TOTP používá samostatnou systémovou skupinu `jb-ssh-totp`. PAM větvení zachovává původní `common-auth` pro uživatele mimo skupinu, takže běžné SSH/SFTP účty nejsou přepnuty na TOTP. Pro člena skupiny se efektivně vyžaduje `publickey,keyboard-interactive:pam`; změna má vlastní zálohu, `sshd -t`, `UsePAM yes`/effective-state kontrolu, systemd rollback a fresh-login ACK přes `sudo sys_apps ssh-ack <token>`.
+- SAFETY root používá existující user detail a správu klíčů, ale delete/sudo/dialout a staré přímé zapnutí/vypnutí SSH password policy jsou pro root zablokované i obranně v callbacku. Root TOTP se v této verzi záměrně neaktivuje; root zůstává na key-only + source allowlist politice.
+- HUB nový read-only provider `ssh_security` publikuje pouze agregovaný stav `ok/warning/critical/unknown` a verzi auditu. Uživatelská jména, IP/CIDR, key material, hesla ani TOTP secret se do Hubu neposílají.
+- REFACTOR Firewall Manager používá JBLibs 1.2.37 shared fresh-SSH acknowledgement guard; jeho existující `sys_apps ufw <token>` kontrakt, hash tokenu, fresh-transport kontrola a rollback workflow zůstávají kompatibilní.
+- TEST JBLibs pokrývá shared session ACK včetně ověření konkrétního SSH uživatele přes přímý login i sudo a read-only SSH security audit. SysApps regression pokrývá CIDR resolver, root allow/deny efektivní stav, guarded root Apply/rollback, PAM TOTP větvení, guarded TOTP Apply/rollback a Hub health klasifikaci.
+
 ## v2.18.1
 
 - FIX Firewall Manager 0.13.1: hlavní položka chráněného Apply nyní zobrazuje dynamický stav `ČEKAJÍ ZMĚNY` / `AKTUÁLNÍ` podle skutečného diffu efektivní lokální + Hub policy proti aktuálně načteným UFW `before.rules` / `before6.rules`. Uložení pravidla tím není zaměnitelné za jeho aplikaci.

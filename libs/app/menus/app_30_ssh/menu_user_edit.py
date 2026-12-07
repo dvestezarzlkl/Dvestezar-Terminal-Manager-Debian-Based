@@ -5,6 +5,7 @@ loadLng()
 from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label,onSelReturn
 from .ssh_menu import ssh_menu,sshMenu_data
 from .menu_user_key_edit import menu_user_key_edit
+from .menu_user_totp import menu_user_totp
 from libs.JBLibs.input import confirm,anyKey,get_input
 from libs.app import mail_hlp,user_contact
 from libs.JBLibs.term import cls
@@ -66,55 +67,118 @@ class menu_user_edit (ssh_menu):
             
         
         self.menu.append(c_menu_title_label(TXT_TITLE_05))
-        if self._mData.selectedUser.isSudoer:
-            # delete sudo
-            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_12,color=en_color.RED),"srm",self.removeSudo))
-        else:
-            # add sudo
-            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_13,color=en_color.GREEN),"sudo",self.addSudo))
-            
-        # přidáme tty test a menu
-        if self.checkUserTty():
-            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_19,color=en_color.RED),"tty",self.removeUserDialout))
-        else:
-            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_22,color=en_color.GREEN),"tty",self.addUserDialout))
-        
-        if self._mData.selectedUser.hasSudoNoPasswd:
-            # vypnout přepnutí sudo bez hesla
-            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_28,color=en_color.YELLOW),"spwd",self.removeSudoNoPasswd))
+        self.menu.append(c_menu_item(
+            TXT_TOTP_MENU,
+            "totp",
+            menu_user_totp(),
+            data=self._mData,
+        ))
+        is_root = self._mData.selectedUser.userName == "root"
+        if is_root:
+            self.menu.append(c_menu_item(
+                text_color(TXT_ROOT_PROTECTED, color=en_color.YELLOW)
+            ))
+            self.menu.append(c_menu_item(
+                text_color(TXT_ROOT_SSH_POLICY, color=en_color.CYAN)
+            ))
         else:
             if self._mData.selectedUser.isSudoer:
-                # zapnout možnost sudo bez hesla
-                self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_29,color=en_color.GREEN),"spwd",self.addSudoNoPasswd))
+                self.menu.append(c_menu_item(
+                    text_color(TXT_MENU2_TITLE_12, color=en_color.RED),
+                    "srm",
+                    self.removeSudo
+                ))
             else:
-                self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_29_not_available,color=en_color.BRIGHT_BLACK)))
-        
-        if self._mData.selectedUser.passwordLoginDisabled:
-            # povolit přihlášení heslem
-            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_30,color=en_color.YELLOW),"plg",self.enablePasswordLogin))
-        else:
-            # zakázat přihlášení heslem
-            if self._mData.selectedUser.enabledKeysCount>0:
-                self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_31,color=en_color.RED),"plg",self.disablePasswordLogin))
+                self.menu.append(c_menu_item(
+                    text_color(TXT_MENU2_TITLE_13, color=en_color.GREEN),
+                    "sudo",
+                    self.addSudo
+                ))
+
+            if self.checkUserTty():
+                self.menu.append(c_menu_item(
+                    text_color(TXT_MENU2_TITLE_19, color=en_color.RED),
+                    "tty",
+                    self.removeUserDialout
+                ))
             else:
-                self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_31_not_available,color=en_color.BRIGHT_BLACK)))
+                self.menu.append(c_menu_item(
+                    text_color(TXT_MENU2_TITLE_22, color=en_color.GREEN),
+                    "tty",
+                    self.addUserDialout
+                ))
+
+            if self._mData.selectedUser.hasSudoNoPasswd:
+                self.menu.append(c_menu_item(
+                    text_color(TXT_MENU2_TITLE_28, color=en_color.YELLOW),
+                    "spwd",
+                    self.removeSudoNoPasswd
+                ))
+            elif self._mData.selectedUser.isSudoer:
+                self.menu.append(c_menu_item(
+                    text_color(TXT_MENU2_TITLE_29, color=en_color.GREEN),
+                    "spwd",
+                    self.addSudoNoPasswd
+                ))
+            else:
+                self.menu.append(c_menu_item(
+                    text_color(
+                        TXT_MENU2_TITLE_29_not_available,
+                        color=en_color.BRIGHT_BLACK
+                    )
+                ))
+
+            if self._mData.selectedUser.passwordLoginDisabled:
+                self.menu.append(c_menu_item(
+                    text_color(TXT_MENU2_TITLE_30, color=en_color.YELLOW),
+                    "plg",
+                    self.enablePasswordLogin
+                ))
+            elif self._mData.selectedUser.enabledKeysCount > 0:
+                self.menu.append(c_menu_item(
+                    text_color(TXT_MENU2_TITLE_31, color=en_color.RED),
+                    "plg",
+                    self.disablePasswordLogin
+                ))
+            else:
+                self.menu.append(c_menu_item(
+                    text_color(
+                        TXT_MENU2_TITLE_31_not_available,
+                        color=en_color.BRIGHT_BLACK
+                    )
+                ))
         
         if shell_is_bash:
             self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_55,color=en_color.BRIGHT_BLACK)))
         else:
             self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_50,color=en_color.YELLOW),"bash",self.setBashShell))
 
+        self.menu.append(None)
+        self.menu.append(c_menu_item(
+            text_color(TXT_MENU2_TITLE_03, color=en_color.GREEN),
+            "a",
+            self.createKey
+        ))
+        if not is_root:
+            self.menu.append(c_menu_item(
+                text_color(TXT_MENU2_TITLE_08, color=en_color.RED),
+                "d",
+                self.deleteUser
+            ))
         self.menu.extend([
-            None,
-            c_menu_item(text_color(TXT_MENU2_TITLE_03,color=en_color.GREEN),"a",self.createKey),
-            c_menu_item(text_color(TXT_MENU2_TITLE_08,en_color.RED),"d",self.deleteUser),
-            c_menu_item(TXT_MENU2_TITLE_09,"p",self.pwdUser),
-            c_menu_item(TXT_MENU2_TITLE_42,"mail",self.setUserMail),
-            c_menu_item(text_color(TXT_MENU2_TITLE_10,color=en_color.YELLOW),"u",self.updateUserSSH),
+            c_menu_item(TXT_MENU2_TITLE_09, "p", self.pwdUser),
+            c_menu_item(TXT_MENU2_TITLE_42, "mail", self.setUserMail),
+            c_menu_item(
+                text_color(TXT_MENU2_TITLE_10, color=en_color.YELLOW),
+                "u",
+                self.updateUserSSH
+            ),
         ])
 
     def setBashShell(self,selItem:c_menu_item) -> onSelReturn:
         username=self._mData.selectedUser.userName
+        if username == "root":
+            return TXT_ROOT_PROTECTED
         current=sshMng.getUserShell(username) or TXT_MENU2_TITLE_49
         if not confirm(TXT_MENU2_TITLE_51.format(user=username,shell=current)):
             return None
@@ -172,6 +236,8 @@ class menu_user_edit (ssh_menu):
         """Přidá uživatele do skupiny dialout."""
         import subprocess
         user = self._mData.selectedUser.userName
+        if user == "root":
+            return TXT_ROOT_PROTECTED
         print (f"{TXT_MENU2_TITLE_23} - {user}")
         try:
             subprocess.run(['usermod', '-aG', 'dialout', user], check=True)
@@ -187,6 +253,8 @@ class menu_user_edit (ssh_menu):
         import grp, pwd, subprocess
 
         user = self._mData.selectedUser.userName
+        if user == "root":
+            return TXT_ROOT_PROTECTED
         print(f"{TXT_MENU2_TITLE_20} - {user}")
         try:
             # Získání seznamu skupin uživatele
@@ -239,6 +307,8 @@ class menu_user_edit (ssh_menu):
     def deleteUser(self,selItem:c_menu_item) -> onSelReturn:
         """Není podporováno z bezpečnostních důvodů, user musí jít do terminálu a smazat sám
         """
+        if self._mData.selectedUser.userName == "root":
+            return TXT_ROOT_PROTECTED
         from libs.app.remove_instance import remove_node_instance
         if (e:=remove_node_instance(self._mData.selectedUser.userName,True)):
             return e
@@ -271,6 +341,8 @@ class menu_user_edit (ssh_menu):
         """
         Remove sudo permissions from user.
         """
+        if self._mData.selectedUser.userName == "root":
+            return TXT_ROOT_PROTECTED
         cls()
         print(f"{TXT_MENU2_TITLE_16} {self._mData.selectedUser.userName}")
         from libs.JBLibs.systemUserManager import sshMng
@@ -286,6 +358,8 @@ class menu_user_edit (ssh_menu):
         """
         Add sudo permissions to user.
         """
+        if self._mData.selectedUser.userName == "root":
+            return TXT_ROOT_PROTECTED
         cls()
         print(f"{TXT_MENU2_TITLE_17} {self._mData.selectedUser.userName}")
         from libs.JBLibs.systemUserManager import sshMng
@@ -300,6 +374,8 @@ class menu_user_edit (ssh_menu):
         """
         Disable sudo without password for user.
         """
+        if self._mData.selectedUser.userName == "root":
+            return TXT_ROOT_PROTECTED
         cls()
         print(f"{TXT_MENU2_TITLE_32} {self._mData.selectedUser.userName} (NOPASSWD)")
         if(e:=self._mData.selectedUser.enforceSudoNoPasswd(enable=False)):
@@ -313,6 +389,8 @@ class menu_user_edit (ssh_menu):
         """
         Enable sudo without password for user.
         """
+        if self._mData.selectedUser.userName == "root":
+            return TXT_ROOT_PROTECTED
         cls()
         print(f"{TXT_MENU2_TITLE_34} {self._mData.selectedUser.userName} (NOPASSWD)")
         if(e:=self._mData.selectedUser.enforceSudoNoPasswd(enable=True)):
@@ -326,6 +404,8 @@ class menu_user_edit (ssh_menu):
         """
         Disable SSH password login for user.
         """
+        if self._mData.selectedUser.userName == "root":
+            return TXT_ROOT_SSH_POLICY
         cls()
         print(f"{TXT_MENU2_TITLE_36} {self._mData.selectedUser.userName}")
         if(e:=self._mData.selectedUser.setPasswordLogin(enable=False)):
@@ -339,6 +419,8 @@ class menu_user_edit (ssh_menu):
         """
         Enable SSH password login for user.
         """
+        if self._mData.selectedUser.userName == "root":
+            return TXT_ROOT_SSH_POLICY
         cls()
         print(f"{TXT_MENU2_TITLE_38} {self._mData.selectedUser.userName}")
         if(e:=self._mData.selectedUser.setPasswordLogin(enable=True)):

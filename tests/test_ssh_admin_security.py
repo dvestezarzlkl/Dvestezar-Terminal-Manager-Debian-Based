@@ -1,0 +1,318 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from libs.app import network_lists
+from libs.app.menus.app_30_ssh import security_policy as policy
+from libs.app.menus.app_30_ssh import totp_manager as totp
+from libs.app.menus.app_30_ssh import hub_provider as ssh_hub
+
+
+class NetworkListsTests(unittest.TestCase):
+    def test_normalizes_and_resolves_named_lists(self):
+        cfg = network_lists.from_dict({
+            "version": 1,
+            "lists": {
+                "work": ["192.0.2.10", "2001:db8::1/128"],
+                "vpn": ["10.8.0.0/24"],
+            },
+        })
+        self.assertEqual(
+            cfg.resolve(("work", "vpn"), ("198.51.100.2",)),
+            ("192.0.2.10/32", "2001:db8::1/128", "10.8.0.0/24", "198.51.100.2/32"),
+        )
+
+    def test_unknown_reference_fails_closed(self):
+        cfg = network_lists.NetworkLists({"work": ("192.0.2.1/32",)})
+        with self.assertRaises(network_lists.NetworkListError):
+            cfg.resolve(("missing",), ())
+
+
+class RootPolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.networks = network_lists.NetworkLists({
+            "work": ("192.0.2.10/32",),
+            "vpn": ("10.8.0.0/24",),
+        })
+        self.root_policy = policy.RootSshPolicy(
+            enabled=True, source_lists=("work", "vpn"), sources=()
+        )
+
+    def _runner(self, args, check=False, timeout=20):
+        if args[:3] == ["sshd", "-T", "-C"]:
+            addr = args[3].split("addr=", 1)[1]
+            allowed = addr.startswith("10.8.0.") or addr == "192.0.2.10"
+            permit = "prohibit-password" if allowed else "no"
+            stdout = "\n".join([
+                f"permitrootlogin {permit}",
+                "pubkeyauthentication yes",
+                "passwordauthentication no",
+                "kbdinteractiveauthentication no",
+                "authenticationmethods publickey",
+            ])
+            return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def test_render_has_allowlist_before_root_deny(self):
+        with patch.object(policy, "load_network_lists", return_value=self.networks):
+            content = policy.render_root_sshd(self.root_policy)
+        self.assertLess(
+            content.index("Match User root Address"),
+            content.index("\nMatch User root\n"),
+        )
+        self.assertIn("PermitRootLogin prohibit-password", content)
+        self.assertIn("AuthenticationMethods publickey", content)
+        self.assertIn("PermitRootLogin no", content)
+
+    def test_preflight_requires_current_client_inside_allowlist(self):
+        with (
+            patch.object(policy, "load_network_lists", return_value=self.networks),
+            patch.object(policy, "authorized_key_count", return_value=1),
+            patch.object(policy, "fallback_admins", return_value=("dvestezar",)),
+        ):
+            with self.assertRaisesRegex(policy.RootSshPolicyError, "current SSH client"):
+                policy.preflight(
+                    self.root_policy,
+                    env={"SSH_CONNECTION": "203.0.113.5 40000 10.0.0.2 22"},
+                )
+
+    def test_validate_effective_checks_allowed_and_denied(self):
+        with patch.object(policy, "load_network_lists", return_value=self.networks):
+            policy.validate_effective(self.root_policy, runner=self._runner)
+
+    def test_guarded_apply_writes_candidate_and_requires_ack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = policy.SshSecurityPaths(
+                config=root / "etc" / "ssh_security.json",
+                managed_sshd=root / "etc" / "ssh" / "sshd_config.d" / "00-jb.conf",
+                backups=root / "backups",
+                pending_ack=root / "run" / "pending.json",
+            )
+            acknowledgements = []
+            def acknowledge(token, expires):
+                acknowledgements.append((token, expires))
+                return True
+            with (
+                patch.object(policy, "load_network_lists", return_value=self.networks),
+                patch.object(policy, "authorized_key_count", return_value=1),
+                patch.object(policy, "fallback_admins", return_value=("dvestezar",)),
+            ):
+                result = policy.apply_root_policy(
+                    self.root_policy,
+                    acknowledge=acknowledge,
+                    paths=paths,
+                    runner=self._runner,
+                    env={"SSH_CONNECTION": "10.8.0.5 41000 10.0.0.2 22"},
+                )
+            self.assertEqual(result.status, "APPLIED")
+            self.assertEqual(len(acknowledgements), 1)
+            self.assertTrue(paths.managed_sshd.is_file())
+            self.assertIn("Match User root Address", paths.managed_sshd.read_text())
+            self.assertFalse(paths.pending_ack.exists())
+
+    def test_guarded_apply_rolls_back_when_ack_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = policy.SshSecurityPaths(
+                config=root / "etc" / "ssh_security.json",
+                managed_sshd=root / "etc" / "ssh" / "sshd_config.d" / "00-jb.conf",
+                backups=root / "backups",
+                pending_ack=root / "run" / "pending.json",
+            )
+            paths.managed_sshd.parent.mkdir(parents=True)
+            paths.managed_sshd.write_text("# previous\n", encoding="utf-8")
+            with (
+                patch.object(policy, "load_network_lists", return_value=self.networks),
+                patch.object(policy, "authorized_key_count", return_value=1),
+                patch.object(policy, "fallback_admins", return_value=("dvestezar",)),
+            ):
+                result = policy.apply_root_policy(
+                    self.root_policy,
+                    acknowledge=lambda token, expires: False,
+                    paths=paths,
+                    runner=self._runner,
+                    env={"SSH_CONNECTION": "10.8.0.5 41000 10.0.0.2 22"},
+                )
+            self.assertEqual(result.status, "ROLLED_BACK")
+            self.assertEqual(paths.managed_sshd.read_text(encoding="utf-8"), "# previous\n")
+
+
+class TotpManagerTests(unittest.TestCase):
+    def test_pam_branch_preserves_common_auth_for_non_totp_users(self):
+        original = "# PAM SSH\n@include common-auth\naccount required pam_nologin.so\n"
+        rendered = totp.render_pam(original)
+        self.assertIn(
+            "auth [success=1 default=ignore] pam_succeed_if.so user ingroup jb-ssh-totp",
+            rendered,
+        )
+        self.assertIn("auth substack common-auth", rendered)
+        self.assertIn(
+            "auth [success=1 default=ignore] pam_succeed_if.so user notingroup jb-ssh-totp",
+            rendered,
+        )
+        self.assertIn("auth required pam_google_authenticator.so", rendered)
+        self.assertNotIn("@include common-auth", rendered)
+        self.assertIn("account required pam_nologin.so", rendered)
+
+    def test_pam_render_is_idempotent(self):
+        original = "@include common-auth\n"
+        once = totp.render_pam(original)
+        twice = totp.render_pam(once)
+        self.assertEqual(once, twice)
+
+    def test_sshd_group_requires_key_then_keyboard_interactive_pam(self):
+        rendered = totp.render_sshd_group()
+        self.assertIn("Match Group jb-ssh-totp", rendered)
+        self.assertIn("PasswordAuthentication no", rendered)
+        self.assertIn("KbdInteractiveAuthentication yes", rendered)
+        self.assertIn(
+            "AuthenticationMethods publickey,keyboard-interactive:pam",
+            rendered,
+        )
+
+    @staticmethod
+    def _runner(args, check=False, timeout=30):
+        if args[:3] == ["sshd", "-T", "-C"]:
+            return SimpleNamespace(
+                returncode=0,
+                stdout="\n".join([
+                    "usepam yes",
+                    "pubkeyauthentication yes",
+                    "passwordauthentication no",
+                    "kbdinteractiveauthentication yes",
+                    "authenticationmethods publickey,keyboard-interactive:pam",
+                ]),
+                stderr="",
+            )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def _paths(self, root: Path) -> totp.TotpPaths:
+        pam = root / "etc" / "pam.d" / "sshd"
+        pam.parent.mkdir(parents=True)
+        pam.write_text("@include common-auth\n", encoding="utf-8")
+        return totp.TotpPaths(
+            pam_sshd=pam,
+            sshd_group=root / "etc" / "ssh" / "sshd_config.d" / "01-jb.conf",
+            backups=root / "backups",
+            pending_ack=root / "run" / "pending.json",
+        )
+
+    def _patches(self, username="dvestezar"):
+        user = SimpleNamespace(pw_name=username, pw_uid=1000, pw_gid=1000)
+        sudo = SimpleNamespace(gr_mem=[username], gr_gid=27)
+        state = SimpleNamespace(
+            package_installed=True,
+            pam_module_installed=True,
+            user_secret_present=True,
+            user_secret_safe=True,
+        )
+        return (
+            patch.object(totp.pwd, "getpwnam", return_value=user),
+            patch.object(totp.grp, "getgrnam", return_value=sudo),
+            patch.object(totp, "totp_state", return_value=state),
+            patch.object(totp, "authorized_key_count", return_value=1),
+            patch.object(totp, "_module_exists", return_value=True),
+            patch.object(totp, "user_enabled", return_value=False),
+            patch.object(totp, "_ensure_group", return_value=True),
+        )
+
+    def test_guarded_totp_enable_requires_ack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            acks = []
+            patches = self._patches()
+            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6]:
+                result = totp.enable_user(
+                    "dvestezar",
+                    acknowledge=lambda token, expires: acks.append((token, expires)) or True,
+                    paths=paths,
+                    runner=self._runner,
+                    env={"SSH_CONNECTION": "10.8.0.5 41000 10.0.0.2 22"},
+                )
+            self.assertEqual(result.status, "APPLIED")
+            self.assertEqual(len(acks), 1)
+            self.assertIn(
+                "pam_google_authenticator.so",
+                paths.pam_sshd.read_text(encoding="utf-8"),
+            )
+            self.assertIn(
+                "AuthenticationMethods publickey,keyboard-interactive:pam",
+                paths.sshd_group.read_text(encoding="utf-8"),
+            )
+            self.assertFalse(paths.pending_ack.exists())
+
+    def test_guarded_totp_enable_rolls_back_without_ack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            original = paths.pam_sshd.read_text(encoding="utf-8")
+            patches = self._patches()
+            with (
+                patches[0], patches[1], patches[2], patches[3],
+                patches[4], patches[5], patches[6],
+                patch.object(totp, "_remove_group_member") as remove_member,
+            ):
+                result = totp.enable_user(
+                    "dvestezar",
+                    acknowledge=lambda token, expires: False,
+                    paths=paths,
+                    runner=self._runner,
+                    env={"SSH_CONNECTION": "10.8.0.5 41000 10.0.0.2 22"},
+                )
+            self.assertEqual(result.status, "ROLLED_BACK")
+            self.assertEqual(paths.pam_sshd.read_text(encoding="utf-8"), original)
+            self.assertFalse(paths.sshd_group.exists())
+            remove_member.assert_called_once_with("dvestezar", runner=self._runner)
+
+    def test_rollback_preserves_preexisting_totp_membership(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            backup = Path(tmp) / "backup"
+            backup.mkdir()
+            (backup / "pam-sshd").write_text("@include common-auth\n", encoding="utf-8")
+            with patch.object(totp, "_remove_group_member") as remove_member:
+                totp._restore(
+                    "dvestezar",
+                    paths,
+                    backup,
+                    False,
+                    True,
+                    runner=self._runner,
+                )
+            remove_member.assert_not_called()
+
+
+class SshSecurityHubTests(unittest.TestCase):
+    def test_health_is_critical_without_root_key(self):
+        root = SimpleNamespace(username="root", authorized_keys=0)
+        with patch.object(ssh_hub, "inspect_admin_accounts", return_value=(root,)):
+            self.assertEqual(ssh_hub.inspect_ssh_security_health(), "critical")
+
+    def test_health_is_warning_until_root_policy_is_enabled(self):
+        root = SimpleNamespace(username="root", authorized_keys=1)
+        desired = SimpleNamespace(enabled=False)
+        with (
+            patch.object(ssh_hub, "inspect_admin_accounts", return_value=(root,)),
+            patch.object(ssh_hub, "fallback_admins", return_value=("dvestezar",)),
+            patch.object(ssh_hub, "load_policy", return_value=desired),
+        ):
+            self.assertEqual(ssh_hub.inspect_ssh_security_health(), "warning")
+
+    def test_health_is_ok_only_after_effective_validation(self):
+        root = SimpleNamespace(username="root", authorized_keys=1)
+        desired = SimpleNamespace(enabled=True)
+        with (
+            patch.object(ssh_hub, "inspect_admin_accounts", return_value=(root,)),
+            patch.object(ssh_hub, "fallback_admins", return_value=("dvestezar",)),
+            patch.object(ssh_hub, "load_policy", return_value=desired),
+            patch.object(ssh_hub, "validate_effective") as validate,
+        ):
+            self.assertEqual(ssh_hub.inspect_ssh_security_health(), "ok")
+            validate.assert_called_once_with(desired)
+
+
+if __name__ == "__main__":
+    unittest.main()

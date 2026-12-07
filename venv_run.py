@@ -60,6 +60,12 @@ if sys.argv[1:2] == ["ufw"]:
     from libs.app.menus.app_40_firewall.headless import main as firewall_headless_main
     sys.exit(firewall_headless_main(sys.argv[2:]))
 
+# SSH-policy acknowledgement uses the same fresh-session guard, but additionally
+# verifies that the new transport authenticated directly as the expected user.
+if sys.argv[1:2] == ["ssh-ack"]:
+    from libs.app.menus.app_30_ssh.headless import main as ssh_headless_main
+    sys.exit(ssh_headless_main(sys.argv[2:]))
+
 _term_import_started = perf_counter()
 from libs.JBLibs.term import reset, cls
 log.info("Startup bootstrap terminal import: done in %.3fs", perf_counter() - _term_import_started)
