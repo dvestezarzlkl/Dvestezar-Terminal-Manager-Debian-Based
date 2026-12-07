@@ -248,7 +248,7 @@ class HubSchemaTests(unittest.TestCase):
         status = HubStatus(
             HubState.READY,
             "ready",
-            schema_version=12,
+            schema_version=13,
             latest_schema_version=13,
         )
         with patch.object(hub_menu.hub_runtime, "status", status):
