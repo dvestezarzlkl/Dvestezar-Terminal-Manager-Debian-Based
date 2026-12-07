@@ -8,6 +8,7 @@ from libs.JBLibs.systemUserManager import sshUser
 from libs.JBLibs.term import text_color, en_color
 from .ssh_menu import ssh_menu, sshMenu_data
 from .menu_user_edit import menu_user_edit
+from .menu_root_security import menu_root_security
 
 
 class menu_admin_security(ssh_menu):
@@ -75,7 +76,11 @@ class menu_admin_security(ssh_menu):
                 (TXT_ADMIN_NOTE, TXT_ADMIN_READ_ONLY),
             ]),
         )
-        self.menu = [c_menu_title_label(TXT_ADMIN_ACCOUNTS)]
+        self.menu = [
+            c_menu_item(TXT_ROOT_MENU, "root", menu_root_security()),
+            None,
+            c_menu_title_label(TXT_ADMIN_ACCOUNTS),
+        ]
         for idx, row in enumerate(rows):
             role = TXT_ADMIN_UID0 if row.uid0 else (
                 TXT_ADMIN_SUDO if row.effective_sudo is True or row.sudo_group else TXT_ADMIN_ADMIN
