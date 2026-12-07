@@ -6,7 +6,9 @@ from libs.JBLibs.helper import loadLng
 loadLng()
 
 from libs.JBLibs.c_menu import c_menu_item, c_menu_block_items, c_menu_title_label, onSelReturn
-from libs.JBLibs.input import anyKey, confirm, get_input
+from libs.JBLibs.input import (
+    anyKey, confirm, edit_ip_cidr_list, select, select_item,
+)
 from libs.JBLibs.session_ack import is_pending_acknowledged
 from libs.JBLibs.term import clearRow, cls, en_color, savePos, sleep_ms, text_color
 from libs.app.network_lists import load as load_network_lists, normalize_network
@@ -47,23 +49,63 @@ class menu_root_security(ssh_menu):
             sources = ()
             error = str(exc)
         live = self._live_status(policy) if not error else TXT_ADMIN_UNKNOWN
+        try:
+            network_cfg = load_network_lists()
+        except NetworkListError:
+            network_cfg = NetworkLists({})
+        selected_cidr_count = sum(
+            len(network_cfg.lists.get(name, ()))
+            for name in policy.source_lists
+        )
+        total_named_lists = len(network_cfg.lists)
         self._setAppHeader(
             TXT_ROOT_TITLE,
             "",
             c_menu_block_items([
                 (TXT_ROOT_DESIRED, TXT_ADMIN_YES if policy.enabled else TXT_ADMIN_NO),
-                (TXT_ROOT_LIST_REFS, ", ".join(policy.source_lists) or "-"),
-                (TXT_ROOT_DIRECT, ", ".join(policy.sources) or "-"),
-                (TXT_ROOT_RESOLVED, ", ".join(sources) or "-"),
+                (
+                    TXT_ROOT_LIST_REFS,
+                    TXT_ROOT_LIST_COUNT.format(
+                        lists=len(policy.source_lists),
+                        cidrs=selected_cidr_count,
+                    ),
+                ),
+                (
+                    TXT_ROOT_DIRECT,
+                    TXT_ROOT_CIDR_COUNT.format(count=len(policy.sources)),
+                ),
+                (
+                    TXT_ROOT_RESOLVED,
+                    TXT_ROOT_CIDR_COUNT.format(count=len(sources)),
+                ),
                 (TXT_ROOT_LIVE, live),
                 (TXT_ROOT_STATUS, error or TXT_NETLIST_OK),
             ]),
         )
         self.menu = [
             c_menu_title_label(TXT_ROOT_CONFIG_SECTION),
-            c_menu_item(TXT_NETLIST_MENU, "lists", menu_network_lists()),
-            c_menu_item(TXT_ROOT_EDIT_LIST_REFS, "refs", self.edit_refs),
-            c_menu_item(TXT_ROOT_EDIT_DIRECT, "direct", self.edit_direct),
+            c_menu_item(
+                TXT_NETLIST_MENU,
+                "lists",
+                menu_network_lists(),
+                atRight=TXT_ROOT_AVAILABLE_LIST_COUNT.format(
+                    count=total_named_lists
+                ),
+            ),
+            c_menu_item(
+                TXT_ROOT_EDIT_LIST_REFS,
+                "refs",
+                self.edit_refs,
+                atRight=TXT_ROOT_SELECTED_LIST_COUNT.format(
+                    count=len(policy.source_lists)
+                ),
+            ),
+            c_menu_item(
+                TXT_ROOT_EDIT_DIRECT,
+                "direct",
+                self.edit_direct,
+                atRight=TXT_ROOT_CIDR_COUNT.format(count=len(policy.sources)),
+            ),
         ]
         if not policy.enabled:
             self.menu.append(c_menu_item(
@@ -81,65 +123,110 @@ class menu_root_security(ssh_menu):
             ),
         ])
 
-    @staticmethod
-    def _csv(value: str) -> tuple[str, ...]:
-        result = []
-        seen = set()
-        for item in value.split(","):
-            text = item.strip()
-            if text and text not in seen:
-                seen.add(text)
-                result.append(text)
-        return tuple(result)
-
     def edit_refs(self, selItem: c_menu_item) -> None | onSelReturn:
+        del selItem
         try:
             policy = load_policy()
             lists = load_network_lists()
         except Exception as exc:
             return str(exc)
-        cls()
-        print(TXT_ROOT_AVAILABLE_LISTS.format(
-            lists=", ".join(sorted(lists.lists)) or "-"
-        ))
-        raw = get_input(
-            TXT_ROOT_LIST_REFS_INPUT,
-            accept_empty=True,
-            titleNote=TXT_ROOT_LIST_REFS_NOTE.format(
-                current=", ".join(policy.source_lists) or "-"
-            ),
-        )
-        if raw is None:
-            return None
-        candidate = RootSshPolicy(policy.enabled, self._csv(raw), policy.sources)
-        try:
-            resolve_sources(candidate)
-            save_policy(candidate)
-            return onSelReturn().okRet(TXT_ROOT_POLICY_SAVED)
-        except RootSshPolicyError as exc:
-            return str(exc)
+
+        selected = set(policy.source_lists)
+        available = tuple(sorted(lists.lists))
+        while True:
+            items = [
+                select_item(
+                    TXT_ROOT_LIST_CHOICE.format(
+                        mark="x" if name in selected else " ",
+                        name=name,
+                        count=len(lists.lists[name]),
+                    ),
+                    data=("toggle", name),
+                )
+                for name in available
+            ]
+            if items:
+                items.append(None)
+            items.extend([
+                select_item(
+                    TXT_ROOT_LIST_SAVE,
+                    "s",
+                    data=("save", None),
+                ),
+                select_item(
+                    TXT_ROOT_LIST_CLEAR,
+                    "c",
+                    data=("clear", None),
+                ),
+            ])
+            result = select(
+                TXT_ROOT_LIST_SELECT_HELP,
+                items,
+                title=TXT_ROOT_EDIT_LIST_REFS,
+                subTitle=c_menu_block_items([
+                    (
+                        TXT_ROOT_LIST_REFS,
+                        TXT_ROOT_LIST_COUNT.format(
+                            lists=len(selected),
+                            cidrs=sum(
+                                len(lists.lists.get(name, ()))
+                                for name in selected
+                            ),
+                        ),
+                    ),
+                ]),
+                processingText="",
+            ).item
+            if result is None:
+                return None
+
+            action, name = result.data
+            if action == "toggle":
+                if name in selected:
+                    selected.remove(name)
+                else:
+                    selected.add(name)
+                continue
+            if action == "clear":
+                selected.clear()
+                continue
+            if action == "save":
+                candidate = RootSshPolicy(
+                    policy.enabled,
+                    tuple(name for name in available if name in selected),
+                    policy.sources,
+                )
+                try:
+                    resolve_sources(candidate)
+                    save_policy(candidate)
+                    return onSelReturn().okRet(TXT_ROOT_POLICY_SAVED)
+                except RootSshPolicyError as exc:
+                    return str(exc)
 
     def edit_direct(self, selItem: c_menu_item) -> None | onSelReturn:
+        del selItem
         try:
             policy = load_policy()
         except RootSshPolicyError as exc:
             return str(exc)
-        raw = get_input(
-            TXT_ROOT_DIRECT_INPUT,
-            accept_empty=True,
-            titleNote=TXT_ROOT_DIRECT_NOTE.format(
-                current=", ".join(policy.sources) or "-"
-            ),
+
+        direct = edit_ip_cidr_list(
+            policy.sources,
+            title=TXT_ROOT_EDIT_DIRECT,
+            allowEmpty=True,
         )
-        if raw is None:
+        if direct is None:
             return None
         try:
-            direct = tuple(normalize_network(item) for item in self._csv(raw))
-            candidate = RootSshPolicy(policy.enabled, policy.source_lists, direct)
+            candidate = RootSshPolicy(
+                policy.enabled,
+                policy.source_lists,
+                direct,
+            )
             resolve_sources(candidate)
             save_policy(candidate)
             return onSelReturn().okRet(TXT_ROOT_POLICY_SAVED)
-        except Exception as exc:
+        except RootSshPolicyError as exc:
             return str(exc)
 
     def enable_desired(self, selItem: c_menu_item) -> None | onSelReturn:
