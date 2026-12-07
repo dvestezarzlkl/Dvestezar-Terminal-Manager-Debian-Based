@@ -5,7 +5,16 @@ import unittest
 from libs.app.menus.app_40_firewall.compiler import build_candidate, compile_firewall
 from libs.app.menus.app_40_firewall.config import FirewallConfig, FirewallRule
 from libs.app.menus.app_40_firewall.firewall_diff import firewall_rule_diff
-from tests.test_hub_firewall_policy import before_rules
+
+
+
+def before_rules() -> str:
+    return """# rules.before
+*filter
+:ufw-before-input - [0:0]
+# End required lines
+COMMIT
+"""
 
 
 class FirewallDiffTests(unittest.TestCase):
