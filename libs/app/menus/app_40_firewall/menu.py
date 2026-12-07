@@ -64,7 +64,7 @@ from .composition import (
     FirewallCompositionError,
     compose_firewall_policy,
 )
-from .firewall_diff import firewall_rule_diff
+from .firewall_diff import firewall_candidate_diff
 from .hub_provider import HUB_PROVIDER_KEY, hub_collect, inspect_ufw_service
 from .hub_sync import (
     sync_central_policy_state_best_effort,
@@ -462,23 +462,15 @@ class menu(c_menu):
         anyKey()
         return onSelReturn()
 
-    def _print_pending_diff(self, compiled: CompiledFirewall) -> None:
+    def _print_pending_diff(
+        self,
+        result4: CandidateResult,
+        result6: CandidateResult | None,
+    ) -> None:
         print(TXT_FW_DIFF_TITLE)
-        diff4 = firewall_rule_diff(
-            _BEFORE_RULES.read_text(encoding="utf-8"),
-            compiled.ipv4,
-            allow_openvpn=True,
-        )
-        families = [("IPv4", diff4)]
-        if _BEFORE6_RULES.is_file():
-            families.append((
-                "IPv6",
-                firewall_rule_diff(
-                    _BEFORE6_RULES.read_text(encoding="utf-8"),
-                    compiled.ipv6,
-                    allow_openvpn=False,
-                ),
-            ))
+        families = [("IPv4", firewall_candidate_diff(result4))]
+        if result6 is not None:
+            families.append(("IPv6", firewall_candidate_diff(result6)))
 
         for family, diff in families:
             print(TXT_FW_DIFF_FAMILY.format(
@@ -522,7 +514,7 @@ class menu(c_menu):
                 composed.config
             )
             self._print_preview(compiled, result4, result6)
-            self._print_pending_diff(compiled)
+            self._print_pending_diff(result4, result6)
             print(TXT_FW_DIFF_SAFE)
             anyKey()
             return onSelReturn()
@@ -646,7 +638,7 @@ class menu(c_menu):
         # The operator always sees the exact effective local + cached central
         # candidate and semantic +/- diff before any guarded runtime mutation.
         self._print_preview(compiled, result4, result6)
-        self._print_pending_diff(compiled)
+        self._print_pending_diff(result4, result6)
 
         changed = result4.changed or bool(result6 and result6.changed)
         if service.status == "active" and not changed:
