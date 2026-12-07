@@ -115,6 +115,18 @@ def save_state(
     return target
 
 
+def is_untracked_local_state(
+    state: NetworkListsHubState,
+    config: NetworkLists,
+) -> bool:
+    """Treat pre-2.21 local lists as unsynchronized until explicitly reconciled."""
+    return bool(config.lists) and (
+        state.hub_revision == 0
+        and not state.hub_hash
+        and not state.synced_at
+    )
+
+
 def mark_dirty(*, error: str = "") -> NetworkListsHubState:
     previous = load_state()
     state = NetworkListsHubState(
