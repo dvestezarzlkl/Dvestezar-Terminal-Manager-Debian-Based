@@ -376,6 +376,40 @@ class HubMySqlIntegrationTests(unittest.TestCase):
         self.assertEqual(second.revision, 2)
         self.assertNotEqual(second.policy_hash, first.policy_hash)
 
+        # A local edit that was left dirty while Hub was offline is recovered
+        # by the normal provider sync only when its base revision still matches.
+        host = self._host("network-lists-host", "network-lists-host")
+        self.database.sync_core(host)
+        dirty_lists = (
+            HubNetworkList("home", ("203.0.113.44/32",)),
+            HubNetworkList("work", ("192.0.2.0/24",)),
+        )
+        from libs.app.hub.network_lists_store import network_lists_hash
+        dirty_hash = network_lists_hash(dirty_lists)
+        recovered = self.database.sync_provider(
+            host.machine_id,
+            HubProviderSnapshot(
+                "network_lists",
+                "network_lists",
+                (
+                    HubNetworkListsStatus(
+                        local_hash=dirty_hash,
+                        hub_revision=2,
+                        hub_hash=second.policy_hash,
+                        dirty=True,
+                        lists=dirty_lists,
+                    ),
+                ),
+                min_schema_version=13,
+            ),
+        )
+        self.assertEqual(len(recovered.remote_updates), 1)
+        self.assertEqual(recovered.remote_updates[0].revision, 3)
+        self.assertEqual(
+            self.database.get_shared_network_lists().policy_hash,
+            dirty_hash,
+        )
+
     def test_optional_005_group_migration_and_user_owned_membership(self) -> None:
         # A separate fixture database protects unrelated Hub installation data.
         old_settings = replace(
