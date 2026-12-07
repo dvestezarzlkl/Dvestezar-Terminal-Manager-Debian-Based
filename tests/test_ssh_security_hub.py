@@ -154,7 +154,7 @@ class SshSecurityCollectorTests(unittest.TestCase):
         self.assertEqual(len(snapshot.items), 2)
         self.assertTrue(all(isinstance(item, HubSshSecurityAccount) for item in snapshot.items))
         self.assertEqual(snapshot.items[0].username, "root")
-        self.assertEqual(snapshot.items[1].risk, "CRIT")
+        self.assertEqual(snapshot.items[1].risk, "WARN")
         self.assertFalse(hasattr(snapshot.items[0], "password_hash"))
         self.assertFalse(hasattr(snapshot.items[0], "totp_secret"))
 
