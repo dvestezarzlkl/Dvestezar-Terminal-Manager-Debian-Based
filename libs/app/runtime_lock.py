@@ -67,7 +67,7 @@ class RuntimeLockOwner:
 
     @property
     def operation_recent(self) -> bool:
-        age = self.operation_age_seconds
+        age = self.heartbeat_age_seconds
         return bool(self.operation) and age is not None and age < RECENT_OPERATION_SECONDS
 
 
@@ -323,59 +323,75 @@ def acquire_interactive_lock_with_recovery(
     path: Path = LOCK_PATH,
 ) -> InteractiveRuntimeLock | None:
     """Acquire the interactive lock or offer guarded recovery of a verified owner."""
-    from libs.JBLibs.term import getKey
+    from libs.JBLibs.c_menu import c_menu_block_items
+    from libs.JBLibs.input import confirm, select, select_item
 
     while True:
         lock, owner = try_acquire_interactive_lock(path)
         if lock is not None:
             return lock
 
-        print()
-        print(TXT_RUNTIME_LOCK_TITLE)
         if owner is None:
+            print(TXT_RUNTIME_LOCK_TITLE)
             print(TXT_RUNTIME_LOCK_UNKNOWN_OWNER)
             return None
 
         identity = owner.identity
-        print(f"{TXT_RUNTIME_LOCK_PID:<24}: {identity.pid}")
-        print(f"{TXT_RUNTIME_LOCK_USER:<24}: {identity.user}")
-        print(f"{TXT_RUNTIME_LOCK_SESSION:<24}: {identity.session}")
-        print(f"{TXT_RUNTIME_LOCK_TTY:<24}: {identity.tty or '-'}")
-        print(f"{TXT_RUNTIME_LOCK_AGE:<24}: {_format_age(identity.age_seconds)}")
+        details = c_menu_block_items([
+            (TXT_RUNTIME_LOCK_PID, str(identity.pid)),
+            (TXT_RUNTIME_LOCK_USER, identity.user),
+            (TXT_RUNTIME_LOCK_SESSION, identity.session),
+            (TXT_RUNTIME_LOCK_TTY, identity.tty or "-"),
+            (TXT_RUNTIME_LOCK_AGE, _format_age(identity.age_seconds)),
+        ])
         if owner.operation:
-            print(f"{TXT_RUNTIME_LOCK_OPERATION:<24}: {owner.operation}")
-            print(f"{TXT_RUNTIME_LOCK_OPERATION_AGE:<24}: {_format_age(owner.operation_age_seconds)}")
-            print(f"{TXT_RUNTIME_LOCK_HEARTBEAT:<24}: {_format_age(owner.heartbeat_age_seconds)}")
+            details.append((TXT_RUNTIME_LOCK_OPERATION, owner.operation))
+            details.append((
+                TXT_RUNTIME_LOCK_OPERATION_AGE,
+                _format_age(owner.operation_age_seconds),
+            ))
+            details.append((
+                TXT_RUNTIME_LOCK_HEARTBEAT,
+                _format_age(owner.heartbeat_age_seconds),
+            ))
 
         if not owner_still_matches(owner, path):
+            print(TXT_RUNTIME_LOCK_TITLE)
             print(TXT_RUNTIME_LOCK_UNVERIFIED)
             return None
 
         recent = owner.operation_recent
-        print()
+        choices = [
+            select_item(TXT_RUNTIME_LOCK_WAIT, "w", "wait"),
+        ]
+        message = None
         if recent:
-            print(TXT_RUNTIME_LOCK_RECENT)
-            print(TXT_RUNTIME_LOCK_WAIT)
-            print(TXT_RUNTIME_LOCK_QUIT)
-            choice = getKey(forKeys="wq").strip().lower()
+            message = TXT_RUNTIME_LOCK_RECENT
         else:
-            print(TXT_RUNTIME_LOCK_WAIT)
-            print(TXT_RUNTIME_LOCK_SOFT)
-            print(TXT_RUNTIME_LOCK_FORCE)
-            print(TXT_RUNTIME_LOCK_QUIT)
-            choice = getKey(forKeys="wskq").strip().lower()
+            choices.extend([
+                select_item(TXT_RUNTIME_LOCK_SOFT, "s", "soft"),
+                select_item(TXT_RUNTIME_LOCK_FORCE, "k", "force"),
+            ])
 
-        if choice == "q":
+        selected = select(
+            message,
+            choices,
+            title=TXT_RUNTIME_LOCK_TITLE,
+            subTitle=details,
+            processingText="",
+        ).item
+        if selected is None:
             return None
 
-        if choice == "w":
+        action = str(selected.data)
+        if action == "wait":
             recovered = _wait_for_reacquire(path, 15.0)
             if recovered is not None:
                 print(TXT_RUNTIME_LOCK_RECOVERED)
                 return recovered
             continue
 
-        if choice == "s":
+        if action == "soft":
             try:
                 terminate_lock_owner(owner, path=path)
             except RuntimeLockError:
@@ -392,12 +408,8 @@ def acquire_interactive_lock_with_recovery(
             print(TXT_RUNTIME_LOCK_SOFT_FAILED)
             continue
 
-        if choice == "k":
-            confirmation = input(
-                TXT_RUNTIME_LOCK_FORCE_PROMPT.format(pid=identity.pid)
-            ).strip()
-            if confirmation != f"KILL {identity.pid}":
-                print(TXT_RUNTIME_LOCK_FORCE_CANCELLED)
+        if action == "force":
+            if not confirm(TXT_RUNTIME_LOCK_FORCE_CONFIRM.format(pid=identity.pid)):
                 continue
             try:
                 terminate_lock_owner(owner, force=True, path=path)
@@ -409,7 +421,6 @@ def acquire_interactive_lock_with_recovery(
             if recovered is not None:
                 print(TXT_RUNTIME_LOCK_RECOVERED)
                 return recovered
-            continue
 
 
 class InteractiveRuntimeLock:
