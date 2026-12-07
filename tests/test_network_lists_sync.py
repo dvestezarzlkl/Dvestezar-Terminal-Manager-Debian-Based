@@ -51,6 +51,23 @@ class NetworkListsSyncTests(unittest.TestCase):
             )
         )
 
+    def test_provider_marks_preexisting_lists_untracked_not_dirty(self):
+        from libs.app.hub.sys_hub_plg import network_lists as provider
+
+        local = NetworkLists({"work": ("192.0.2.0/24",)})
+        with patch.object(
+            provider, "load_network_lists", return_value=local
+        ), patch.object(
+            provider, "load_state",
+            return_value=network_lists_sync.NetworkListsHubState(),
+        ):
+            snapshot = provider.hub_collect(
+                SimpleNamespace(generated_at=None, machine_id="test")
+            )
+        status = snapshot.items[0]
+        self.assertTrue(status.untracked)
+        self.assertFalse(status.dirty)
+
     def test_hash_is_stable_across_list_name_order(self):
         first = (
             HubNetworkList("work", ("192.0.2.0/24",)),
