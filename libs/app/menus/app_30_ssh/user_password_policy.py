@@ -21,7 +21,12 @@ from uuid import uuid4
 
 from libs.JBLibs.ssh_security import authorized_key_count
 from libs.JBLibs.systemUserManager import sshMng
-from libs.app.network_lists import NetworkListError, load as load_network_lists
+from libs.app.network_lists import (
+    NetworkListError,
+    load as load_network_lists,
+    normalize_name,
+    normalize_network,
+)
 from libs.app.runtime_lock import touch_runtime_operation
 from .totp_manager import user_enabled as totp_user_enabled
 
@@ -104,31 +109,47 @@ def _normalize_policy(policy: UserPasswordPolicy) -> UserPasswordPolicy:
     mode = str(policy.mode or "").strip().lower()
     if mode not in VALID_MODES:
         raise UserPasswordPolicyError(f"Unsupported password policy mode: {policy.mode}")
+
+    refs: list[str] = []
+    seen_refs: set[str] = set()
+    direct: list[str] = []
+    seen_direct: set[str] = set()
     try:
-        resolved = load_network_lists().resolve(policy.source_lists, policy.sources)
+        for raw in policy.source_lists:
+            name = normalize_name(raw)
+            if name not in seen_refs:
+                seen_refs.add(name)
+                refs.append(name)
+        for raw in policy.sources:
+            network = normalize_network(raw)
+            if network not in seen_direct:
+                seen_direct.add(network)
+                direct.append(network)
     except NetworkListError as exc:
         raise UserPasswordPolicyError(str(exc)) from exc
+    return UserPasswordPolicy(mode, tuple(refs), tuple(direct))
 
+
+def resolve_sources(policy: UserPasswordPolicy) -> tuple[str, ...]:
+    normalized = _normalize_policy(policy)
+    try:
+        resolved = load_network_lists().resolve(
+            normalized.source_lists,
+            normalized.sources,
+        )
+    except NetworkListError as exc:
+        raise UserPasswordPolicyError(str(exc)) from exc
     for value in resolved:
         network = ip_network(value, strict=False)
         if network.prefixlen == 0:
             raise UserPasswordPolicyError(
                 "A /0 source is not allowed; use INHERIT for unrestricted password access."
             )
-    if mode == MODE_SOURCES and not resolved:
-        raise UserPasswordPolicyError("Source-restricted password policy requires at least one CIDR.")
-    return UserPasswordPolicy(mode, tuple(policy.source_lists), tuple(policy.sources))
-
-
-def resolve_sources(policy: UserPasswordPolicy) -> tuple[str, ...]:
-    normalized = _normalize_policy(policy)
-    try:
-        return load_network_lists().resolve(
-            normalized.source_lists,
-            normalized.sources,
+    if normalized.mode == MODE_SOURCES and not resolved:
+        raise UserPasswordPolicyError(
+            "Source-restricted password policy requires at least one CIDR."
         )
-    except NetworkListError as exc:
-        raise UserPasswordPolicyError(str(exc)) from exc
+    return resolved
 
 
 def _legacy_live_policy(username: str, paths: UserPasswordPolicyPaths) -> UserPasswordPolicy | None:
@@ -183,6 +204,8 @@ def save_policy(
 ) -> None:
     name = _validate_username(username)
     normalized = _normalize_policy(policy)
+    if normalized.mode == MODE_SOURCES:
+        resolve_sources(normalized)
     path = paths.desired_dir / f"{name}.json"
     payload = json.dumps({
         "version": 1,
