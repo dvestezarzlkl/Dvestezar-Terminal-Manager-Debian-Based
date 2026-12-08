@@ -2,8 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from ipaddress import ip_network
 
-from libs.JBLibs.ssh_security import AdminAccountState
+from libs.JBLibs.ssh_security import (
+    AdminAccountState,
+    SshEffectiveConfig,
+    sshd_effective,
+)
 
 from .totp_manager import legacy_password_totp_required
 from .security_policy import (
@@ -17,6 +22,7 @@ from .user_access_policy import (
     UserAccessPolicyError,
     live_status as user_policy_live_status,
     load_policy as load_user_policy,
+    resolve_axis_sources as resolve_user_axis_sources,
 )
 
 
@@ -89,12 +95,12 @@ def authentication_chain_allowed(
     return False
 
 
-def effective_totp_required(
+def _effective_totp_required_for_config(
     state: AdminAccountState,
+    cfg: SshEffectiveConfig | None,
     *,
     managed_required: bool = False,
 ) -> bool:
-    cfg = state.effective_ssh
     totp = state.totp
     if cfg is None or not _yes(getattr(cfg, "use_pam", "")):
         return False
@@ -107,6 +113,89 @@ def effective_totp_required(
     ):
         return False
     return managed_required or legacy_password_totp_required()
+
+
+def effective_totp_required(
+    state: AdminAccountState,
+    *,
+    managed_required: bool = False,
+) -> bool:
+    return _effective_totp_required_for_config(
+        state,
+        state.effective_ssh,
+        managed_required=managed_required,
+    )
+
+
+def _probe_network_address(network: str) -> str:
+    return str(ip_network(network, strict=False).network_address)
+
+
+def _source_aware_configs(
+    state: AdminAccountState,
+    *,
+    password_cidr: bool,
+    key_cidr: bool,
+) -> tuple[SshEffectiveConfig | None, SshEffectiveConfig | None]:
+    """Return effective configs from allowed sources for managed CIDR axes.
+
+    The default AdminAccountState is intentionally probed from localhost. That
+    is useful raw evidence, but it is outside a managed CIDR allowlist and must
+    not be used to decide whether the allowed authentication path exists.
+    """
+    password_cfg = state.effective_ssh
+    key_cfg = state.effective_ssh
+    if not password_cidr and not key_cidr:
+        return password_cfg, key_cfg
+
+    if state.username == "root":
+        if not key_cidr:
+            return password_cfg, key_cfg
+        try:
+            policy = load_root_policy()
+            sources = resolve_root_sources(policy)
+            if not policy.enabled or not sources:
+                return password_cfg, None
+            validate_root_effective(policy)
+            key_cfg = sshd_effective(
+                "root",
+                address=_probe_network_address(sources[0]),
+            )
+        except RootSshPolicyError:
+            key_cfg = None
+        return password_cfg, key_cfg
+
+    try:
+        policy = load_user_policy(state.username)
+        if user_policy_live_status(state.username, policy) != "effective":
+            return (
+                None if password_cidr else password_cfg,
+                None if key_cidr else key_cfg,
+            )
+        if password_cidr and policy.password.mode == MODE_CIDR:
+            sources = resolve_user_axis_sources(policy.password)
+            password_cfg = (
+                sshd_effective(
+                    state.username,
+                    address=_probe_network_address(sources[0]),
+                )
+                if sources else None
+            )
+        if key_cidr and policy.public_key.mode == MODE_CIDR:
+            sources = resolve_user_axis_sources(policy.public_key)
+            key_cfg = (
+                sshd_effective(
+                    state.username,
+                    address=_probe_network_address(sources[0]),
+                )
+                if sources else None
+            )
+    except UserAccessPolicyError:
+        if password_cidr:
+            password_cfg = None
+        if key_cidr:
+            key_cfg = None
+    return password_cfg, key_cfg
 
 
 def source_restrictions(username: str) -> tuple[bool, bool]:
@@ -161,37 +250,67 @@ def assess_profile(
         if key_cidr is None:
             key_cidr = detected_key_cidr
 
+    password_cfg, key_cfg = _source_aware_configs(
+        state,
+        password_cidr=bool(password_cidr),
+        key_cidr=bool(key_cidr),
+    )
+
     has_live_password = (
         state.password.has_password is True
         and state.password.locked is not True
     )
-    totp_on = effective_totp_required(
+    password_totp_on = _effective_totp_required_for_config(
         state,
+        password_cfg,
         managed_required=managed_totp_required,
     )
-    interactive = _yes(cfg.kbd_interactive_authentication)
-    pubkey = state.authorized_keys > 0 and _yes(cfg.pubkey_authentication)
-    methods = str(cfg.authentication_methods or "")
+    key_totp_on = _effective_totp_required_for_config(
+        state,
+        key_cfg,
+        managed_required=managed_totp_required,
+    )
+    password_interactive = bool(
+        password_cfg is not None
+        and _yes(password_cfg.kbd_interactive_authentication)
+    )
+    key_interactive = bool(
+        key_cfg is not None
+        and _yes(key_cfg.kbd_interactive_authentication)
+    )
+    pubkey = bool(
+        state.authorized_keys > 0
+        and key_cfg is not None
+        and _yes(key_cfg.pubkey_authentication)
+    )
+    password_methods = (
+        str(password_cfg.authentication_methods or "")
+        if password_cfg is not None else ""
+    )
+    key_methods = (
+        str(key_cfg.authentication_methods or "")
+        if key_cfg is not None else ""
+    )
 
     password_totp_path = (
         has_live_password
-        and totp_on
-        and interactive
+        and password_totp_on
+        and password_interactive
         and authentication_path_allowed(
-            methods,
+            password_methods,
             "keyboard-interactive",
         )
     )
     key_path = (
         pubkey
-        and authentication_path_allowed(methods, "publickey")
+        and authentication_path_allowed(key_methods, "publickey")
     )
     key_totp_path = (
         pubkey
-        and totp_on
-        and interactive
+        and key_totp_on
+        and key_interactive
         and authentication_chain_allowed(
-            methods,
+            key_methods,
             ("publickey", "keyboard-interactive"),
         )
     )

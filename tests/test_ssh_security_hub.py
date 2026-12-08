@@ -195,6 +195,32 @@ class SshSecuritySummaryTests(unittest.TestCase):
         self.assertEqual(summary.password_state, "LOCK")
         self.assertEqual(summary.risk, "OK+")
 
+    def test_source_aware_secure_profile_overrides_denied_localhost_probe(self):
+        state = _state(
+            "admin",
+            keys=0,
+            password=PasswordState("P", True, False),
+            totp=TotpState(True, True, True, True, True, True),
+            ssh=SshEffectiveConfig(
+                permit_root_login="",
+                password_authentication="no",
+                pubkey_authentication="no",
+                kbd_interactive_authentication="no",
+                authentication_methods="any",
+                use_pam="yes",
+            ),
+        )
+        summary = summarize_account(
+            state,
+            totp_required=True,
+            source_restricted=True,
+            profile_secure=True,
+        )
+        self.assertEqual(summary.auth_compact, "K:N P:N I:N M:any")
+        self.assertEqual(summary.totp_state, "ON")
+        self.assertEqual(summary.risk, "OK+")
+        self.assertIn("CIDR", summary.risk_reason)
+
     def test_required_pam_totp_without_usepam_does_not_downgrade_critical(self):
         state = _state(
             "legacy-admin",

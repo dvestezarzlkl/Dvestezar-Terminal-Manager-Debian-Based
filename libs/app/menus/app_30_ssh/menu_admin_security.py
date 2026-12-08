@@ -91,6 +91,7 @@ class menu_admin_security(ssh_menu):
                 state,
                 totp_required=effective_totp,
                 source_restricted=profile.hardened,
+                profile_secure=profile.matches,
             )
             haystack = " ".join((
                 summary.username,

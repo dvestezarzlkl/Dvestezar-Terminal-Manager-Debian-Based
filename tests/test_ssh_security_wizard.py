@@ -129,6 +129,66 @@ class SecurityProfileDetectionTests(unittest.TestCase):
         self.assertTrue(assessment.key_path)
 
 
+    def test_cidr_password_totp_is_detected_from_allowed_source(self):
+        local = self._state("any")
+        local.effective_ssh.pubkey_authentication = "no"
+        local.effective_ssh.kbd_interactive_authentication = "no"
+
+        allowed = self._state("any")
+        allowed.effective_ssh.pubkey_authentication = "no"
+        allowed.effective_ssh.kbd_interactive_authentication = "yes"
+
+        policy = UserAccessPolicy(
+            password=AccessAxisPolicy(
+                MODE_CIDR,
+                (),
+                ("192.168.88.10/32",),
+            ),
+            public_key=AccessAxisPolicy(MODE_OFF),
+            password_totp=True,
+        )
+        with (
+            patch.object(
+                profiles,
+                "source_restrictions",
+                return_value=(True, False),
+            ),
+            patch.object(
+                profiles,
+                "load_user_policy",
+                return_value=policy,
+            ),
+            patch.object(
+                profiles,
+                "user_policy_live_status",
+                return_value="effective",
+            ),
+            patch.object(
+                profiles,
+                "resolve_user_axis_sources",
+                return_value=("192.168.88.10/32",),
+            ),
+            patch.object(
+                profiles,
+                "sshd_effective",
+                return_value=allowed.effective_ssh,
+            ) as effective,
+        ):
+            assessment = profiles.assess_profile(
+                local,
+                managed_totp_required=True,
+            )
+
+        self.assertEqual(assessment.profile, PROFILE_PASSWORD_TOTP)
+        self.assertTrue(assessment.matches)
+        self.assertTrue(assessment.hardened)
+        self.assertTrue(assessment.password_totp_path)
+        effective.assert_called_once_with(
+            "admin",
+            address="192.168.88.10",
+        )
+
+
 class SecurityWizardIdempotenceTests(unittest.TestCase):
     @staticmethod
     def _assessment(profile, *, hardened):

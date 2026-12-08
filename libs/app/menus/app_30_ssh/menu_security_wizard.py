@@ -118,6 +118,7 @@ def _select_account():
             state,
             totp_required=effective_totp,
             source_restricted=assessment.hardened,
+            profile_secure=assessment.matches,
         )
         items.append(select_item(
             TXT_SECURITY_WIZARD_ACCOUNT_ROW.format(
