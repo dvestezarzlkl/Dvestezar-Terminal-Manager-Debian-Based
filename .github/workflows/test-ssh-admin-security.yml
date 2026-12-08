@@ -9,7 +9,7 @@ on:
       - "libs/app/runtime_lock.py"
       - "venv_run.py"
       - "tests/test_runtime_lock.py"
-      - "tests/test_user_password_policy.py"
+      - "tests/test_user_access_policy.py"
       - "libs/app/menus/app_30_ssh/**"
       - "libs/app/menus/app_40_firewall/ack.py"
       - "tests/test_ssh_admin_security.py"
@@ -25,7 +25,7 @@ on:
       - "libs/app/network_lists_sync.py"
       - "libs/app/runtime_lock.py"
       - "tests/test_runtime_lock.py"
-      - "tests/test_user_password_policy.py"
+      - "tests/test_user_access_policy.py"
       - "libs/app/menus/app_30_ssh/**"
       - "libs/app/menus/app_40_firewall/ack.py"
       - "tests/test_ssh_admin_security.py"
@@ -72,8 +72,8 @@ jobs:
             libs/app/menus/app_30_ssh/menu_network_lists.py \
             libs/app/menus/app_30_ssh/menu_root_security.py \
             libs/app/menus/app_30_ssh/menu_user_totp.py \
-            libs/app/menus/app_30_ssh/user_password_policy.py \
-            libs/app/menus/app_30_ssh/menu_user_password_policy.py \
+            libs/app/menus/app_30_ssh/user_access_policy.py \
+            libs/app/menus/app_30_ssh/menu_user_access_policy.py \
             libs/app/menus/app_30_ssh/menu_admin_security.py \
             libs/app/menus/app_30_ssh/menu_user_edit.py \
             libs/app/menus/app_30_ssh/menu.py \
@@ -82,7 +82,7 @@ jobs:
             tests/test_ssh_security_hub.py \
             tests/test_hub_firewall_ack.py \
             tests/test_runtime_lock.py \
-            tests/test_user_password_policy.py
+            tests/test_user_access_policy.py
       - name: Run SSH security regressions
         run: |
           python -m unittest -v \
@@ -90,7 +90,7 @@ jobs:
             tests.test_ssh_security_hub \
             tests.test_hub_firewall_ack \
             tests.test_runtime_lock \
-            tests.test_user_password_policy
+            tests.test_user_access_policy
       - name: Verify versions
         run: |
           python - <<'PY'
@@ -99,7 +99,7 @@ jobs:
           cfg = Path("libs/app/cfg.py").read_text(encoding="utf-8")
           menu = Path("libs/app/menus/app_30_ssh/menu.py").read_text(encoding="utf-8")
           jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert re.search(r'^VERSION = "2.22.1"$', cfg, re.M)
-          assert re.search(r'_VERSION_: str = "1.4.0"', menu)
-          assert re.search(r'^__version__ = "1.2.43"$', jblibs, re.M)
+          assert re.search(r'^VERSION = "2.23.0"$', cfg, re.M)
+          assert re.search(r'_VERSION_: str = "1.5.0"', menu)
+          assert re.search(r'^__version__ = "1.2.44"$', jblibs, re.M)
           PY
