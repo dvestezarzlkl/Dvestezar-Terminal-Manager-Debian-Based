@@ -8,11 +8,62 @@ from unittest.mock import patch
 from libs.app import network_lists
 from libs.app.menus.app_30_ssh import security_policy as policy
 from libs.app.menus.app_30_ssh import totp_manager as totp
+from libs.app.menus.app_30_ssh import headless as ssh_headless
 from libs.app.menus.app_30_ssh import hub_provider as ssh_hub
 from libs.app.menus.app_30_ssh import menu_user_edit as user_menu
 from libs.app.menus.app_30_ssh import menu_user_authorized_keys as auth_keys_menu
 from libs.app.menus.app_30_ssh import menu_network_lists as network_menu
 from libs.app.menus.app_30_ssh import menu_root_security as root_menu
+from libs.JBLibs.session_ack import SessionInfo, create_pending_ack
+
+
+class HeadlessSshAckTests(unittest.TestCase):
+    def test_sudo_ack_accepts_recovered_fresh_ssh_transport(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pending = Path(tmp) / "pending.json"
+            origin = {
+                "SSH_CONNECTION": "192.168.88.10 41000 192.168.88.11 22",
+                "SSH_TTY": "/dev/pts/1",
+            }
+            with patch(
+                "libs.JBLibs.session_ack.secrets.token_hex",
+                return_value="425f6910",
+            ):
+                token = create_pending_ack(
+                    pending,
+                    expires_at=1090.0,
+                    rollback_unit="jb-test",
+                    expected_user="dvestezar",
+                    env=origin,
+                    now=1000.0,
+                )
+
+            with (
+                patch.object(ssh_headless, "_PENDING", pending),
+                patch(
+                    "libs.JBLibs.session_ack.time.time",
+                    return_value=1001.0,
+                ),
+                patch(
+                    "libs.JBLibs.session_ack.os.geteuid",
+                    return_value=0,
+                ),
+                patch(
+                    "libs.JBLibs.session_ack._recover_ssh_session_from_proc",
+                    return_value=SessionInfo(
+                        ssh_connection=(
+                            "192.168.88.10 41001 192.168.88.11 22"
+                        ),
+                        ssh_tty="/dev/pts/2",
+                    ),
+                ),
+                patch.dict(
+                    "libs.JBLibs.session_ack.os.environ",
+                    {"SUDO_USER": "dvestezar"},
+                    clear=True,
+                ),
+            ):
+                self.assertEqual(ssh_headless.main([token]), 0)
 
 
 class TotpInitializationTests(unittest.TestCase):

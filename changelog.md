@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.25.3
+
+- FIX guarded SSH ACK nyní funguje i na systémech, kde `sudo` odstraní `SSH_CONNECTION`/`SSH_TTY`. JBLibs 1.2.51 při chybějící runtime proměnné obnoví transport metadata pouze z reálného `/proc` parent chainu a akceptuje je jen tehdy, když stejná větev dojde ke skutečnému `sshd`/`sshd-session` předku; lokálně podstrčená SSH env bez sshd ancestry neprojde.
+- TEST SysApps headless `ssh-ack` pokrývá reálný spotřebitelský scénář: nový SSH transport jako cílový uživatel, `sudo sys_apps ssh-ack TOKEN`, root-only ACK a identita přes `SUDO_USER`. Runtime test 2.25.2 zároveň potvrdil, že při nepotvrzeném ACK časovaný rollback správně obnoví původní SSH politiku.
+
 ## v2.25.2
 
 - UX všechny SSH obrazovky zobrazují port(y) SSH ze sdíleného read-only resolveru JBLibs 1.2.50; wizard používá tentýž zdroj, takže port se nedetekuje podruhé ani nepřenáší přes skrytý UI stav.
