@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "commit_message": "Publish CIDR hardened SSH accounts as OK+",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_admin_security.py",
+      "old": "from .security_summary import summarize_account\nfrom .totp_manager import user_enabled as totp_user_enabled\n",
+      "new": "from .security_profiles import assess_profile\nfrom .security_summary import summarize_account\nfrom .totp_manager import managed_user_enabled\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_admin_security.py",
+      "old": "        for state in inspect_admin_accounts():\n            summary = summarize_account(\n                state,\n                totp_required=totp_user_enabled(state.username),\n            )\n",
+      "new": "        for state in inspect_admin_accounts():\n            managed_totp = managed_user_enabled(state.username)\n            profile = assess_profile(\n                state,\n                managed_totp_required=managed_totp,\n            )\n            summary = summarize_account(\n                state,\n                totp_required=managed_totp,\n                source_restricted=profile.hardened,\n            )\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/sys_hub_plg/ssh_security_accounts.py",
+      "old": "from libs.app.menus.app_30_ssh.security_summary import summarize_account\nfrom libs.app.menus.app_30_ssh.totp_manager import user_enabled as totp_user_enabled\n",
+      "new": "from libs.app.menus.app_30_ssh.security_profiles import assess_profile\nfrom libs.app.menus.app_30_ssh.security_summary import summarize_account\nfrom libs.app.menus.app_30_ssh.totp_manager import managed_user_enabled\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/sys_hub_plg/ssh_security_accounts.py",
+      "old": "    for state in inspect_admin_accounts():\n        summary = summarize_account(\n            state,\n            totp_required=totp_user_enabled(state.username),\n        )\n",
+      "new": "    for state in inspect_admin_accounts():\n        managed_totp = managed_user_enabled(state.username)\n        profile = assess_profile(\n            state,\n            managed_totp_required=managed_totp,\n        )\n        summary = summarize_account(\n            state,\n            totp_required=managed_totp,\n            source_restricted=profile.hardened,\n        )\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/database.py",
+      "old": "        if normalized_risk and normalized_risk not in {\"OK\", \"WARN\", \"CRIT\", \"UNK\"}:\n            raise ValueError(\"Invalid SSH security risk filter.\")\n",
+      "new": "        if normalized_risk and normalized_risk not in {\"OK+\", \"OK\", \"WARN\", \"CRIT\", \"UNK\"}:\n            raise ValueError(\"Invalid SSH security risk filter.\")\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/database.py",
+      "old": "            \" ORDER BY CASE a.risk WHEN 'CRIT' THEN 0 WHEN 'WARN' THEN 1 \"\n            \"WHEN 'UNK' THEN 2 ELSE 3 END,h.hostname,a.username\"\n",
+      "new": "            \" ORDER BY CASE a.risk WHEN 'CRIT' THEN 0 WHEN 'WARN' THEN 1 \"\n            \"WHEN 'UNK' THEN 2 WHEN 'OK' THEN 3 WHEN 'OK+' THEN 4 ELSE 5 END,\"\n            \"h.hostname,a.username\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/menu_ssh_security.py",
+      "old": "            \"OK\": en_color.GREEN,\n            \"UNK\": en_color.BRIGHT_BLACK,\n",
+      "new": "            \"OK\": en_color.GREEN,\n            \"OK+\": en_color.CYAN,\n            \"UNK\": en_color.BRIGHT_BLACK,\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/menu_ssh_security.py",
+      "old": "            for risk in (\"CRIT\", \"WARN\", \"UNK\", \"OK\")\n",
+      "new": "            for risk in (\"CRIT\", \"WARN\", \"UNK\", \"OK\", \"OK+\")\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/menu_ssh_security.py",
+      "old": "            f\"CRIT={counts['CRIT']} WARN={counts['WARN']} UNK={counts['UNK']} OK={counts['OK']}\",\n",
+      "new": "            f\"CRIT={counts['CRIT']} WARN={counts['WARN']} UNK={counts['UNK']} OK={counts['OK']} OK+={counts['OK+']}\",\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/default.py",
+      "old": "TXT_ADMIN_LEGEND_RISK_VALUE = \"CRIT=direct exposure/lockout issue, WARN=weaker admin path, OK=no obvious issue in this probe, UNK=not verified\"\n",
+      "new": "TXT_ADMIN_LEGEND_RISK_VALUE = \"CRIT=unsafe login path, WARN=drift/unclear/operational warning, OK=secure profile, OK+=secure profile + CIDR restriction, UNK=not verified\"\n",
+      "expected": 1
+    }
+  ]
+}
