@@ -1,5 +1,10 @@
 # SFTP Manager Changelog
 
+## 1.3.8
+
+- COMPAT JBLibs 1.2.44 přesouvá SFTP SSHD konfiguraci na společný capability-driven backend. Aktivní `sshd_config.d Include` používá per-user drop-in; bez Include se použije pouze jasně označený managed blok v hlavním `sshd_config`. Při pozdějším přechodu na Include se blok z main configu odstraní.
+- SAFE SFTP jail Match nyní explicitně obsahuje `AuthenticationMethods publickey`, takže zůstává key-only i při souběhu s obecnou per-user SSH access policy.
+- REFACTOR původní paralelní SFTP implementace detekce Include, snapshot/rollback a effective probe byla odstraněna; autoritou je `JBLibs.sshd_config`.
 ## 1.3.7
 
 - ADD top-level `Služby / diagnostika` zobrazuje stav `smbd`, `ssh/sshd`, validitu Samba/SSHD konfigurace a počet připojených/nakonfigurovaných managed CIFS mountů.

@@ -7,16 +7,20 @@ from .ssh_menu import ssh_menu,sshMenu_data
 from .menu_user_key_edit import menu_user_key_edit
 from .menu_user_authorized_keys import menu_user_authorized_keys
 from .menu_user_totp import menu_user_totp
-from .menu_user_password_policy import menu_user_password_policy
+from .menu_user_access_policy import menu_user_access_policy
 from libs.JBLibs.input import confirm,anyKey,get_input
 from libs.app import mail_hlp,user_contact,ssh_key_bundle
 from libs.JBLibs.term import cls
 from libs.JBLibs.term import text_color,en_color
 from libs.JBLibs.systemUserManager import sshMng
 from libs.JBLibs.ssh_security import authorized_key_count,password_state
-from .user_password_policy import (
-    MODE_DISABLED, MODE_INHERIT, MODE_SOURCES,
-    UserPasswordPolicyError, load_policy as load_user_password_policy,
+from .user_access_policy import (
+    MODE_ANY,
+    MODE_CIDR,
+    MODE_INHERIT,
+    MODE_OFF,
+    UserAccessPolicyError,
+    load_policy as load_user_access_policy,
 )
 
 from libs.JBLibs.helper import getLogger,loadLng
@@ -50,14 +54,27 @@ class menu_user_edit (ssh_menu):
         shell_color=en_color.GREEN if shell_is_bash else en_color.BRIGHT_RED
         unix_pwd_state=password_state(self._mData.selectedUser.userName)
         try:
-            ssh_pwd_policy=load_user_password_policy(self._mData.selectedUser.userName)
-            ssh_pwd_policy_label={
-                MODE_INHERIT: TXT_USER_AUTH_MODE_INHERIT,
-                MODE_DISABLED: TXT_USER_AUTH_MODE_DISABLED,
-                MODE_SOURCES: TXT_USER_AUTH_MODE_SOURCES,
-            }.get(ssh_pwd_policy.mode, ssh_pwd_policy.mode)
-        except UserPasswordPolicyError:
-            ssh_pwd_policy_label=TXT_ADMIN_UNKNOWN
+            ssh_access_policy=load_user_access_policy(
+                self._mData.selectedUser.userName
+            )
+            mode_labels={
+                MODE_INHERIT: TXT_USER_ACCESS_MODE_INHERIT,
+                MODE_OFF: TXT_USER_ACCESS_MODE_OFF,
+                MODE_ANY: TXT_USER_ACCESS_MODE_ANY,
+                MODE_CIDR: TXT_USER_ACCESS_MODE_CIDR,
+            }
+            ssh_access_policy_label=TXT_USER_ACCESS_SHORT_SUMMARY.format(
+                password=mode_labels.get(
+                    ssh_access_policy.password.mode,
+                    ssh_access_policy.password.mode,
+                ),
+                key=mode_labels.get(
+                    ssh_access_policy.public_key.mode,
+                    ssh_access_policy.public_key.mode,
+                ),
+            )
+        except UserAccessPolicyError:
+            ssh_access_policy_label=TXT_ADMIN_UNKNOWN
         if unix_pwd_state.locked is True:
             unix_pwd_label=TXT_USER_PWD_LOCK
             unix_pwd_color=en_color.GREEN
@@ -180,11 +197,11 @@ class menu_user_edit (ssh_menu):
                 ))
 
             self.menu.append(c_menu_item(
-                TXT_USER_AUTH_MENU,
+                TXT_USER_ACCESS_MENU,
                 "plg",
-                menu_user_password_policy(),
+                menu_user_access_policy(),
                 data=self._mData,
-                atRight=ssh_pwd_policy_label,
+                atRight=ssh_access_policy_label,
             ))
         
         if shell_is_bash:
