@@ -11,9 +11,11 @@ from libs.JBLibs.session_ack import is_pending_acknowledged
 from libs.JBLibs.ssh_security import totp_state
 from libs.JBLibs.term import clearRow, cls, en_color, savePos, sleep_ms, text_color
 from .ssh_menu import ssh_menu
+from .security_profiles import PROFILE_PASSWORD_TOTP
+from .menu_security_wizard import configure_security_profile
 from .totp_manager import (
     TotpManagerError, TotpPaths, disable_user, enable_user,
-    initialize_user, install_package, user_enabled,
+    initialize_user, install_package, password_user_enabled, user_enabled,
 )
 
 
@@ -28,7 +30,9 @@ class menu_user_totp(ssh_menu):
     def onShowMenu(self):
         username = self._user()
         state = totp_state(username)
-        enabled = user_enabled(username)
+        key_enabled = user_enabled(username)
+        password_enabled = password_user_enabled(username)
+        enabled = key_enabled or password_enabled
         self._setAppHeader(
             TXT_TOTP_TITLE,
             "",
@@ -61,6 +65,15 @@ class menu_user_totp(ssh_menu):
                 "init",
                 self.initialize,
             ))
+        if state.user_secret_safe and self._mData.selectedUser.isSudoer:
+            self.menu.append(c_menu_item(
+                text_color(
+                    TXT_TOTP_PASSWORD_PROFILE,
+                    en_color.BRIGHT_YELLOW,
+                ),
+                "pwdtotp",
+                self.enable_password,
+            ))
         if state.user_secret_safe and not enabled:
             if self._mData.selectedUser.isSudoer:
                 self.menu.append(c_menu_item(
@@ -72,7 +85,7 @@ class menu_user_totp(ssh_menu):
                 self.menu.append(c_menu_item(
                     text_color(TXT_TOTP_ENABLE_ADMIN_ONLY, en_color.BRIGHT_BLACK)
                 ))
-        if enabled:
+        if key_enabled:
             self.menu.append(c_menu_item(
                 text_color(TXT_TOTP_DISABLE, en_color.YELLOW),
                 "disable",
@@ -128,6 +141,13 @@ class menu_user_totp(ssh_menu):
                 print(TXT_TOTP_ACK_WAIT.format(seconds=remaining), end="", flush=True)
                 last = remaining
             sleep_ms(100)
+
+    def enable_password(self, selItem: c_menu_item) -> None | onSelReturn:
+        del selItem
+        return configure_security_profile(
+            self._user(),
+            PROFILE_PASSWORD_TOTP,
+        )
 
     def enable(self, selItem: c_menu_item) -> None | onSelReturn:
         username = self._user()

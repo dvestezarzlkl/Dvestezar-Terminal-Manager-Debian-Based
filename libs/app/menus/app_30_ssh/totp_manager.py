@@ -83,8 +83,23 @@ def initialize_user(username: str) -> None:
         )
     if not package_installed():
         raise TotpManagerError("Install libpam-google-authenticator first.")
+    # SysApps owns the policy choices; google-authenticator still displays
+    # the QR/secret and requires one live TOTP code confirmation from the app.
     result = subprocess.run([
-        "runuser", "-u", username, "--", "google-authenticator"
+        "runuser",
+        "-u",
+        username,
+        "--",
+        "google-authenticator",
+        "-t",
+        "-d",
+        "-f",
+        "-r",
+        "3",
+        "-R",
+        "30",
+        "-w",
+        "3",
     ], check=False)
     if result.returncode != 0:
         raise TotpManagerError("google-authenticator setup was not completed.")

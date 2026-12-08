@@ -3,6 +3,7 @@
 ## v2.24.0
 
 - ADD v Administrator SSH security je cyan **Průvodce zabezpečením administrátorského účtu**. Nabízí idempotentní profily `PASSWORD + TOTP`, `KEY ONLY` a `PASSWORD + TOTP OR KEY`; nejdřív detekuje efektivní stav a prerequisite, již správný `OK` profil nabízí jen volitelné CIDR a při `OK+` končí bez mutace hláškou, že je vše správně nastaveno. U kombinovaného profilu lze password+TOTP a key omezit rozdílnými CIDR/source-listy. Apply používá stávající SSH backend a fresh-session ACK/rollback; root zůstává chráněný `KEY ONLY` případ.
+- UX inicializace Google Authenticatoru používá pevnou SysApps politiku (TOTP 30 s, zákaz reuse, normální ±30 s okno, rate-limit 3/30 s) a ponechává jen naskenování QR + potvrzení jednoho aktuálního kódu. Detail TOTP účtu nabízí `PASSWORD + TOTP` přes stejný chráněný security wizard; nevzniká druhý PAM/sshd writer.
 
 ## v2.23.0
 

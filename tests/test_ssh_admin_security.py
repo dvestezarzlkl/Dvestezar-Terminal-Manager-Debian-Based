@@ -15,6 +15,53 @@ from libs.app.menus.app_30_ssh import menu_network_lists as network_menu
 from libs.app.menus.app_30_ssh import menu_root_security as root_menu
 
 
+class TotpInitializationTests(unittest.TestCase):
+    def test_initialize_uses_sysapps_policy_and_keeps_code_confirmation(self):
+        completed = SimpleNamespace(returncode=0)
+        safe_state = SimpleNamespace(
+            user_secret_present=True,
+            user_secret_safe=True,
+        )
+        with (
+            patch.object(
+                totp.pwd,
+                "getpwnam",
+                return_value=SimpleNamespace(),
+            ),
+            patch.object(totp, "package_installed", return_value=True),
+            patch.object(
+                totp.subprocess,
+                "run",
+                return_value=completed,
+            ) as run,
+            patch.object(totp, "totp_state", return_value=safe_state),
+        ):
+            totp.initialize_user("alice")
+
+        args = run.call_args.args[0]
+        self.assertEqual(
+            args,
+            [
+                "runuser",
+                "-u",
+                "alice",
+                "--",
+                "google-authenticator",
+                "-t",
+                "-d",
+                "-f",
+                "-r",
+                "3",
+                "-R",
+                "30",
+                "-w",
+                "3",
+            ],
+        )
+        self.assertNotIn("-C", args)
+        self.assertFalse(run.call_args.kwargs["check"])
+
+
 class NetworkListsTests(unittest.TestCase):
     def test_normalizes_and_resolves_named_lists(self):
         cfg = network_lists.from_dict({
