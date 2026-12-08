@@ -197,7 +197,11 @@ class menuBoss(menu):
         if report.changed:
             raise SystemExit(0)
         if report.success:
-            _update_availability = UpdateAvailability(state="current")
+            _update_availability = UpdateAvailability(
+                state="current",
+                local_version=cfg.VERSION,
+                remote_version=cfg.VERSION,
+            )
             return onSelReturn(ok="Application is already up to date.")
         return onSelReturn().errRet(report.error or "Update failed.")
 

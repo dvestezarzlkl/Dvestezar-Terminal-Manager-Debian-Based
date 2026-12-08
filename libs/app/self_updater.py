@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import tempfile
@@ -23,26 +24,48 @@ MANDATORY_SUBMODULES: dict[str, str] = {
 UPDATE_CHECK_BRANCH = "main"
 UPDATE_CHECK_TIMEOUT_SECONDS = 3
 UPDATE_CHECK_CACHE_TTL_SECONDS = 300
-_UPDATE_CHECK_STATES = {"current", "available", "unknown"}
+UPDATE_RELEASE_TIMEOUT_SECONDS = 15
+RELEASE_METADATA_NAME = "release.json"
+RELEASE_METADATA_FORMAT = 1
+RELEASE_TAG_PREFIX = "sys-apps-v"
+_UPDATE_CHECK_STATES = {"current", "available", "local_ahead", "unknown"}
+_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+
+
+@dataclass(frozen=True)
+class ReleaseTarget:
+    """Immutable SysApps release selected from a versioned Git tag."""
+
+    version: str
+    sha: str
+    tag: str
 
 
 @dataclass(frozen=True)
 class UpdateAvailability:
-    """Best-effort comparison of the installed core revision with remote main."""
+    """Best-effort comparison of the installed release with remote stable tags."""
 
     state: str = "unknown"
     local_head: str = ""
     remote_head: str = ""
+    local_version: str = ""
+    remote_version: str = ""
+    remote_tag: str = ""
+    development_ahead: bool = False
     detail: str = ""
     cached: bool = False
 
     @property
     def status_text(self) -> str:
-        return {
-            "current": "up to date",
-            "available": "update available",
-            "unknown": "check unavailable",
-        }.get(self.state, "check unavailable")
+        if self.state == "available" and self.local_version and self.remote_version:
+            return f"{self.local_version} -> {self.remote_version}"
+        if self.state == "current":
+            suffix = "; development ahead" if self.development_ahead else ""
+            return f"up to date ({self.local_version or '?'}){suffix}"
+        if self.state == "local_ahead":
+            stable = self.remote_version or "?"
+            return f"local differs/ahead ({self.local_version or '?'}; stable {stable})"
+        return "check unavailable"
 
 
 @dataclass
@@ -182,6 +205,10 @@ class ApplicationUpdater:
             state=state,
             local_head=local_head,
             remote_head=str(data.get("remote_head", "")),
+            local_version=str(data.get("local_version", "")),
+            remote_version=str(data.get("remote_version", "")),
+            remote_tag=str(data.get("remote_tag", "")),
+            development_ahead=bool(data.get("development_ahead", False)),
             detail=str(data.get("detail", "")),
             cached=True,
         )
@@ -194,6 +221,10 @@ class ApplicationUpdater:
             "state": result.state,
             "local_head": result.local_head,
             "remote_head": result.remote_head,
+            "local_version": result.local_version,
+            "remote_version": result.remote_version,
+            "remote_tag": result.remote_tag,
+            "development_ahead": result.development_ahead,
             "detail": result.detail,
         }
         try:
@@ -204,13 +235,91 @@ class ApplicationUpdater:
         except OSError:
             pass
 
+    @staticmethod
+    def _version_key(version: str) -> tuple[int, int, int] | None:
+        value = str(version).strip()
+        if not _VERSION_RE.fullmatch(value):
+            return None
+        return tuple(int(part) for part in value.split("."))  # type: ignore[return-value]
+
+    def _read_release_version(self) -> str | None:
+        path = self.root / RELEASE_METADATA_NAME
+        try:
+            if path.is_symlink() or not path.is_file():
+                return None
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, TypeError, ValueError):
+            return None
+        if not isinstance(raw, dict) or raw.get("format") != RELEASE_METADATA_FORMAT:
+            return None
+        version = str(raw.get("version", "")).strip()
+        return version if self._version_key(version) is not None else None
+
+    def _parse_remote_release_refs(
+        self,
+        output: str,
+    ) -> tuple[str, ReleaseTarget | None]:
+        remote_head = ""
+        releases: list[tuple[tuple[int, int, int], ReleaseTarget]] = []
+        main_ref = f"refs/heads/{UPDATE_CHECK_BRANCH}"
+        tag_ref_prefix = f"refs/tags/{RELEASE_TAG_PREFIX}"
+
+        for line in output.splitlines():
+            parts = line.split()
+            if len(parts) < 2:
+                continue
+            sha, ref = parts[0].strip(), parts[1].strip()
+            if ref == main_ref:
+                remote_head = sha
+                continue
+            if not ref.startswith(tag_ref_prefix):
+                continue
+            version = ref[len(tag_ref_prefix):]
+            key = self._version_key(version)
+            if key is None:
+                continue
+            releases.append((
+                key,
+                ReleaseTarget(
+                    version=version,
+                    sha=sha,
+                    tag=f"{RELEASE_TAG_PREFIX}{version}",
+                ),
+            ))
+
+        if not releases:
+            return remote_head, None
+        releases.sort(key=lambda item: item[0])
+        return remote_head, releases[-1][1]
+
+    def _query_remote_release(
+        self,
+        *,
+        timeout: int,
+    ) -> tuple[int, str, str, ReleaseTarget | None]:
+        with self._git_prefix((CORE_TOKEN_ID,)) as git_cmd:
+            code, output = self._capture(
+                git_cmd + [
+                    "ls-remote",
+                    "--refs",
+                    "origin",
+                    f"refs/heads/{UPDATE_CHECK_BRANCH}",
+                    f"refs/tags/{RELEASE_TAG_PREFIX}*",
+                ],
+                timeout=timeout,
+            )
+        if code != 0:
+            return code, output, "", None
+        remote_head, target = self._parse_remote_release_refs(output)
+        return code, output, remote_head, target
+
     def check_availability(
         self,
         *,
         timeout: int = UPDATE_CHECK_TIMEOUT_SECONDS,
         cache_ttl: int = UPDATE_CHECK_CACHE_TTL_SECONDS,
     ) -> UpdateAvailability:
-        """Compare local HEAD with remote main without fetching or modifying the checkout."""
+        """Compare local release metadata with remote immutable release tags."""
         if not (self.root / ".git").exists():
             return UpdateAvailability(detail="Not a Git working tree.")
 
@@ -218,24 +327,25 @@ class ApplicationUpdater:
         if not local_head:
             return UpdateAvailability(detail="Cannot resolve local HEAD.")
 
+        local_version = self._read_release_version()
+        if not local_version:
+            return UpdateAvailability(
+                local_head=local_head,
+                detail=f"Missing or invalid {RELEASE_METADATA_NAME}.",
+            )
+
         cached = self._load_update_check_cache(local_head, cache_ttl)
         if cached is not None:
             return cached
 
         try:
-            with self._git_prefix((CORE_TOKEN_ID,)) as git_cmd:
-                code, output = self._capture(
-                    git_cmd + [
-                        "ls-remote",
-                        "--heads",
-                        "origin",
-                        f"refs/heads/{UPDATE_CHECK_BRANCH}",
-                    ],
-                    timeout=timeout,
-                )
+            code, output, remote_head, target = self._query_remote_release(
+                timeout=timeout
+            )
         except ValueError:
             result = UpdateAvailability(
                 local_head=local_head,
+                local_version=local_version,
                 detail="Core Git credential configuration is invalid.",
             )
             self._save_update_check_cache(result)
@@ -243,29 +353,58 @@ class ApplicationUpdater:
 
         if code != 0:
             detail = "Remote update check timed out." if code == 124 else "Remote update check failed."
-            result = UpdateAvailability(local_head=local_head, detail=detail)
-            self._save_update_check_cache(result)
-            return result
-
-        expected_ref = f"refs/heads/{UPDATE_CHECK_BRANCH}"
-        remote_head = ""
-        for line in output.splitlines():
-            parts = line.split()
-            if len(parts) >= 2 and parts[1] == expected_ref:
-                remote_head = parts[0].strip()
-                break
-        if not remote_head:
             result = UpdateAvailability(
                 local_head=local_head,
-                detail="Remote main revision was not returned.",
+                local_version=local_version,
+                detail=detail,
             )
             self._save_update_check_cache(result)
             return result
 
+        if target is None:
+            result = UpdateAvailability(
+                local_head=local_head,
+                remote_head=remote_head,
+                local_version=local_version,
+                detail="No valid SysApps release tag was returned.",
+            )
+            self._save_update_check_cache(result)
+            return result
+
+        local_key = self._version_key(local_version)
+        remote_key = self._version_key(target.version)
+        if local_key is None or remote_key is None:
+            result = UpdateAvailability(
+                local_head=local_head,
+                remote_head=remote_head,
+                local_version=local_version,
+                remote_version=target.version,
+                remote_tag=target.tag,
+                detail="Invalid release version metadata.",
+            )
+            self._save_update_check_cache(result)
+            return result
+
+        if remote_key > local_key:
+            state = "available"
+        elif remote_key < local_key:
+            state = "local_ahead"
+        else:
+            state = "current" if local_head == target.sha else "local_ahead"
+
         result = UpdateAvailability(
-            state="current" if remote_head == local_head else "available",
+            state=state,
             local_head=local_head,
             remote_head=remote_head,
+            local_version=local_version,
+            remote_version=target.version,
+            remote_tag=target.tag,
+            development_ahead=bool(remote_head and remote_head != target.sha),
+            detail=(
+                ""
+                if state != "local_ahead"
+                else f"Local HEAD/version does not match stable tag {target.tag}."
+            ),
         )
         self._save_update_check_cache(result)
         return result
@@ -440,22 +579,129 @@ class ApplicationUpdater:
 
     def _update_main_repository(self) -> bool:
         before = self._head()
+        if not before:
+            self.report.error = "Cannot resolve current sys_apps HEAD."
+            return False
+
+        local_version = self._read_release_version()
+        if not local_version:
+            self.report.error = f"Missing or invalid {RELEASE_METADATA_NAME}."
+            return False
+
+        try:
+            code, output, _remote_head, target = self._query_remote_release(
+                timeout=UPDATE_RELEASE_TIMEOUT_SECONDS
+            )
+        except ValueError as exc:
+            self.report.error = f"Core token {CORE_TOKEN_ID}.cd is invalid: {exc}"
+            return False
+
+        if code != 0:
+            detail = "timed out" if code == 124 else "failed"
+            self.report.error = f"Release lookup {detail}: {output}"
+            return False
+        if target is None:
+            self.report.error = "No valid SysApps release tag is available."
+            return False
+
+        local_key = self._version_key(local_version)
+        target_key = self._version_key(target.version)
+        if local_key is None or target_key is None:
+            self.report.error = "Invalid local or remote release version."
+            return False
+        if target_key < local_key:
+            self.report.error = (
+                f"Stable release {target.version} is older than installed "
+                f"{local_version}; refusing downgrade."
+            )
+            return False
+        if target_key == local_key and before == target.sha:
+            self.report.steps.append(
+                f"Main sys_apps already at release {target.version} ({target.sha[:12]})"
+            )
+            return True
+
         try:
             with self._git_prefix((CORE_TOKEN_ID,)) as git_cmd:
-                cmd = git_cmd + [
-                    "-c",
-                    "submodule.recurse=false",
-                    "pull",
-                    "--ff-only",
+                fetch_cmd = git_cmd + [
+                    "fetch",
+                    "--no-tags",
+                    "origin",
+                    f"refs/tags/{target.tag}:refs/tags/{target.tag}",
                 ]
-                if not self._run_live("Update main sys_apps repository", cmd):
-                    self.report.error = "Main repository update failed."
+                if not self._run_live(
+                    f"Fetch SysApps release {target.version}",
+                    fetch_cmd,
+                ):
+                    self.report.error = "Release tag fetch failed."
                     return False
         except ValueError as exc:
             self.report.error = f"Core token {CORE_TOKEN_ID}.cd is invalid: {exc}"
             return False
 
+        code, resolved = self._capture([
+            "git",
+            "rev-parse",
+            f"refs/tags/{target.tag}^{{commit}}",
+        ])
+        if code != 0 or resolved != target.sha:
+            self.report.error = (
+                f"Fetched release tag {target.tag} does not resolve to "
+                f"expected SHA {target.sha[:12]}."
+            )
+            return False
+
+        code, _ = self._capture([
+            "git",
+            "merge-base",
+            "--is-ancestor",
+            before,
+            target.sha,
+        ])
+        if code != 0:
+            reverse_code, _ = self._capture([
+                "git",
+                "merge-base",
+                "--is-ancestor",
+                target.sha,
+                before,
+            ])
+            if reverse_code == 0:
+                self.report.error = (
+                    f"Local checkout is ahead of stable release {target.version}; "
+                    "refusing downgrade."
+                )
+            elif reverse_code == 1:
+                self.report.error = (
+                    f"Local checkout diverged from stable release {target.version}; "
+                    "manual review is required."
+                )
+            else:
+                self.report.error = "Cannot verify release ancestry."
+            return False
+
+        if before != target.sha:
+            if not self._run_live(
+                f"Fast-forward sys_apps to release {target.version}",
+                ["git", "-c", "submodule.recurse=false", "merge", "--ff-only", target.sha],
+            ):
+                self.report.error = "Main repository release fast-forward failed."
+                return False
+
         after = self._head()
+        if after != target.sha:
+            self.report.error = (
+                f"Updated HEAD {str(after)[:12]} does not match release "
+                f"{target.sha[:12]}."
+            )
+            return False
+        installed_version = self._read_release_version()
+        if installed_version != target.version:
+            self.report.error = (
+                f"Installed release metadata {installed_version!r} does not match "
+                f"target {target.version}."
+            )
+            return False
         if before != after:
             self.report.core_changed = True
         return True
