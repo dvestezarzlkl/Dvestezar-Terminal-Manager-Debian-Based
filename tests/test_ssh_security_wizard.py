@@ -205,6 +205,73 @@ class SecurityWizardIdempotenceTests(unittest.TestCase):
         apply.assert_not_called()
         prepare.assert_not_called()
 
+    def test_unknown_password_state_fails_closed_without_reset(self):
+        with (
+            patch.object(
+                ui,
+                "password_state",
+                return_value=SimpleNamespace(
+                    has_password=None,
+                    locked=True,
+                ),
+            ),
+            patch.object(ui, "confirm") as ask,
+            patch.object(ui.sshMng, "changeSystemUserPwd") as change,
+        ):
+            with self.assertRaises(ui.SecurityWizardError):
+                ui._set_password_if_missing("alice")
+
+        ask.assert_not_called()
+        change.assert_not_called()
+
+    def test_locked_missing_password_does_not_double_lock_after_change(self):
+        with (
+            patch.object(
+                ui,
+                "password_state",
+                side_effect=[
+                    SimpleNamespace(has_password=False, locked=True),
+                    SimpleNamespace(has_password=True, locked=True),
+                ],
+            ),
+            patch.object(ui, "confirm", return_value=True),
+            patch.object(
+                ui.sshMng,
+                "changeSystemUserPwd",
+                return_value=None,
+            ),
+            patch.object(ui.sshMng, "lockSystemUserPwd") as lock,
+        ):
+            ui._set_password_if_missing("alice")
+
+        lock.assert_not_called()
+
+    def test_unlocked_missing_password_is_locked_after_change(self):
+        with (
+            patch.object(
+                ui,
+                "password_state",
+                side_effect=[
+                    SimpleNamespace(has_password=False, locked=False),
+                    SimpleNamespace(has_password=True, locked=False),
+                ],
+            ),
+            patch.object(ui, "confirm", return_value=True),
+            patch.object(
+                ui.sshMng,
+                "changeSystemUserPwd",
+                return_value=None,
+            ),
+            patch.object(
+                ui.sshMng,
+                "lockSystemUserPwd",
+                return_value=None,
+            ) as lock,
+        ):
+            ui._set_password_if_missing("alice")
+
+        lock.assert_called_once_with("alice")
+
     def test_key_only_with_no_unix_password_does_not_call_passwd_lock(self):
         with (
             patch.object(ui, "_ensure_key"),

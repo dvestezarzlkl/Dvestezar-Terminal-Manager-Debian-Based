@@ -328,14 +328,24 @@ def _set_password_if_missing(username: str) -> None:
     state = password_state(username)
     if state.has_password is True:
         return
+    if state.has_password is None:
+        raise SecurityWizardError(
+            TXT_SECURITY_WIZARD_PASSWORD_UNKNOWN.format(user=username)
+        )
     if not confirm(TXT_SECURITY_WIZARD_SET_PASSWORD.format(user=username)):
         raise SecurityWizardError(TXT_SECURITY_WIZARD_CANCELLED)
     error = sshMng.changeSystemUserPwd(username)
     if error:
         raise SecurityWizardError(str(error))
-    error = sshMng.lockSystemUserPwd(username)
-    if error:
-        raise SecurityWizardError(str(error))
+
+    # changeSystemUserPwd preserves an existing LOCK.  Only add a lock when
+    # the account was previously unlocked/no-password and the new password is
+    # currently live; this avoids redundant passwd -l calls on locked users.
+    changed = password_state(username)
+    if changed.locked is not True:
+        error = sshMng.lockSystemUserPwd(username)
+        if error:
+            raise SecurityWizardError(str(error))
 
 
 def _prepare_password_totp(username: str) -> None:
