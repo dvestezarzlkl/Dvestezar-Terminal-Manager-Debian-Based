@@ -68,6 +68,8 @@ jobs:
             libs/app/runtime_lock.py \
             libs/app/menus/app_30_ssh/headless.py \
             libs/app/menus/app_30_ssh/hub_provider.py \
+            libs/app/menus/app_30_ssh/lng/default.py \
+            libs/app/menus/app_30_ssh/lng/cs-CZ.py \
             libs/app/menus/app_30_ssh/security_policy.py \
             libs/app/menus/app_30_ssh/security_summary.py \
             libs/app/menus/app_30_ssh/security_profiles.py \
