@@ -904,7 +904,7 @@ def _remove_regular(path: Path) -> None:
     path.unlink()
 
 
-def _candidate(
+def candidate_config(
     username: str,
     policy: UserAccessPolicy,
     *,
@@ -967,7 +967,7 @@ def apply_policy(
             "Password OFF requires at least one authorized SSH key."
         )
 
-    candidate = _candidate(
+    candidate = candidate_config(
         name,
         normalized,
         paths=paths,
@@ -1074,7 +1074,7 @@ def live_status(
 ) -> str:
     name = _validate_username(username)
     try:
-        candidate = _candidate(
+        candidate = candidate_config(
             name,
             policy,
             paths=paths,
