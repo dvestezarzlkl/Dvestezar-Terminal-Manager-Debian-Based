@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "commit_message": "Align SSH audit tests with OK and OK+ semantics",
+  "replacements": [
+    {
+      "path": "tests/test_ssh_security_hub.py",
+      "old": "        self.assertEqual(summary.auth_compact, \"K:Y P:Y I:N M:any R:key\")\n        self.assertEqual(summary.risk, \"WARN\")\n",
+      "new": "        self.assertEqual(summary.auth_compact, \"K:Y P:Y I:N M:any R:key\")\n        self.assertEqual(summary.risk, \"OK\")\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security_hub.py",
+      "old": "    def test_legacy_required_pam_totp_is_warning_not_password_only_critical(self):\n",
+      "new": "    def test_legacy_required_pam_totp_is_secure_without_key(self):\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security_hub.py",
+      "old": "        self.assertEqual(summary.totp_state, \"ON\")\n        self.assertEqual(summary.risk, \"WARN\")\n        self.assertIn(\"required TOTP\", summary.risk_reason)\n\n    def test_required_pam_totp_without_usepam_does_not_downgrade_critical(self):\n",
+      "new": "        self.assertEqual(summary.totp_state, \"ON\")\n        self.assertEqual(summary.risk, \"OK\")\n        self.assertEqual(summary.risk_reason, \"\")\n\n    def test_cidr_hardened_password_totp_is_ok_plus(self):\n        state = _state(\n            \"legacy-admin\",\n            keys=0,\n            password=PasswordState(\"P\", True, False),\n            totp=TotpState(True, True, True, True, True, True),\n            ssh=SshEffectiveConfig(\n                permit_root_login=\"\",\n                password_authentication=\"yes\",\n                pubkey_authentication=\"no\",\n                kbd_interactive_authentication=\"yes\",\n                authentication_methods=\"any\",\n                use_pam=\"yes\",\n            ),\n        )\n        summary = summarize_account(state, source_restricted=True)\n        self.assertEqual(summary.totp_state, \"ON\")\n        self.assertEqual(summary.risk, \"OK+\")\n        self.assertIn(\"CIDR\", summary.risk_reason)\n\n    def test_locked_root_key_with_cidr_is_ok_plus(self):\n        state = _state(\n            \"root\",\n            uid0=True,\n            ssh=SshEffectiveConfig(\n                permit_root_login=\"yes\",\n                password_authentication=\"yes\",\n                pubkey_authentication=\"yes\",\n                kbd_interactive_authentication=\"yes\",\n                authentication_methods=\"any\",\n                use_pam=\"yes\",\n            ),\n        )\n        summary = summarize_account(state, source_restricted=True)\n        self.assertEqual(summary.password_state, \"LOCK\")\n        self.assertEqual(summary.risk, \"OK+\")\n\n    def test_required_pam_totp_without_usepam_does_not_downgrade_critical(self):\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security_hub.py",
+      "old": "    def test_central_list_rejects_unknown_risk_filter(self):\n",
+      "new": "    def test_central_list_accepts_ok_plus_filter(self):\n        cursor = _Cursor()\n        self._bind(cursor)\n        rows = self.db.list_ssh_security_accounts(\"ok+\")\n        self.assertEqual(rows, ())\n        sql, params = cursor.execute_calls[-1]\n        self.assertIn(\"a.risk=%s\", sql)\n        self.assertEqual(params, (\"OK+\",))\n\n    def test_central_list_rejects_unknown_risk_filter(self):\n",
+      "expected": 1
+    }
+  ]
+}
