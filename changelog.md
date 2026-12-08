@@ -2,6 +2,7 @@
 
 ## v2.23.0
 
+- UX spuštění `sys_apps` bez root oprávnění skončí okamžitě s jasnou hláškou a doporučením `sudo sys_apps`; kontrola proběhne před načtením konfigurace a loggeru, takže už nevznikne zavádějící traceback na `/var/log/jb_sys_apps/app.log`.
 - FIX JBLibs 1.2.46: nejstarší SFTP značky `# BEGIN/END SYS_APPS SFTP <user>` jsou podporované společným SSHD backendem. Již vnořená SSH politika je pending a její explicitní Apply ji oddělí bez změny SFTP pravidel. Následný SFTP Apply migruje starý marker na aktuální backend bez duplicit; odstranění vnějšího bloku s vnořenou politikou je odmítnuté. Update sám live konfiguraci nemění.
 - FIX JBLibs 1.2.45: per-user SSH access policy probe ověřuje direktivu přímo v `Match` scope. OpenSSH 7.6 používá `KbdInteractiveAuthentication` uvnitř Match a globální `ChallengeResponseAuthentication` již neovlivní vyhodnocení efektivního příznaku. Zachován rollback; odmítnutí kandidáta backendem se vrátí jako standardní chyba menu bez tracebacku.
 - HOTFIX SSH access policy Preview uses the same default runtime paths and runner as Apply/live status; regression tests exercise the real Preview callback with both modern and legacy keyboard-interactive directives.

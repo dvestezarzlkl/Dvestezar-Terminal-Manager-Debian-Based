@@ -1,6 +1,11 @@
 #!/usr/bin/env python3.10
 from datetime import datetime
+import os
 import sys
+
+if os.geteuid() != 0:
+    print("SysApps vyžaduje oprávnění root. Spusťte: sudo sys_apps", file=sys.stderr)
+    sys.exit(1)
 
 # Headless collector must be selected before terminal imports and the menu lock.
 if "--hub-sync" in sys.argv[1:]:

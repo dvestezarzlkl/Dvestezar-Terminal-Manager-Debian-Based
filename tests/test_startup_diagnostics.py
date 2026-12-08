@@ -24,6 +24,15 @@ class StartupDiagnosticsContractTests(unittest.TestCase):
         self.assertNotIn("sleep(2)", source)
         self.assertNotIn("Startup splash delay", source)
 
+    def test_non_root_guard_precedes_config_and_logging(self) -> None:
+        source = (ROOT / "venv_run.py").read_text(encoding="utf-8")
+        guard = "if os.geteuid() != 0:"
+        message = "SysApps vyžaduje oprávnění root. Spusťte: sudo sys_apps"
+        self.assertIn(guard, source)
+        self.assertIn(message, source)
+        self.assertLess(source.index(guard), source.index("import libs.app.cfg as cfg"))
+        self.assertLess(source.index(guard), source.index("getLogger(__name__)"))
+
     def test_menu_boss_logs_startup_phases(self) -> None:
         source = (ROOT / "libs/app/menus/menuBoss.py").read_text(encoding="utf-8")
         for marker in (
