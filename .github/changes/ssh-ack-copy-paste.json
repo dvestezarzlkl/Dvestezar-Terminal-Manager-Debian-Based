@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "commit_message": "Show SSH port and copy-paste ACK commands",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/ssh_menu.py",
+      "old": "from libs.JBLibs.systemUserManager import sshUsers,sshUser,listKeyRow\n\n_sshManager = None\n\nclass ssh_menu(menuX):\n    _mData :'sshMenu_data' = None\n    appTitle:str = TXT_MAIN_NAME\n    titleDisableURL:bool = True\n    titleDisableSSLStatus:bool = True\n    titleShowMyIP:bool = True\n    titleShowTime:bool = True\n",
+      "new": "from libs.JBLibs.c_menu import c_menu_block_items\nfrom libs.JBLibs.ssh_security import get_ssh_ports\nfrom libs.JBLibs.systemUserManager import sshUsers,sshUser,listKeyRow\n\n_sshManager = None\n\n\ndef ssh_port_label() -> str:\n    ports = get_ssh_ports()\n    return \", \".join(str(port) for port in ports) if ports else TXT_ADMIN_UNKNOWN\n\n\nclass ssh_menu(menuX):\n    _mData :'sshMenu_data' = None\n    appTitle:str = TXT_MAIN_NAME\n    titleDisableURL:bool = True\n    titleDisableSSLStatus:bool = True\n    titleShowMyIP:bool = True\n    titleShowTime:bool = True\n\n    def _setAppHeader(\n        self,\n        menuName=\"\",\n        menuTitle=\"\",\n        subItems=None,\n        systemUser=None,\n        port=None,\n        breadCrumbs=None,\n        instanceTitle=None,\n    ) -> None:\n        items = c_menu_block_items([\n            (TXT_SSH_PORT, ssh_port_label()),\n        ])\n        if subItems:\n            items.extend(subItems)\n        return super()._setAppHeader(\n            menuName,\n            menuTitle,\n            items,\n            systemUser,\n            port,\n            breadCrumbs,\n            instanceTitle,\n        )\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "from __future__ import annotations\n\nfrom math import ceil\nfrom time import time\n",
+      "new": "from __future__ import annotations\n\nfrom ipaddress import IPv4Address\nfrom math import ceil\nfrom time import time\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "from libs.JBLibs.helper import loadLng\nloadLng()\n",
+      "new": "from libs.JBLibs.helper import getInterfaces, loadLng\nloadLng()\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "from libs.JBLibs.ssh_security import (\n    authorized_key_count,\n    inspect_admin_accounts,\n    password_state,\n    totp_state,\n)\n",
+      "new": "from libs.JBLibs.ssh_security import (\n    authorized_key_count,\n    get_ssh_ports,\n    inspect_admin_accounts,\n    password_state,\n    totp_state,\n)\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "def _wait_ack(\n    username: str,\n    token: str,\n    expires_at: float,\n    *,\n    path,\n) -> bool:\n    initial = max(0, ceil(expires_at - time()))\n    print(TXT_SECURITY_WIZARD_ACK.format(\n        user=username,\n        token=token,\n        seconds=initial,\n    ))\n    savePos()\n",
+      "new": "def _ack_remote_command(username: str, token: str) -> str:\n    prefix = \"\" if username == \"root\" else \"sudo \"\n    return f\"{prefix}sys_apps ssh-ack {token}\"\n\n\ndef _ack_auth_variants(profile: str) -> tuple[tuple[str, tuple[str, ...]], ...]:\n    if profile == PROFILE_PASSWORD_TOTP:\n        return ((\n            \"PWD+TOTP\",\n            (\n                \"-o\", \"PubkeyAuthentication=no\",\n                \"-o\", \"PreferredAuthentications=keyboard-interactive\",\n            ),\n        ),)\n    if profile == PROFILE_KEY_ONLY:\n        return ((\n            \"KEY\",\n            (\n                \"-o\", \"PreferredAuthentications=publickey\",\n            ),\n        ),)\n    if profile == PROFILE_PASSWORD_TOTP_OR_KEY:\n        return (\n            (\n                \"PWD+TOTP\",\n                (\n                    \"-o\", \"PubkeyAuthentication=no\",\n                    \"-o\", \"PreferredAuthentications=keyboard-interactive\",\n                ),\n            ),\n            (\n                \"KEY\",\n                (\n                    \"-o\", \"PreferredAuthentications=publickey\",\n                ),\n            ),\n        )\n    return ((\"SSH\", ()),)\n\n\ndef _ssh_ack_commands(\n    username: str,\n    token: str,\n    profile: str,\n) -> tuple[tuple[str, str], ...]:\n    ports = get_ssh_ports()\n    if not ports:\n        return ()\n\n    addresses: list[tuple[str, str]] = []\n    seen: set[tuple[str, str]] = set()\n    for interface in getInterfaces():\n        name = str(getattr(interface, \"name\", \"\") or \"\").strip()\n        ipv4 = str(getattr(interface, \"ipv4\", \"\") or \"\").strip()\n        if not name or not ipv4:\n            continue\n        try:\n            address = IPv4Address(ipv4)\n        except ValueError:\n            continue\n        if address.is_loopback or address.is_unspecified:\n            continue\n        item = (name, str(address))\n        if item not in seen:\n            seen.add(item)\n            addresses.append(item)\n\n    remote = _ack_remote_command(username, token)\n    variants = _ack_auth_variants(profile)\n    multiple_variants = len(variants) > 1\n    multiple_ports = len(ports) > 1\n    commands: list[tuple[str, str]] = []\n    for interface, address in addresses:\n        for port in ports:\n            for variant, auth_options in variants:\n                parts = [\n                    \"ssh\",\n                    \"-t\",\n                    \"-o\", \"ControlMaster=no\",\n                    \"-o\", \"ControlPath=none\",\n                    *auth_options,\n                    \"-p\", str(port),\n                    f\"{username}@{address}\",\n                    f'\"{remote}\"',\n                ]\n                label = interface\n                if multiple_ports:\n                    label += f\":{port}\"\n                if multiple_variants:\n                    label += f\" / {variant}\"\n                commands.append((label, \" \".join(parts)))\n    return tuple(commands)\n\n\ndef _wait_ack(\n    username: str,\n    token: str,\n    expires_at: float,\n    *,\n    profile: str,\n    path,\n) -> bool:\n    initial = max(0, ceil(expires_at - time()))\n    print(TXT_SECURITY_WIZARD_ACK.format(\n        user=username,\n        ack_command=_ack_remote_command(username, token),\n        seconds=initial,\n    ))\n    commands = _ssh_ack_commands(username, token, profile)\n    if commands:\n        print(TXT_SECURITY_WIZARD_ACK_COMMANDS)\n        for label, command in commands:\n            print(f\"    {label}: {command}\")\n        print()\n    savePos()\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "            acknowledge=lambda token, expires: _wait_ack(\n                username,\n                token,\n                expires,\n                path=UserAccessPolicyPaths().pending_ack,\n            ),\n",
+      "new": "            acknowledge=lambda token, expires: _wait_ack(\n                username,\n                token,\n                expires,\n                profile=profile,\n                path=UserAccessPolicyPaths().pending_ack,\n            ),\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "            acknowledge=lambda token, expires: _wait_ack(\n                \"root\",\n                token,\n                expires,\n                path=SshSecurityPaths().pending_ack,\n            ),\n",
+      "new": "            acknowledge=lambda token, expires: _wait_ack(\n                \"root\",\n                token,\n                expires,\n                profile=PROFILE_KEY_ONLY,\n                path=SshSecurityPaths().pending_ack,\n            ),\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security_wizard.py",
+      "old": "from libs.app.menus.app_30_ssh import menu_security_wizard as ui\nfrom libs.app.menus.app_30_ssh import security_wizard as plan\n",
+      "new": "from libs.app.menus.app_30_ssh import menu_security_wizard as ui\nfrom libs.app.menus.app_30_ssh import security_wizard as plan\nfrom libs.app.menus.app_30_ssh import ssh_menu as ssh_menu_module\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security_wizard.py",
+      "old": "class SecurityWizardMenuTests(unittest.TestCase):\n",
+      "new": "class SecurityWizardAckCommandTests(unittest.TestCase):\n    def test_shared_ssh_port_label_uses_resolver(self):\n        with patch.object(\n            ssh_menu_module,\n            \"get_ssh_ports\",\n            return_value=(22, 2222),\n        ):\n            self.assertEqual(ssh_menu_module.ssh_port_label(), \"22, 2222\")\n\n    def test_password_totp_ack_commands_are_copy_paste_ready(self):\n        interfaces = [\n            SimpleNamespace(name=\"enp0s3\", ipv4=\"192.168.88.11\"),\n            SimpleNamespace(name=\"tun0\", ipv4=\"10.8.88.1\"),\n            SimpleNamespace(name=\"lo\", ipv4=\"127.0.0.1\"),\n        ]\n        with (\n            patch.object(ui, \"get_ssh_ports\", return_value=(22,)),\n            patch.object(ui, \"getInterfaces\", return_value=interfaces),\n        ):\n            rows = ui._ssh_ack_commands(\n                \"dvestezar\",\n                \"53823FD8\",\n                PROFILE_PASSWORD_TOTP,\n            )\n\n        self.assertEqual(len(rows), 2)\n        self.assertEqual(rows[0][0], \"enp0s3\")\n        self.assertIn(\"-p 22 dvestezar@192.168.88.11\", rows[0][1])\n        self.assertIn(\"PreferredAuthentications=keyboard-interactive\", rows[0][1])\n        self.assertIn('\"sudo sys_apps ssh-ack 53823FD8\"', rows[0][1])\n        self.assertEqual(rows[1][0], \"tun0\")\n        self.assertIn(\"dvestezar@10.8.88.1\", rows[1][1])\n\n    def test_combined_profile_prints_both_authentication_paths(self):\n        interfaces = [\n            SimpleNamespace(name=\"enp0s3\", ipv4=\"192.168.88.11\"),\n        ]\n        with (\n            patch.object(ui, \"get_ssh_ports\", return_value=(22,)),\n            patch.object(ui, \"getInterfaces\", return_value=interfaces),\n        ):\n            rows = ui._ssh_ack_commands(\n                \"alice\",\n                \"ABC123\",\n                PROFILE_PASSWORD_TOTP_OR_KEY,\n            )\n\n        self.assertEqual(\n            [label for label, _command in rows],\n            [\"enp0s3 / PWD+TOTP\", \"enp0s3 / KEY\"],\n        )\n        self.assertIn(\"keyboard-interactive\", rows[0][1])\n        self.assertIn(\"PreferredAuthentications=publickey\", rows[1][1])\n\n    def test_root_ack_command_does_not_add_sudo(self):\n        self.assertEqual(\n            ui._ack_remote_command(\"root\", \"ABC123\"),\n            \"sys_apps ssh-ack ABC123\",\n        )\n\n\nclass SecurityWizardMenuTests(unittest.TestCase):\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/cs-CZ.py",
+      "old": "TXT_SECURITY_WIZARD_ACK = \"SSH politika pro {user} byla změněna. Otevřete NOVÉ SSH připojení jednou ze zamýšlených autentizačních cest a spusťte:\\n\\n    sudo sys_apps ssh-ack {token}\\n\\nRollback zůstává aktivní {seconds} s.\"\n",
+      "new": "TXT_SECURITY_WIZARD_ACK = \"SSH politika pro {user} byla změněna. Otevřete NOVÉ SSH připojení jednou ze zamýšlených autentizačních cest. Po přihlášení lze potvrdit ručně:\\n\\n    {ack_command}\\n\\nRollback zůstává aktivní {seconds} s.\"\nTXT_SECURITY_WIZARD_ACK_COMMANDS = \"Copy/paste příkazy pro nové SSH připojení a potvrzení:\"\nTXT_SSH_PORT = \"SSH port\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/default.py",
+      "old": "TXT_SECURITY_WIZARD_ACK = \"SSH policy changed for {user}. Open a NEW SSH connection through one of the intended authentication paths and run:\\n\\n    sudo sys_apps ssh-ack {token}\\n\\nRollback remains armed for {seconds}s.\"\n",
+      "new": "TXT_SECURITY_WIZARD_ACK = \"SSH policy changed for {user}. Open a NEW SSH connection through one of the intended authentication paths. After login, manual confirmation is:\\n\\n    {ack_command}\\n\\nRollback remains armed for {seconds}s.\"\nTXT_SECURITY_WIZARD_ACK_COMMANDS = \"Copy/paste commands for a new SSH connection and acknowledgement:\"\nTXT_SSH_PORT = \"SSH port\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "- Unix password prerequisite handling is tri-state. `JBLibs.ssh_security.password_state()` distinguishes confirmed hash / confirmed no hash / unknown even for `L/LK`; the wizard may offer password creation only for explicit `has_password=False`. `None` must fail closed without changing credentials. A password change that preserves an existing LOCK must not be followed by a redundant second `passwd -l`.\n",
+      "new": "- Unix password prerequisite handling is tri-state. `JBLibs.ssh_security.password_state()` distinguishes confirmed hash / confirmed no hash / unknown even for `L/LK`; the wizard may offer password creation only for explicit `has_password=False`. `None` must fail closed without changing credentials. A password change that preserves an existing LOCK must not be followed by a redundant second `passwd -l`.\n- SSH port display and guarded ACK command generation share `JBLibs.ssh_security.get_ssh_ports()`; do not duplicate port detection. The SSH base menu adds the resolved port(s) to every SSH header. Security-wizard ACK output should provide copy/paste fresh-transport commands for each detected non-loopback IPv4 interface, force the authentication path appropriate to the selected profile, disable connection multiplexing, and keep the raw `sys_apps ssh-ack` command as fallback.\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/cfg.py",
+      "old": "VERSION = \"2.25.1\"",
+      "new": "VERSION = \"2.25.2\"",
+      "expected": 1
+    },
+    {
+      "path": "release.json",
+      "old": "\"version\": \"2.25.1\"",
+      "new": "\"version\": \"2.25.2\"",
+      "expected": 1
+    },
+    {
+      "path": "readme.md",
+      "old": "v2.25.1",
+      "new": "v2.25.2",
+      "expected": 1
+    },
+    {
+      "path": "readme_en.md",
+      "old": "v2.25.1",
+      "new": "v2.25.2",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "# Changelog\n\n## v2.25.1\n",
+      "new": "# Changelog\n\n## v2.25.2\n\n- UX všechny SSH obrazovky zobrazují port(y) SSH ze sdíleného read-only resolveru JBLibs 1.2.50; wizard používá tentýž zdroj, takže port se nedetekuje podruhé ani nepřenáší přes skrytý UI stav.\n- UX guarded SSH wizard při čekání na ACK vypíše hotové copy/paste one-linery pro všechny detekované non-loopback IPv4 interface a SSH porty. Příkaz otevře nový transport bez multiplexingu a rovnou spustí `sys_apps ssh-ack`; pro PASSWORD+TOTP vynutí keyboard-interactive, pro KEY ONLY publickey a kombinovaný profil nabízí obě cesty. Root varianta nepřidává zbytečné `sudo`.\n\n## v2.25.1\n",
+      "expected": 1
+    }
+  ]
+}
