@@ -292,8 +292,8 @@ class UserAccessPolicyTests(unittest.TestCase):
                 patch.object(
                     uap.sshd_cfg,
                     "detect_keyboard_interactive_directive",
-                    return_value="ChallengeResponseAuthentication",
-                ),
+                    return_value="KbdInteractiveAuthentication",
+                ) as probe,
             ):
                 rendered = uap.candidate_config(
                     "alice",
@@ -302,8 +302,9 @@ class UserAccessPolicyTests(unittest.TestCase):
                     runner=lambda *args, **kwargs: None,
                 )
 
-        self.assertIn("ChallengeResponseAuthentication no", rendered)
-        self.assertNotIn("KbdInteractiveAuthentication", rendered)
+        self.assertIn("KbdInteractiveAuthentication no", rendered)
+        self.assertNotIn("ChallengeResponseAuthentication", rendered)
+        self.assertTrue(probe.call_args.kwargs["match_scope"])
 
     def test_validate_independent_password_and_key_cidr_axes(self):
         policy = uap.UserAccessPolicy(
@@ -372,22 +373,25 @@ class UserAccessPolicyTests(unittest.TestCase):
     def _legacy_runner(args, check=False, timeout=20):
         if args and args[0] == "systemctl":
             return SimpleNamespace(returncode=0, stdout="", stderr="")
-        if "-t" in args:
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
-        if "-T" in args:
+        if "-t" in args or "-T" in args:
             cfg = Path(args[args.index("-f") + 1])
+            content = cfg.read_text(encoding="utf-8")
+            # OpenSSH 7.6: ChallengeResponseAuthentication is global-only;
+            # KbdInteractiveAuthentication may be overridden inside Match.
+            if "    ChallengeResponseAuthentication " in content:
+                return SimpleNamespace(
+                    returncode=255, stdout="",
+                    stderr="Directive not allowed within a Match block",
+                )
+            if "-t" in args:
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
             if cfg.name.startswith(".jb-sshd-cap-"):
-                content = cfg.read_text(encoding="utf-8")
-                if content.startswith("KbdInteractiveAuthentication no"):
-                    return SimpleNamespace(
-                        returncode=255,
-                        stdout="",
-                        stderr="Bad configuration option",
-                    )
+                disabled = "Match all\n    KbdInteractiveAuthentication no\n" in content
                 return SimpleNamespace(
                     returncode=0,
                     stdout=(
-                        "challengeresponseauthentication no\n"
+                        f"kbdinteractiveauthentication {'no' if disabled else 'yes'}\n"
+                        "challengeresponseauthentication yes\n"
                         "passwordauthentication yes\n"
                         "pubkeyauthentication yes\n"
                         "authenticationmethods any\n"
@@ -397,7 +401,8 @@ class UserAccessPolicyTests(unittest.TestCase):
             return SimpleNamespace(
                 returncode=0,
                 stdout=(
-                    "challengeresponseauthentication no\n"
+                    "kbdinteractiveauthentication no\n"
+                    "challengeresponseauthentication yes\n"
                     "passwordauthentication no\n"
                     "pubkeyauthentication yes\n"
                     "authenticationmethods any\n"
@@ -437,8 +442,40 @@ class UserAccessPolicyTests(unittest.TestCase):
                 "# BEGIN SysApps managed SSHD: user-access:alice",
                 rendered,
             )
-            self.assertIn("ChallengeResponseAuthentication no", rendered)
+            self.assertIn("KbdInteractiveAuthentication no", rendered)
+            self.assertNotIn("ChallengeResponseAuthentication no", rendered)
             self.assertFalse(paths.sshd_dir.exists())
+
+    def test_backend_validation_error_is_domain_error_and_restores_main(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            paths.sshd_main.parent.mkdir(parents=True)
+            original = "Port 22\nPasswordAuthentication yes\n"
+            paths.sshd_main.write_text(original, encoding="utf-8")
+            policy = uap.UserAccessPolicy(
+                password=uap.AccessAxisPolicy(uap.MODE_OFF),
+                public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+            )
+
+            def runner(args, check=False, timeout=20):
+                if "-t" in args:
+                    cfg = Path(args[args.index("-f") + 1])
+                    if "BEGIN SysApps managed SSHD" in cfg.read_text(encoding="utf-8"):
+                        return SimpleNamespace(
+                            returncode=255, stdout="", stderr="Rejected candidate",
+                        )
+                return self._legacy_runner(args, check=check, timeout=timeout)
+
+            with (
+                patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+                patch.object(uap, "totp_user_enabled", return_value=False),
+                patch.object(uap, "authorized_key_count", return_value=1),
+                patch.object(uap, "_reload_sshd") as reload,
+            ):
+                with self.assertRaisesRegex(uap.UserAccessPolicyError, "Rejected candidate"):
+                    uap.apply_policy("alice", policy, paths=paths, runner=runner)
+                reload.assert_not_called()
+            self.assertEqual(paths.sshd_main.read_text(encoding="utf-8"), original)
 
     def test_dropin_backend_uses_modular_file_and_cleans_legacy_v1(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -576,7 +613,7 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
         for policy, source, password_line in policies:
             for backend, directive in (
                 ("dropin", "KbdInteractiveAuthentication"),
-                ("main", "ChallengeResponseAuthentication"),
+                ("main", "KbdInteractiveAuthentication"),
             ):
                 with (
                     self.subTest(backend=backend, source=source),
@@ -613,6 +650,7 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
                     self.assertIn(screen._backend_label(backend), rendered)
                     probe.assert_called_once()
                     self.assertIs(probe.call_args.kwargs["runner"], uap._run)
+                    self.assertTrue(probe.call_args.kwargs["match_scope"])
                     pause.assert_called_once()
 
     def test_direct_key_sources_use_shared_ip_editor(self):
