@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from libs.app.self_updater import ApplicationUpdater, UpdateReport
+from libs.app.self_updater import ApplicationUpdater, ReleaseTarget, UpdateReport
 
 
 class SelfUpdaterTests(unittest.TestCase):
@@ -18,6 +18,10 @@ class SelfUpdaterTests(unittest.TestCase):
         self.default_state_path = self.updater.plugins.state_path
         self.updater.plugins.catalog_path = self.root / "pluginy.jsonc"
         self.updater.plugins.state_path = self.root / "plugins.jsonc"
+        (self.root / "release.json").write_text(
+            '{"format":1,"version":"2.24.0"}\n',
+            encoding="utf-8",
+        )
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
@@ -139,14 +143,17 @@ class SelfUpdaterTests(unittest.TestCase):
             self.updater.plugins.plugin_path({"adr_name": "../app_50_private"})
         )
 
-    def test_update_availability_uses_only_ls_remote_for_current_main(self) -> None:
+    def test_update_availability_uses_only_ls_remote_for_current_release(self) -> None:
         (self.root / ".git").mkdir()
         local_head = "a" * 40
         commands = []
 
         def capture(cmd, **kwargs):
             commands.append(list(cmd))
-            return 0, f"{local_head}\trefs/heads/main"
+            return 0, (
+                f"{local_head}\trefs/heads/main\n"
+                f"{local_head}\trefs/tags/sys-apps-v2.24.0"
+            )
 
         with patch.object(self.updater, "_head", return_value=local_head), patch.object(
             self.updater, "_capture", side_effect=capture
@@ -154,30 +161,37 @@ class SelfUpdaterTests(unittest.TestCase):
             result = self.updater.check_availability(cache_ttl=0)
 
         self.assertEqual(result.state, "current")
-        self.assertEqual(result.status_text, "up to date")
-        self.assertEqual(
-            commands[0][-4:],
-            ["ls-remote", "--heads", "origin", "refs/heads/main"],
-        )
+        self.assertEqual(result.status_text, "up to date (2.24.0)")
         command_text = " ".join(commands[0])
+        self.assertIn("ls-remote --refs origin", command_text)
+        self.assertIn("refs/heads/main", command_text)
+        self.assertIn("refs/tags/sys-apps-v*", command_text)
         self.assertNotIn(" pull ", f" {command_text} ")
         self.assertNotIn(" fetch ", f" {command_text} ")
         self.assertNotIn(" submodule ", f" {command_text} ")
 
-    def test_update_availability_reports_remote_difference(self) -> None:
+    def test_update_availability_reports_newer_release_version(self) -> None:
         (self.root / ".git").mkdir()
         local_head = "a" * 40
-        remote_head = "b" * 40
+        remote_head = "c" * 40
+        release_head = "b" * 40
+        output = (
+            f"{remote_head}\trefs/heads/main\n"
+            f"{release_head}\trefs/tags/sys-apps-v2.25.0"
+        )
         with patch.object(self.updater, "_head", return_value=local_head), patch.object(
             self.updater,
             "_capture",
-            return_value=(0, f"{remote_head}\trefs/heads/main"),
+            return_value=(0, output),
         ):
             result = self.updater.check_availability(cache_ttl=0)
 
         self.assertEqual(result.state, "available")
-        self.assertEqual(result.status_text, "update available")
+        self.assertEqual(result.status_text, "2.24.0 -> 2.25.0")
         self.assertEqual(result.remote_head, remote_head)
+        self.assertEqual(result.remote_version, "2.25.0")
+        self.assertEqual(result.remote_tag, "sys-apps-v2.25.0")
+        self.assertTrue(result.development_ahead)
 
     def test_update_availability_failure_is_nonfatal_unknown(self) -> None:
         (self.root / ".git").mkdir()
@@ -194,10 +208,14 @@ class SelfUpdaterTests(unittest.TestCase):
         (self.root / ".git").mkdir()
         local_head = "a" * 40
         remote_head = "b" * 40
+        output = (
+            f"{remote_head}\trefs/heads/main\n"
+            f"{remote_head}\trefs/tags/sys-apps-v2.25.0"
+        )
         with patch.object(self.updater, "_head", return_value=local_head), patch.object(
             self.updater,
             "_capture",
-            return_value=(0, f"{remote_head}\trefs/heads/main"),
+            return_value=(0, output),
         ):
             first = self.updater.check_availability(cache_ttl=300)
 
@@ -211,6 +229,129 @@ class SelfUpdaterTests(unittest.TestCase):
         self.assertEqual(first.state, "available")
         self.assertEqual(second.state, "available")
         self.assertTrue(second.cached)
+
+    def test_update_availability_marks_development_ahead_without_offering_it(self) -> None:
+        (self.root / ".git").mkdir()
+        release_head = "a" * 40
+        remote_main = "b" * 40
+        output = (
+            f"{remote_main}\trefs/heads/main\n"
+            f"{release_head}\trefs/tags/sys-apps-v2.24.0"
+        )
+        with patch.object(self.updater, "_head", return_value=release_head), patch.object(
+            self.updater, "_capture", return_value=(0, output)
+        ):
+            result = self.updater.check_availability(cache_ttl=0)
+
+        self.assertEqual(result.state, "current")
+        self.assertTrue(result.development_ahead)
+        self.assertIn("development ahead", result.status_text)
+
+    def test_main_update_fetches_and_fast_forwards_exact_release(self) -> None:
+        before = "a" * 40
+        target_sha = "b" * 40
+        target = ReleaseTarget(
+            version="2.25.0",
+            sha=target_sha,
+            tag="sys-apps-v2.25.0",
+        )
+        captures = []
+
+        def capture(cmd, **kwargs):
+            captures.append(list(cmd))
+            if cmd[:2] == ["git", "rev-parse"]:
+                return 0, target_sha
+            if cmd[:3] == ["git", "merge-base", "--is-ancestor"]:
+                return 0, ""
+            return 0, ""
+
+        with patch.object(
+            self.updater,
+            "_head",
+            side_effect=[before, target_sha],
+        ), patch.object(
+            self.updater,
+            "_read_release_version",
+            side_effect=["2.24.0", "2.25.0"],
+        ), patch.object(
+            self.updater,
+            "_query_remote_release",
+            return_value=(0, "", "c" * 40, target),
+        ), patch.object(
+            self.updater,
+            "_capture",
+            side_effect=capture,
+        ), patch.object(
+            self.updater,
+            "_run_live",
+            return_value=True,
+        ) as run_live:
+            self.assertTrue(self.updater._update_main_repository())
+
+        live_commands = [call.args[1] for call in run_live.call_args_list]
+        self.assertTrue(any("fetch" in cmd for cmd in live_commands))
+        self.assertIn(
+            ["git", "-c", "submodule.recurse=false", "merge", "--ff-only", target_sha],
+            live_commands,
+        )
+        self.assertTrue(self.updater.report.core_changed)
+
+    def test_main_update_refuses_release_downgrade(self) -> None:
+        target = ReleaseTarget(
+            version="2.25.0",
+            sha="b" * 40,
+            tag="sys-apps-v2.25.0",
+        )
+        with patch.object(self.updater, "_head", return_value="c" * 40), patch.object(
+            self.updater, "_read_release_version", return_value="2.26.0"
+        ), patch.object(
+            self.updater,
+            "_query_remote_release",
+            return_value=(0, "", "b" * 40, target),
+        ), patch.object(self.updater, "_run_live") as run_live:
+            self.assertFalse(self.updater._update_main_repository())
+
+        run_live.assert_not_called()
+        self.assertIn("refusing downgrade", self.updater.report.error or "")
+
+    def test_main_update_refuses_divergent_release_history(self) -> None:
+        before = "a" * 40
+        target_sha = "b" * 40
+        target = ReleaseTarget(
+            version="2.25.0",
+            sha=target_sha,
+            tag="sys-apps-v2.25.0",
+        )
+        merge_base_calls = 0
+
+        def capture(cmd, **kwargs):
+            nonlocal merge_base_calls
+            if cmd[:2] == ["git", "rev-parse"]:
+                return 0, target_sha
+            if cmd[:3] == ["git", "merge-base", "--is-ancestor"]:
+                merge_base_calls += 1
+                return 1, ""
+            return 0, ""
+
+        with patch.object(self.updater, "_head", return_value=before), patch.object(
+            self.updater, "_read_release_version", return_value="2.24.0"
+        ), patch.object(
+            self.updater,
+            "_query_remote_release",
+            return_value=(0, "", "c" * 40, target),
+        ), patch.object(
+            self.updater,
+            "_capture",
+            side_effect=capture,
+        ), patch.object(
+            self.updater,
+            "_run_live",
+            return_value=True,
+        ):
+            self.assertFalse(self.updater._update_main_repository())
+
+        self.assertEqual(merge_base_calls, 2)
+        self.assertIn("diverged", self.updater.report.error or "")
 
 
 if __name__ == "__main__":

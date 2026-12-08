@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.25.0
+
+- SAFE self-updater odděluje vývojový `main` od instalovatelného release. Startup přes read-only `git ls-remote --refs` porovnává lokální `release.json` s nejnovějším immutable lightweight tagem `sys-apps-vX.Y.Z`; v menu je vidět konkrétní přechod verze a případný stav `development ahead`.
+- UPDATE samotný už nepoužívá `git pull` pohyblivého `main`. Fetchne přesný release tag, ověří jeho SHA a ancestry, povolí pouze fast-forward na release commit a odmítne downgrade i divergentní historii. Následný stávající submodule checkout použije gitlinky z tohoto přesného sys_apps commitu.
+- RELEASE nový `release.json` je explicitní release trigger. Po merge do `main` workflow znovu ověří metadata a updater testy a vytvoří neměnný lightweight tag `sys-apps-v2.25.0`; další commity v `main` bez změny release metadata nejsou klientům nabízené jako update.
+- BOOTSTRAP starší instalace získají 2.25.0 ještě jednou dosavadním updaterem; od restartu 2.25.0 už další core aktualizace používají výhradně release tag/SHA.
+
 ## v2.24.0
 
 - ADD v Administrator SSH security je cyan **Průvodce zabezpečením administrátorského účtu**. Nabízí idempotentní profily `PASSWORD + TOTP`, `KEY ONLY` a `PASSWORD + TOTP OR KEY`; nejdřív detekuje efektivní stav a prerequisite, již správný `OK` profil nabízí jen volitelné CIDR a při `OK+` končí bez mutace hláškou, že je vše správně nastaveno. U kombinovaného profilu lze password+TOTP a key omezit rozdílnými CIDR/source-listy. Apply používá stávající SSH backend a fresh-session ACK/rollback; root zůstává chráněný `KEY ONLY` případ.
