@@ -182,7 +182,7 @@ class SecurityWizardMenuTests(unittest.TestCase):
             for row in screen.menu
             if getattr(row, "choice", None) == "wizard"
         )
-        self.assertIs(item.call, ui.run_security_wizard)
+        self.assertIs(item.onSelect, ui.run_security_wizard)
 
 
 if __name__ == "__main__":
