@@ -64,8 +64,9 @@ Hlavní menu automaticky načte každý plugin, který obsahuje `menu.py`, takž
 - root používá existující detail uživatele, ale destruktivní user/sudo/dialout operace a stará nechráněná změna SSH politiky jsou pro root blokované
 - pojmenované sdílené IPv4/IPv6 CIDR seznamy (např. práce/domov/VPN) jsou od schema 013 centrálně verzované přes Hub s lokální cache, optimistic revision ochranou a explicitním `Sync now`; jejich synchronizace sama nikdy neaplikuje SSH ani UFW. Root source-policy zůstává key-only z allowlistu a mimo něj root SSH zakázané
 - root policy se aplikuje pouze přes `sshd -t` + `sshd -T -C`, předem aktivovaný systemd rollback a potvrzení z nového přímého root SSH spojení
-- volitelná instalace a per-user správa Google Authenticator/TOTP; aktivace používá izolovanou skupinu `jb-ssh-totp`, takže běžné SSH/SFTP účty zůstávají na původním PAM `common-auth`
-- administrátorský audit je tabulkový, stránkovaný po 25 a filtrovatelný; krátké stavy `LOCK/SET/NONE/N/A`, `K/P/I/M/R` a `OK/WARN/CRIT/UNK` dávají rychlý přehled bez duplicitního výpisu
+- cyan **Průvodce zabezpečením administrátorského účtu** nabízí idempotentní profily `PASSWORD + TOTP`, `KEY ONLY` a `PASSWORD + TOTP OR KEY`; kombinovaný profil může mít oddělené CIDR/source-listy pro password+TOTP a key. Již správný `OK` profil nabízí jen volitelné CIDR, `OK+` končí bez změny.
+- volitelná instalace a per-user správa Google Authenticator/TOTP zachovává historický `jb-ssh-totp` režim key+TOTP a přidává `jb-ssh-pwd-totp` pro password+TOTP; legacy globální `pam_google_authenticator.so` přes PAM include chain je rozpoznán bez nucené migrace
+- administrátorský audit je tabulkový, stránkovaný po 25 a filtrovatelný; krátké stavy `LOCK/SET/NONE/N/A`, `K/P/I/M/R` a `OK+/OK/WARN/CRIT/UNK` rozlišují bezpečný profil, CIDR hardening, drift a skutečně slabou login cestu
 - Unix password lze bezpečně zamknout/odemknout (`passwd -l/-u`) bez smazání SSH klíčů; změna hesla zachová existující `LOCK` a `passwd -d` se jako bezpečnostní akce nenabízí
 - SysApps Hub publikuje agregovaný health i schema 011 sanitizovaný per-user efektivní SSH inventář napříč hosty; neposílá key material, password hash, TOTP secret ani IP/CIDR allowlist
 - přehled systémových uživatelů relevantních pro SSH správu
