@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "commit_message": "Classify legacy PAM TOTP as enforced SSH MFA",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "def totp_label(state, required: bool | None = None) -> str:\n    if not state.package_installed or not state.pam_module_installed:\n        return \"OFF\"\n    if not state.user_secret_present:\n        return \"NONE\"\n    if not state.user_secret_safe:\n        return \"UNSAFE\"\n    if not state.pam_sshd_enabled:\n        return \"PAMOFF\"\n    if required is True:\n        return \"ON\"\n    return \"READY\"\n\n\ndef role_label(state: AdminAccountState) -> str:\n",
+      "new": "def totp_label(state, required: bool | None = None) -> str:\n    if not state.package_installed or not state.pam_module_installed:\n        return \"OFF\"\n    if not state.user_secret_present:\n        return \"NONE\"\n    if not state.user_secret_safe:\n        return \"UNSAFE\"\n    if not state.pam_sshd_enabled:\n        return \"PAMOFF\"\n    if required is True:\n        return \"ON\"\n    return \"READY\"\n\n\ndef _effective_totp_required(\n    state: AdminAccountState,\n    *,\n    managed_required: bool | None = None,\n) -> bool:\n    cfg = state.effective_ssh\n    if cfg is None or _yn(getattr(cfg, \"use_pam\", \"\")) != \"yes\":\n        return False\n    return managed_required is True or bool(\n        getattr(state.totp, \"pam_sshd_required\", False)\n    )\n\n\ndef role_label(state: AdminAccountState) -> str:\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "    has_live_password = (\n        state.password.has_password is True and state.password.locked is not True\n    )\n\n    if state.uid0:\n",
+      "new": "    has_live_password = (\n        state.password.has_password is True and state.password.locked is not True\n    )\n    effective_totp_required = _effective_totp_required(\n        state,\n        managed_required=totp_required,\n    )\n    totp_on = totp_label(state.totp, effective_totp_required) == \"ON\"\n\n    if state.uid0:\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "        if root_login == \"yes\" and password == \"yes\" and has_live_password:\n            return \"CRIT\", \"root password login is effectively available\"\n",
+      "new": "        if root_login == \"yes\" and password == \"yes\" and has_live_password:\n            if not totp_on:\n                return \"CRIT\", \"root password login is effectively available\"\n            return \"WARN\", \"root password path is protected by required TOTP\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "    if \"keyboard-interactive\" in methods and totp_label(\n        state.totp, totp_required\n    ) != \"ON\":\n",
+      "new": "    if \"keyboard-interactive\" in methods and not totp_on:\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "    if is_sudo and password == \"yes\" and has_live_password:\n        if state.authorized_keys < 1:\n            return \"CRIT\", \"sudo account is effectively password-only over SSH\"\n        return \"WARN\", \"sudo account can authenticate by password\"\n",
+      "new": "    if is_sudo and password == \"yes\" and has_live_password:\n        if totp_on:\n            if state.authorized_keys < 1:\n                return (\n                    \"WARN\",\n                    \"sudo account uses required TOTP but has no authorized SSH key\",\n                )\n            return \"WARN\", \"sudo password path is protected by required TOTP\"\n        if state.authorized_keys < 1:\n            return \"CRIT\", \"sudo account is effectively password-only over SSH\"\n        return \"WARN\", \"sudo account can authenticate by password\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "    cfg = state.effective_ssh\n    risk, reason = _risk(state, totp_required=totp_required)\n    return AdminSecuritySummary(\n",
+      "new": "    cfg = state.effective_ssh\n    effective_totp_required = _effective_totp_required(\n        state,\n        managed_required=totp_required,\n    )\n    risk, reason = _risk(state, totp_required=totp_required)\n    return AdminSecuritySummary(\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "        totp_state=totp_label(state.totp, totp_required),\n",
+      "new": "        totp_state=totp_label(state.totp, effective_totp_required),\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security_hub.py",
+      "old": "                kbd_interactive_authentication=\"yes\",\n                authentication_methods=\"publickey,keyboard-interactive:pam\",\n            ),\n",
+      "new": "                kbd_interactive_authentication=\"yes\",\n                authentication_methods=\"publickey,keyboard-interactive:pam\",\n                use_pam=\"yes\",\n            ),\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security_hub.py",
+      "old": "        self.assertEqual(summary.totp_state, \"ON\")\n        self.assertEqual(summary.risk, \"OK\")\n\n\nclass SshSecurityCollectorTests(unittest.TestCase):\n",
+      "new": "        self.assertEqual(summary.totp_state, \"ON\")\n        self.assertEqual(summary.risk, \"OK\")\n\n    def test_legacy_required_pam_totp_is_warning_not_password_only_critical(self):\n        state = _state(\n            \"legacy-admin\",\n            keys=0,\n            password=PasswordState(\"P\", True, False),\n            totp=TotpState(True, True, True, True, True, True),\n            ssh=SshEffectiveConfig(\n                permit_root_login=\"\",\n                password_authentication=\"yes\",\n                pubkey_authentication=\"yes\",\n                kbd_interactive_authentication=\"yes\",\n                authentication_methods=\"any\",\n                use_pam=\"yes\",\n            ),\n        )\n        summary = summarize_account(state)\n        self.assertEqual(summary.totp_state, \"ON\")\n        self.assertEqual(summary.risk, \"WARN\")\n        self.assertIn(\"required TOTP\", summary.risk_reason)\n\n    def test_required_pam_totp_without_usepam_does_not_downgrade_critical(self):\n        state = _state(\n            \"legacy-admin\",\n            keys=0,\n            password=PasswordState(\"P\", True, False),\n            totp=TotpState(True, True, True, True, True, True),\n            ssh=SshEffectiveConfig(\n                permit_root_login=\"\",\n                password_authentication=\"yes\",\n                pubkey_authentication=\"yes\",\n                kbd_interactive_authentication=\"yes\",\n                authentication_methods=\"any\",\n                use_pam=\"no\",\n            ),\n        )\n        summary = summarize_account(state)\n        self.assertEqual(summary.totp_state, \"READY\")\n        self.assertEqual(summary.risk, \"CRIT\")\n        self.assertIn(\"password-only\", summary.risk_reason)\n\n\nclass SshSecurityCollectorTests(unittest.TestCase):\n",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "## v2.23.0\n\n- UX spuštění `sys_apps` bez root oprávnění",
+      "new": "## v2.23.0\n\n- FIX JBLibs 1.2.48 + SSH audit: legacy Google Authenticator zapojený přes PAM include/substack (např. `sshd -> common-auth`) se při `UsePAM=yes`, bezpečném user secretu a `auth required/requisite pam_google_authenticator.so` počítá jako skutečně vynucené TOTP. Sudo účet s password+TOTP už není falešně `CRIT password-only`; zůstává `WARN` bez SSH klíče. Bez efektivního PAM/TOTP zůstává původní CRIT klasifikace.\n- UX spuštění `sys_apps` bez root oprávnění",
+      "expected": 1
+    }
+  ]
+}
