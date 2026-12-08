@@ -10,8 +10,8 @@
     },
     {
       "path": "libs/app/menus/app_30_ssh/totp_manager.py",
-      "old": "    state = totp_state(username)\n    if not state.package_installed or not state.pam_module_installed:\n        raise TotpManagerError(\"Install libpam-google-authenticator first.\")\n",
-      "new": "    state = totp_state(username)\n    if password_user_enabled(username):\n        raise TotpManagerError(\n            \"Password+TOTP is already active; disable it before enabling key+TOTP.\"\n        )\n    if not state.package_installed or not state.pam_module_installed:\n        raise TotpManagerError(\"Install libpam-google-authenticator first.\")\n",
+      "old": "    if username == \"root\":\n        raise TotpManagerError(\"Root TOTP must be integrated with guarded root policy.\")\n    try:\n        pwd.getpwnam(username)\n    except KeyError as exc:\n        raise TotpManagerError(f\"Unknown user: {username}\") from exc\n    state = totp_state(username)\n    if not state.package_installed or not state.pam_module_installed:\n        raise TotpManagerError(\"Install libpam-google-authenticator first.\")\n",
+      "new": "    if username == \"root\":\n        raise TotpManagerError(\"Root TOTP must be integrated with guarded root policy.\")\n    try:\n        pwd.getpwnam(username)\n    except KeyError as exc:\n        raise TotpManagerError(f\"Unknown user: {username}\") from exc\n    state = totp_state(username)\n    if password_user_enabled(username):\n        raise TotpManagerError(\n            \"Password+TOTP is already active; disable it before enabling key+TOTP.\"\n        )\n    if not state.package_installed or not state.pam_module_installed:\n        raise TotpManagerError(\"Install libpam-google-authenticator first.\")\n",
       "expected": 1
     },
     {
