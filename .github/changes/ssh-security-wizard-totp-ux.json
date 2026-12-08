@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "commit_message": "Refine TOTP enrollment and password+TOTP UX",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/totp_manager.py",
+      "old": "    result = subprocess.run([\n        \"runuser\", \"-u\", username, \"--\", \"google-authenticator\"\n    ], check=False)",
+      "new": "    # SysApps owns the policy choices; google-authenticator still displays\n    # the QR/secret and requires one live TOTP code confirmation from the app.\n    result = subprocess.run([\n        \"runuser\",\n        \"-u\",\n        username,\n        \"--\",\n        \"google-authenticator\",\n        \"-t\",\n        \"-d\",\n        \"-f\",\n        \"-r\",\n        \"3\",\n        \"-R\",\n        \"30\",\n        \"-w\",\n        \"3\",\n    ], check=False)",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "def run_security_wizard(item=None):\n    del item\n    try:\n        username = _select_account()\n        if username is None:\n            return None\n        profile = _select_profile(username)\n        if profile is None:\n            return None\n        if username == \"root\":\n            if profile != PROFILE_KEY_ONLY:\n                raise SecurityWizardError(\n                    TXT_SECURITY_WIZARD_ROOT_PROFILE_NOTE\n                )\n            return _configure_root()\n        return _configure_user(username, profile)\n    except (\n        SecurityWizardError,\n        TotpManagerError,\n        UserAccessPolicyError,\n        RootSshPolicyError,\n        OSError,\n        ValueError,\n    ) as exc:\n        return TXT_SECURITY_WIZARD_ERROR.format(error=exc)\n",
+      "new": "def configure_security_profile(username: str, profile: str):\n    \"\"\"Run one preselected profile through the same guarded wizard path.\"\"\"\n    try:\n        if username == \"root\":\n            if profile != PROFILE_KEY_ONLY:\n                raise SecurityWizardError(\n                    TXT_SECURITY_WIZARD_ROOT_PROFILE_NOTE\n                )\n            return _configure_root()\n        return _configure_user(username, profile)\n    except (\n        SecurityWizardError,\n        TotpManagerError,\n        UserAccessPolicyError,\n        RootSshPolicyError,\n        OSError,\n        ValueError,\n    ) as exc:\n        return TXT_SECURITY_WIZARD_ERROR.format(error=exc)\n\n\ndef run_security_wizard(item=None):\n    del item\n    username = _select_account()\n    if username is None:\n        return None\n    profile = _select_profile(username)\n    if profile is None:\n        return None\n    return configure_security_profile(username, profile)\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_totp.py",
+      "old": "from .totp_manager import (\n    TotpManagerError, TotpPaths, disable_user, enable_user,\n    initialize_user, install_package, user_enabled,\n)\n",
+      "new": "from .security_profiles import PROFILE_PASSWORD_TOTP\nfrom .menu_security_wizard import configure_security_profile\nfrom .totp_manager import (\n    TotpManagerError, TotpPaths, disable_user, enable_user,\n    initialize_user, install_package, password_user_enabled, user_enabled,\n)\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_totp.py",
+      "old": "        state = totp_state(username)\n        enabled = user_enabled(username)\n",
+      "new": "        state = totp_state(username)\n        key_enabled = user_enabled(username)\n        password_enabled = password_user_enabled(username)\n        enabled = key_enabled or password_enabled\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_totp.py",
+      "old": "        if state.user_secret_safe and not enabled:\n            if self._mData.selectedUser.isSudoer:\n                self.menu.append(c_menu_item(\n                    text_color(TXT_TOTP_ENABLE, en_color.BRIGHT_YELLOW),\n                    \"enable\",\n                    self.enable,\n                ))\n            else:\n                self.menu.append(c_menu_item(\n                    text_color(TXT_TOTP_ENABLE_ADMIN_ONLY, en_color.BRIGHT_BLACK)\n                ))\n        if enabled:\n            self.menu.append(c_menu_item(\n                text_color(TXT_TOTP_DISABLE, en_color.YELLOW),\n                \"disable\",\n                self.disable,\n            ))\n",
+      "new": "        if state.user_secret_safe and self._mData.selectedUser.isSudoer:\n            self.menu.append(c_menu_item(\n                text_color(\n                    TXT_TOTP_PASSWORD_PROFILE,\n                    en_color.BRIGHT_YELLOW,\n                ),\n                \"pwdtotp\",\n                self.enable_password,\n            ))\n        if state.user_secret_safe and not enabled:\n            if self._mData.selectedUser.isSudoer:\n                self.menu.append(c_menu_item(\n                    text_color(TXT_TOTP_ENABLE, en_color.BRIGHT_YELLOW),\n                    \"enable\",\n                    self.enable,\n                ))\n            else:\n                self.menu.append(c_menu_item(\n                    text_color(TXT_TOTP_ENABLE_ADMIN_ONLY, en_color.BRIGHT_BLACK)\n                ))\n        if key_enabled:\n            self.menu.append(c_menu_item(\n                text_color(TXT_TOTP_DISABLE, en_color.YELLOW),\n                \"disable\",\n                self.disable,\n            ))\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_totp.py",
+      "old": "    def enable(self, selItem: c_menu_item) -> None | onSelReturn:\n        username = self._user()\n",
+      "new": "    def enable_password(self, selItem: c_menu_item) -> None | onSelReturn:\n        del selItem\n        return configure_security_profile(\n            self._user(),\n            PROFILE_PASSWORD_TOTP,\n        )\n\n    def enable(self, selItem: c_menu_item) -> None | onSelReturn:\n        username = self._user()\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/cs-CZ.py",
+      "old": "TXT_TOTP_INIT_CONFIRM = \"Spustit interaktivní Google Authenticator setup pro {user}? Existující secret může být nahrazen.\"\nTXT_TOTP_INIT_HINT = \"Dokončete dotazy google-authenticator. SysApps secret neloguje ani nevypisuje.\"\nTXT_TOTP_INIT_DONE = \"Nastavení TOTP secretu dokončeno.\"\nTXT_TOTP_ENABLE = \"Zapnout SSH klíč + TOTP (chráněně)\"\n",
+      "new": "TXT_TOTP_INIT_CONFIRM = \"Inicializovat/regenerovat TOTP secret pro {user} s výchozí bezpečnostní politikou? Existující secret může být nahrazen.\"\nTXT_TOTP_INIT_HINT = \"Politika SysApps: TOTP 30 s, zákaz opakovaného použití, časové okno ±30 s a rate-limit 3 pokusy / 30 s. Naskenujte QR a potvrďte jeden aktuální kód. Secret se neloguje.\"\nTXT_TOTP_INIT_DONE = \"Nastavení TOTP secretu dokončeno.\"\nTXT_TOTP_PASSWORD_PROFILE = \"Nastavit profil PASSWORD + TOTP (chráněný průvodce)\"\nTXT_TOTP_ENABLE = \"Zapnout SSH klíč + TOTP (chráněně)\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/default.py",
+      "old": "TXT_TOTP_INIT_CONFIRM = \"Run interactive Google Authenticator setup for {user}? Existing secret may be replaced.\"\nTXT_TOTP_INIT_HINT = \"Complete the google-authenticator prompts. The secret is not logged or displayed by SysApps.\"\nTXT_TOTP_INIT_DONE = \"TOTP secret setup completed.\"\nTXT_TOTP_ENABLE = \"Enable key + TOTP SSH login (guarded)\"\n",
+      "new": "TXT_TOTP_INIT_CONFIRM = \"Initialize/regenerate the TOTP secret for {user} with the SysApps default security policy? The existing secret may be replaced.\"\nTXT_TOTP_INIT_HINT = \"SysApps policy: 30 s TOTP, token reuse disabled, ±30 s time window, and rate limit 3 attempts / 30 s. Scan the QR code and confirm one current code. The secret is not logged.\"\nTXT_TOTP_INIT_DONE = \"TOTP secret setup completed.\"\nTXT_TOTP_PASSWORD_PROFILE = \"Configure PASSWORD + TOTP profile (guarded wizard)\"\nTXT_TOTP_ENABLE = \"Enable key + TOTP SSH login (guarded)\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "- Managed TOTP has two compatible modes: historical `jb-ssh-totp` owns key+TOTP `AuthenticationMethods`, while `jb-ssh-pwd-totp` keeps `common-auth` and requires OTP after the Unix password. Password+TOTP user access must set standalone `PasswordAuthentication no` and use keyboard-interactive/PAM so a pure password SSH path cannot bypass TOTP. Existing legacy global `auth required/requisite pam_google_authenticator.so` via the PAM include chain is valid when effective `UsePAM=yes`; do not force migration merely to satisfy the wizard.\n",
+      "new": "- Managed TOTP has two compatible modes: historical `jb-ssh-totp` owns key+TOTP `AuthenticationMethods`, while `jb-ssh-pwd-totp` keeps `common-auth` and requires OTP after the Unix password. Password+TOTP user access must set standalone `PasswordAuthentication no` and use keyboard-interactive/PAM so a pure password SSH path cannot bypass TOTP. Existing legacy global `auth required/requisite pam_google_authenticator.so` via the PAM include chain is valid when effective `UsePAM=yes`; do not force migration merely to satisfy the wizard. Google Authenticator enrollment uses the explicit SysApps defaults TOTP/30 s, disallow reuse, normal ±30 s window and rate-limit 3/30 s; keep the single live app-code confirmation, but do not expose the upstream policy questionnaire. The per-user TOTP menu may link PASSWORD+TOTP into the shared security-wizard orchestration, but must not implement a second PAM/sshd writer.\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "class NetworkListsTests(unittest.TestCase):\n",
+      "new": "class TotpInitializationTests(unittest.TestCase):\n    def test_initialize_uses_sysapps_policy_and_keeps_code_confirmation(self):\n        completed = SimpleNamespace(returncode=0)\n        safe_state = SimpleNamespace(\n            user_secret_present=True,\n            user_secret_safe=True,\n        )\n        with (\n            patch.object(\n                totp.pwd,\n                \"getpwnam\",\n                return_value=SimpleNamespace(),\n            ),\n            patch.object(totp, \"package_installed\", return_value=True),\n            patch.object(\n                totp.subprocess,\n                \"run\",\n                return_value=completed,\n            ) as run,\n            patch.object(totp, \"totp_state\", return_value=safe_state),\n        ):\n            totp.initialize_user(\"alice\")\n\n        args = run.call_args.args[0]\n        self.assertEqual(\n            args,\n            [\n                \"runuser\",\n                \"-u\",\n                \"alice\",\n                \"--\",\n                \"google-authenticator\",\n                \"-t\",\n                \"-d\",\n                \"-f\",\n                \"-r\",\n                \"3\",\n                \"-R\",\n                \"30\",\n                \"-w\",\n                \"3\",\n            ],\n        )\n        self.assertNotIn(\"-C\", args)\n        self.assertFalse(run.call_args.kwargs[\"check\"])\n\n\nclass NetworkListsTests(unittest.TestCase):\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security_wizard.py",
+      "old": "class SecurityWizardMenuTests(unittest.TestCase):\n    def test_admin_security_has_wizard_entry(self):\n",
+      "new": "class SecurityWizardMenuTests(unittest.TestCase):\n    def test_preselected_password_totp_uses_shared_wizard_path(self):\n        with patch.object(\n            ui,\n            \"_configure_user\",\n            return_value=\"ok\",\n        ) as configure:\n            result = ui.configure_security_profile(\n                \"alice\",\n                PROFILE_PASSWORD_TOTP,\n            )\n\n        self.assertEqual(result, \"ok\")\n        configure.assert_called_once_with(\n            \"alice\",\n            PROFILE_PASSWORD_TOTP,\n        )\n\n    def test_admin_security_has_wizard_entry(self):\n",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "- ADD v Administrator SSH security je cyan **Průvodce zabezpečením administrátorského účtu**. Nabízí idempotentní profily `PASSWORD + TOTP`, `KEY ONLY` a `PASSWORD + TOTP OR KEY`; nejdřív detekuje efektivní stav a prerequisite, již správný `OK` profil nabízí jen volitelné CIDR a při `OK+` končí bez mutace hláškou, že je vše správně nastaveno. U kombinovaného profilu lze password+TOTP a key omezit rozdílnými CIDR/source-listy. Apply používá stávající SSH backend a fresh-session ACK/rollback; root zůstává chráněný `KEY ONLY` případ.\n",
+      "new": "- ADD v Administrator SSH security je cyan **Průvodce zabezpečením administrátorského účtu**. Nabízí idempotentní profily `PASSWORD + TOTP`, `KEY ONLY` a `PASSWORD + TOTP OR KEY`; nejdřív detekuje efektivní stav a prerequisite, již správný `OK` profil nabízí jen volitelné CIDR a při `OK+` končí bez mutace hláškou, že je vše správně nastaveno. U kombinovaného profilu lze password+TOTP a key omezit rozdílnými CIDR/source-listy. Apply používá stávající SSH backend a fresh-session ACK/rollback; root zůstává chráněný `KEY ONLY` případ.\n- UX inicializace Google Authenticatoru používá pevnou SysApps politiku (TOTP 30 s, zákaz reuse, normální ±30 s okno, rate-limit 3/30 s) a ponechává jen naskenování QR + potvrzení jednoho aktuálního kódu. Detail TOTP účtu nabízí `PASSWORD + TOTP` přes stejný chráněný security wizard; nevzniká druhý PAM/sshd writer.\n",
+      "expected": 1
+    }
+  ]
+}
