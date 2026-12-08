@@ -17,7 +17,7 @@ _HUB_PROVIDER_KEY_ = HUB_PROVIDER_KEY
 
 # ******* SSH    MANAGER   MENU    *******
 class menu (ssh_menu):
-    _VERSION_: str = "1.4.0"
+    _VERSION_: str = "1.5.0"
 
     choiceBack=None
     choiceQuit=None
