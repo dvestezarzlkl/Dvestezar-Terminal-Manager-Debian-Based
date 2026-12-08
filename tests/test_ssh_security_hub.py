@@ -86,7 +86,7 @@ class SshSecuritySummaryTests(unittest.TestCase):
         summary = summarize_account(state)
         self.assertEqual(summary.password_state, "LOCK")
         self.assertEqual(summary.auth_compact, "K:Y P:Y I:N M:any R:key")
-        self.assertEqual(summary.risk, "WARN")
+        self.assertEqual(summary.risk, "OK")
 
     def test_keyboard_interactive_without_managed_totp_is_warning(self):
         state = _state(
@@ -138,7 +138,7 @@ class SshSecuritySummaryTests(unittest.TestCase):
         self.assertEqual(summary.totp_state, "ON")
         self.assertEqual(summary.risk, "OK")
 
-    def test_legacy_required_pam_totp_is_warning_not_password_only_critical(self):
+    def test_legacy_required_pam_totp_is_secure_without_key(self):
         state = _state(
             "legacy-admin",
             keys=0,
@@ -155,8 +155,45 @@ class SshSecuritySummaryTests(unittest.TestCase):
         )
         summary = summarize_account(state)
         self.assertEqual(summary.totp_state, "ON")
-        self.assertEqual(summary.risk, "WARN")
-        self.assertIn("required TOTP", summary.risk_reason)
+        self.assertEqual(summary.risk, "OK")
+        self.assertEqual(summary.risk_reason, "")
+
+    def test_cidr_hardened_password_totp_is_ok_plus(self):
+        state = _state(
+            "legacy-admin",
+            keys=0,
+            password=PasswordState("P", True, False),
+            totp=TotpState(True, True, True, True, True, True),
+            ssh=SshEffectiveConfig(
+                permit_root_login="",
+                password_authentication="yes",
+                pubkey_authentication="no",
+                kbd_interactive_authentication="yes",
+                authentication_methods="any",
+                use_pam="yes",
+            ),
+        )
+        summary = summarize_account(state, source_restricted=True)
+        self.assertEqual(summary.totp_state, "ON")
+        self.assertEqual(summary.risk, "OK+")
+        self.assertIn("CIDR", summary.risk_reason)
+
+    def test_locked_root_key_with_cidr_is_ok_plus(self):
+        state = _state(
+            "root",
+            uid0=True,
+            ssh=SshEffectiveConfig(
+                permit_root_login="yes",
+                password_authentication="yes",
+                pubkey_authentication="yes",
+                kbd_interactive_authentication="yes",
+                authentication_methods="any",
+                use_pam="yes",
+            ),
+        )
+        summary = summarize_account(state, source_restricted=True)
+        self.assertEqual(summary.password_state, "LOCK")
+        self.assertEqual(summary.risk, "OK+")
 
     def test_required_pam_totp_without_usepam_does_not_downgrade_critical(self):
         state = _state(
@@ -349,6 +386,15 @@ class SshSecurityDatabaseTests(unittest.TestCase):
         self.assertIn("a.risk=%s", sql)
         self.assertEqual(params, ("WARN",))
 
+
+    def test_central_list_accepts_ok_plus_filter(self):
+        cursor = _Cursor()
+        self._bind(cursor)
+        rows = self.db.list_ssh_security_accounts("ok+")
+        self.assertEqual(rows, ())
+        sql, params = cursor.execute_calls[-1]
+        self.assertIn("a.risk=%s", sql)
+        self.assertEqual(params, ("OK+",))
 
     def test_central_list_rejects_unknown_risk_filter(self):
         cursor = _Cursor()

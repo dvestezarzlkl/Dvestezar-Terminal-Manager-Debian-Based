@@ -113,9 +113,98 @@ class UserAccessPolicyTests(unittest.TestCase):
             raw = json.loads(
                 (paths.desired_dir / "alice.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(raw["version"], 2)
+            self.assertEqual(raw["version"], 3)
             self.assertEqual(raw["password"]["mode"], "cidr")
             self.assertEqual(raw["public_key"]["mode"], "cidr")
+            self.assertFalse(raw["password_totp"])
+
+    def test_v2_policy_loads_with_password_totp_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            paths.desired_dir.mkdir(parents=True)
+            (paths.desired_dir / "alice.json").write_text(
+                json.dumps({
+                    "version": 2,
+                    "username": "alice",
+                    "password": {
+                        "mode": "off",
+                        "source_lists": [],
+                        "sources": [],
+                    },
+                    "public_key": {
+                        "mode": "any",
+                        "source_lists": [],
+                        "sources": [],
+                    },
+                }),
+                encoding="utf-8",
+            )
+            with patch.object(uap.pwd, "getpwnam", return_value=self._user()):
+                loaded = uap.load_policy("alice", paths)
+        self.assertFalse(loaded.password_totp)
+        self.assertEqual(loaded.password.mode, uap.MODE_OFF)
+        self.assertEqual(loaded.public_key.mode, uap.MODE_ANY)
+
+    def test_password_totp_any_disables_standalone_password(self):
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(uap.MODE_ANY),
+            public_key=uap.AccessAxisPolicy(uap.MODE_OFF),
+            password_totp=True,
+        )
+        with (
+            patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+            patch.object(uap, "totp_user_enabled", return_value=False),
+        ):
+            rendered = uap.render_sshd(
+                "alice",
+                policy,
+                keyboard_directive="KbdInteractiveAuthentication",
+                totp_active=False,
+            )
+        self.assertIn("PasswordAuthentication no", rendered)
+        self.assertIn("KbdInteractiveAuthentication yes", rendered)
+        self.assertIn("PubkeyAuthentication no", rendered)
+
+    def test_password_totp_and_key_can_use_independent_cidrs(self):
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(
+                uap.MODE_CIDR,
+                ("lan",),
+                (),
+            ),
+            public_key=uap.AccessAxisPolicy(
+                uap.MODE_CIDR,
+                ("vpn",),
+                (),
+            ),
+            password_totp=True,
+        )
+        with (
+            patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+            patch.object(uap, "load_network_lists", return_value=self._network_cfg()),
+            patch.object(uap, "totp_user_enabled", return_value=False),
+        ):
+            rendered = uap.render_sshd(
+                "alice",
+                policy,
+                keyboard_directive="KbdInteractiveAuthentication",
+                totp_active=False,
+            )
+        self.assertIn(
+            "Match User alice Address 192.168.10.0/24", rendered
+        )
+        self.assertIn(
+            "Match User alice Address 10.8.88.0/23", rendered
+        )
+        pwd_block = rendered.split(
+            "Match User alice Address 192.168.10.0/24", 1
+        )[1].split("Match User alice", 1)[0]
+        self.assertIn("KbdInteractiveAuthentication yes", pwd_block)
+        self.assertIn("PasswordAuthentication no", pwd_block)
+        key_block = rendered.split(
+            "Match User alice Address 10.8.88.0/23", 1
+        )[1]
+        self.assertIn("PubkeyAuthentication yes", key_block)
 
     def test_password_off_key_cidr_vpn_render(self):
         policy = uap.UserAccessPolicy(

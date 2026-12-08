@@ -914,7 +914,7 @@ class HubDatabase:
     ) -> tuple[HubSshSecurityAccountRecord, ...]:
         """Read-only central inventory surface for future Hub UI/API."""
         normalized_risk = str(risk or "").strip().upper()
-        if normalized_risk and normalized_risk not in {"OK", "WARN", "CRIT", "UNK"}:
+        if normalized_risk and normalized_risk not in {"OK+", "OK", "WARN", "CRIT", "UNK"}:
             raise ValueError("Invalid SSH security risk filter.")
         accounts = table_identifier(self.settings, "ssh_security_accounts")
         hosts = table_identifier(self.settings, "hosts")
@@ -931,7 +931,8 @@ class HubDatabase:
             "a.risk,a.risk_reason,a.last_seen_at "
             f"FROM {accounts} a JOIN {hosts} h ON h.id=a.host_id" + where +
             " ORDER BY CASE a.risk WHEN 'CRIT' THEN 0 WHEN 'WARN' THEN 1 "
-            "WHEN 'UNK' THEN 2 ELSE 3 END,h.hostname,a.username"
+            "WHEN 'UNK' THEN 2 WHEN 'OK' THEN 3 WHEN 'OK+' THEN 4 ELSE 5 END,"
+            "h.hostname,a.username"
         )
         result: list[HubSshSecurityAccountRecord] = []
         with self.connect() as connection:

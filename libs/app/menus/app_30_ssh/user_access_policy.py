@@ -16,14 +16,17 @@ import json
 import os
 from pathlib import Path
 import pwd
+import shlex
 import shutil
 import subprocess
 import tempfile
-from typing import Callable
+import time
+from typing import Callable, Mapping
 from uuid import uuid4
 
 from libs.JBLibs import sshd_config as sshd_cfg
-from libs.JBLibs.ssh_security import authorized_key_count
+from libs.JBLibs.ssh_security import authorized_key_count, password_state, totp_state
+from libs.JBLibs.session_ack import clear_pending_ack, create_pending_ack
 from libs.JBLibs.systemUserManager import sshMng
 from libs.app.network_lists import (
     NetworkListError,
@@ -32,7 +35,10 @@ from libs.app.network_lists import (
     normalize_network,
 )
 from libs.app.runtime_lock import touch_runtime_operation
-from .totp_manager import user_enabled as totp_user_enabled
+from .totp_manager import (
+    password_user_enabled,
+    user_enabled as totp_user_enabled,
+)
 
 
 MODE_INHERIT = "inherit"
@@ -45,7 +51,7 @@ AXIS_PASSWORD = "password"
 AXIS_PUBLIC_KEY = "public_key"
 VALID_AXES = {AXIS_PASSWORD, AXIS_PUBLIC_KEY}
 
-POLICY_VERSION = 2
+POLICY_VERSION = 3
 MANAGED_PREFIX = "00-jb-sys-apps-user-"
 LEGACY_V1_PREFIX = "02-jb-sys-apps-user-"
 
@@ -65,6 +71,7 @@ class AccessAxisPolicy:
 class UserAccessPolicy:
     password: AccessAxisPolicy = field(default_factory=AccessAxisPolicy)
     public_key: AccessAxisPolicy = field(default_factory=AccessAxisPolicy)
+    password_totp: bool = False
 
 
 @dataclass(frozen=True)
@@ -74,6 +81,7 @@ class UserAccessPolicyPaths:
     sshd_main: Path = Path("/etc/ssh/sshd_config")
     sshd_dir: Path = Path("/etc/ssh/sshd_config.d")
     backups: Path = Path("/var/backups/jb_sys_apps/ssh-user-access")
+    pending_ack: Path = Path("/run/jb_sys_apps/ssh/pending_ack.json")
 
 
 @dataclass(frozen=True)
@@ -84,6 +92,7 @@ class ApplyResult:
 
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
+Acknowledge = Callable[[str, float], bool]
 
 
 def _validate_username(username: str) -> str:
@@ -205,6 +214,7 @@ def normalize_policy(policy: UserAccessPolicy) -> UserAccessPolicy:
     return UserAccessPolicy(
         password=_normalize_axis(policy.password),
         public_key=_normalize_axis(policy.public_key),
+        password_totp=bool(policy.password_totp),
     )
 
 
@@ -384,7 +394,7 @@ def load_policy(
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise UserAccessPolicyError("Cannot read per-user SSH access policy.") from exc
-    if not isinstance(raw, dict) or raw.get("version") != POLICY_VERSION:
+    if not isinstance(raw, dict) or raw.get("version") not in {2, POLICY_VERSION}:
         raise UserAccessPolicyError("Unsupported per-user SSH access policy format.")
     if raw.get("username") != name:
         raise UserAccessPolicyError("Per-user SSH access policy username mismatch.")
@@ -393,6 +403,11 @@ def load_policy(
         UserAccessPolicy(
             password=_axis_from_json(raw.get("password"), "password"),
             public_key=_axis_from_json(raw.get("public_key"), "public-key"),
+            password_totp=(
+                bool(raw.get("password_totp", False))
+                if raw.get("version") == POLICY_VERSION
+                else False
+            ),
         )
     )
 
@@ -419,6 +434,7 @@ def save_policy(
                 "source_lists": list(normalized.public_key.source_lists),
                 "sources": list(normalized.public_key.sources),
             },
+            "password_totp": normalized.password_totp,
         },
         indent=2,
         sort_keys=True,
@@ -446,12 +462,21 @@ def validate_desired(
     if normalized.public_key.mode == MODE_CIDR:
         resolve_axis_sources(normalized.public_key)
 
-    totp = totp_user_enabled(name)
-    if totp and normalized.password.mode in {MODE_ANY, MODE_CIDR}:
+    key_totp = totp_user_enabled(name)
+    if normalized.password_totp:
+        if key_totp:
+            raise UserAccessPolicyError(
+                "Password+TOTP conflicts with active key+TOTP policy."
+            )
+        if normalized.password.mode not in {MODE_ANY, MODE_CIDR}:
+            raise UserAccessPolicyError(
+                "Password+TOTP requires password access mode ANY or CIDR."
+            )
+    elif key_totp and normalized.password.mode in {MODE_ANY, MODE_CIDR}:
         raise UserAccessPolicyError(
             "Password ANY/CIDR conflicts with active key+TOTP policy."
         )
-    if totp and normalized.public_key.mode == MODE_OFF:
+    if key_totp and normalized.public_key.mode == MODE_OFF:
         raise UserAccessPolicyError(
             "Public-key OFF conflicts with active key+TOTP policy."
         )
@@ -488,7 +513,11 @@ def render_sshd(
 ) -> str:
     name = _validate_username(username)
     normalized = validate_desired(name, policy)
-    totp = totp_user_enabled(name) if totp_active is None else bool(totp_active)
+    key_totp = (
+        totp_user_enabled(name)
+        if totp_active is None
+        else bool(totp_active)
+    )
 
     lines = [
         "# Managed by SysApps SSH Manager - per-user SSH access policy",
@@ -499,7 +528,37 @@ def render_sshd(
     pwd_sources = (
         resolve_axis_sources(pwd) if pwd.mode == MODE_CIDR else ()
     )
-    if pwd.mode == MODE_CIDR:
+    if normalized.password_totp:
+        if pwd.mode == MODE_CIDR:
+            _append_match(
+                lines,
+                f"User {name} Address {','.join(pwd_sources)}",
+                (
+                    ("PasswordAuthentication", "no"),
+                    (keyboard_directive, "yes"),
+                ),
+            )
+            blocks += 1
+            _append_match(
+                lines,
+                f"User {name}",
+                (
+                    ("PasswordAuthentication", "no"),
+                    (keyboard_directive, "no"),
+                ),
+            )
+            blocks += 1
+        elif pwd.mode == MODE_ANY:
+            _append_match(
+                lines,
+                f"User {name}",
+                (
+                    ("PasswordAuthentication", "no"),
+                    (keyboard_directive, "yes"),
+                ),
+            )
+            blocks += 1
+    elif pwd.mode == MODE_CIDR:
         _append_match(
             lines,
             f"User {name} Address {','.join(pwd_sources)}",
@@ -510,7 +569,7 @@ def render_sshd(
         )
         blocks += 1
         fallback = [("PasswordAuthentication", "no")]
-        if not totp:
+        if not key_totp:
             fallback.append((keyboard_directive, "no"))
         _append_match(lines, f"User {name}", tuple(fallback))
         blocks += 1
@@ -526,7 +585,7 @@ def render_sshd(
         blocks += 1
     elif pwd.mode == MODE_OFF:
         directives = [("PasswordAuthentication", "no")]
-        if not totp:
+        if not key_totp:
             directives.append((keyboard_directive, "no"))
         _append_match(lines, f"User {name}", tuple(directives))
         blocks += 1
@@ -678,11 +737,81 @@ def _validate_password_axis(
     username: str,
     axis: AccessAxisPolicy,
     *,
-    totp: bool,
+    key_totp: bool,
+    password_totp: bool,
     paths: UserAccessPolicyPaths,
     runner: Runner,
 ) -> None:
     if axis.mode == MODE_INHERIT:
+        return
+
+    if password_totp:
+        if axis.mode == MODE_ANY:
+            values = _effective(
+                username,
+                "127.0.0.1",
+                paths=paths,
+                runner=runner,
+            )
+            _expect_value(
+                values,
+                "passwordauthentication",
+                "no",
+                "password+TOTP axis",
+            )
+            try:
+                interactive = sshd_cfg.keyboard_interactive_enabled(values)
+            except sshd_cfg.SshdConfigError as exc:
+                raise UserAccessPolicyError(str(exc)) from exc
+            if not interactive:
+                raise UserAccessPolicyError(
+                    "Keyboard-interactive is not enabled for password+TOTP."
+                )
+            return
+
+        sources = resolve_axis_sources(axis)
+        for network in sources:
+            values = _effective(
+                username,
+                _allowed_probe(network),
+                paths=paths,
+                runner=runner,
+            )
+            _expect_value(
+                values,
+                "passwordauthentication",
+                "no",
+                f"password+TOTP allowed source {network}",
+            )
+            try:
+                interactive = sshd_cfg.keyboard_interactive_enabled(values)
+            except sshd_cfg.SshdConfigError as exc:
+                raise UserAccessPolicyError(str(exc)) from exc
+            if not interactive:
+                raise UserAccessPolicyError(
+                    f"Keyboard-interactive is disabled for password+TOTP source {network}."
+                )
+
+        denied = _effective(
+            username,
+            _denied_probe(sources),
+            paths=paths,
+            runner=runner,
+        )
+        _expect_value(
+            denied,
+            "passwordauthentication",
+            "no",
+            "outside password+TOTP CIDR allowlist",
+        )
+        try:
+            interactive = sshd_cfg.keyboard_interactive_enabled(denied)
+        except sshd_cfg.SshdConfigError as exc:
+            raise UserAccessPolicyError(str(exc)) from exc
+        if interactive:
+            raise UserAccessPolicyError(
+                "Keyboard-interactive remains enabled outside the password+TOTP CIDR allowlist."
+            )
         return
 
     if axis.mode in {MODE_OFF, MODE_ANY}:
@@ -707,7 +836,7 @@ def _validate_password_axis(
                 "Effective AuthenticationMethods does not allow password as "
                 "a standalone login method."
             )
-        if not totp:
+        if not key_totp:
             try:
                 interactive = sshd_cfg.keyboard_interactive_enabled(values)
             except sshd_cfg.SshdConfigError as exc:
@@ -842,6 +971,53 @@ def _validate_key_axis(
     )
 
 
+def _validate_password_totp_prerequisites(
+    username: str,
+    policy: UserAccessPolicy,
+    *,
+    paths: UserAccessPolicyPaths,
+    runner: Runner,
+) -> None:
+    if not policy.password_totp:
+        return
+    pwd_state = password_state(username)
+    if pwd_state.has_password is not True or pwd_state.locked is True:
+        raise UserAccessPolicyError(
+            "Password+TOTP requires an enabled Unix password."
+        )
+    state = totp_state(username)
+    if not (
+        state.package_installed
+        and state.pam_module_installed
+        and state.pam_sshd_enabled
+        and state.user_secret_present
+        and state.user_secret_safe
+    ):
+        raise UserAccessPolicyError(
+            "Password+TOTP prerequisites are not ready."
+        )
+    if not (
+        bool(getattr(state, "pam_sshd_required", False))
+        or password_user_enabled(username)
+    ):
+        raise UserAccessPolicyError(
+            "Password+TOTP is not required by PAM for this user."
+        )
+    axis = policy.password
+    address = (
+        _allowed_probe(resolve_axis_sources(axis)[0])
+        if axis.mode == MODE_CIDR
+        else "127.0.0.1"
+    )
+    values = _effective(
+        username,
+        address,
+        paths=paths,
+        runner=runner,
+    )
+    _expect_value(values, "usepam", "yes", "password+TOTP")
+
+
 def _validate_totp_coexistence(
     username: str,
     policy: UserAccessPolicy,
@@ -891,19 +1067,26 @@ def validate_effective(
 ) -> None:
     name = _validate_username(username)
     normalized = validate_desired(name, policy)
-    totp = totp_user_enabled(name)
+    key_totp = totp_user_enabled(name)
 
     _validate_password_axis(
         name,
         normalized.password,
-        totp=totp,
+        key_totp=key_totp,
+        password_totp=normalized.password_totp,
         paths=paths,
         runner=runner,
     )
     _validate_key_axis(
         name,
         normalized.public_key,
-        totp=totp,
+        totp=key_totp,
+        paths=paths,
+        runner=runner,
+    )
+    _validate_password_totp_prerequisites(
+        name,
+        normalized,
         paths=paths,
         runner=runner,
     )
@@ -929,7 +1112,7 @@ def _persistent_backup(
         (managed_dropin_path(username, paths), "managed-current.conf"),
         (legacy_v1_dropin_path(username, paths), "legacy-02.conf"),
         (legacy_password_dropin_path(username, paths), "legacy-90.conf"),
-        (desired_path(username, paths), "desired-v2.json"),
+        (desired_path(username, paths), "desired-v3.json"),
         (legacy_desired_path(username, paths), "desired-v1.json"),
     )
     for source, backup_name in candidates:
@@ -949,6 +1132,130 @@ def _remove_regular(path: Path) -> None:
     path.unlink()
 
 
+def _restore_backup_file(source: Path, target: Path) -> None:
+    if source.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+    elif target.exists():
+        _remove_regular(target)
+
+
+def _restore_from_backup(
+    username: str,
+    paths: UserAccessPolicyPaths,
+    backup: Path,
+    *,
+    runner: Runner,
+) -> None:
+    main_backup = backup / "sshd_config"
+    if main_backup.is_file():
+        shutil.copy2(main_backup, paths.sshd_main)
+    _restore_backup_file(
+        backup / "managed-current.conf",
+        managed_dropin_path(username, paths),
+    )
+    _restore_backup_file(
+        backup / "legacy-02.conf",
+        legacy_v1_dropin_path(username, paths),
+    )
+    _restore_backup_file(
+        backup / "legacy-90.conf",
+        legacy_password_dropin_path(username, paths),
+    )
+    try:
+        sshd_cfg.validate_sshd_config(
+            paths=_shared_paths(paths),
+            runner=runner,
+        )
+    except sshd_cfg.SshdConfigError as exc:
+        raise UserAccessPolicyError(str(exc)) from exc
+    _reload_sshd(runner=runner)
+
+
+def _guarded_rollback_script(
+    username: str,
+    paths: UserAccessPolicyPaths,
+    backup: Path,
+) -> str:
+    commands = ["set -eu"]
+    main_backup = backup / "sshd_config"
+    if main_backup.is_file():
+        commands.append(
+            "cp -p -- "
+            + shlex.quote(str(main_backup))
+            + " "
+            + shlex.quote(str(paths.sshd_main))
+        )
+
+    for source, target in (
+        (backup / "managed-current.conf", managed_dropin_path(username, paths)),
+        (backup / "legacy-02.conf", legacy_v1_dropin_path(username, paths)),
+        (backup / "legacy-90.conf", legacy_password_dropin_path(username, paths)),
+    ):
+        if source.is_file():
+            commands.append(
+                "mkdir -p -- " + shlex.quote(str(target.parent))
+            )
+            commands.append(
+                "cp -p -- "
+                + shlex.quote(str(source))
+                + " "
+                + shlex.quote(str(target))
+            )
+        else:
+            commands.append("rm -f -- " + shlex.quote(str(target)))
+
+    commands.append("sshd -t")
+    commands.append(
+        "(systemctl reload ssh.service || systemctl reload sshd.service)"
+    )
+    return "; ".join(commands)
+
+
+def _arm_guarded_rollback(
+    username: str,
+    paths: UserAccessPolicyPaths,
+    backup: Path,
+    *,
+    seconds: int,
+    runner: Runner,
+) -> tuple[str, float]:
+    if not 30 <= seconds <= 600:
+        raise UserAccessPolicyError(
+            "Rollback timeout must be 30..600 seconds."
+        )
+    unit = "jb-sys-apps-user-access-rollback-" + uuid4().hex[:12]
+    expires = time.time() + seconds
+    runner([
+        "systemd-run",
+        "--quiet",
+        "--unit",
+        unit,
+        "--on-active",
+        f"{seconds}s",
+        "--timer-property=AccuracySec=1s",
+        "/bin/bash",
+        "-c",
+        _guarded_rollback_script(username, paths, backup),
+    ], check=True, timeout=20)
+    return unit, expires
+
+
+def _cancel_guarded_rollback(unit: str, *, runner: Runner) -> None:
+    if not unit:
+        return
+    runner(
+        ["systemctl", "stop", f"{unit}.timer", f"{unit}.service"],
+        check=False,
+        timeout=15,
+    )
+    runner(
+        ["systemctl", "reset-failed", f"{unit}.service"],
+        check=False,
+        timeout=15,
+    )
+
+
 def candidate_config(
     username: str,
     policy: UserAccessPolicy,
@@ -957,11 +1264,11 @@ def candidate_config(
     runner: Runner = _run,
 ) -> str:
     normalized = validate_desired(username, policy)
-    totp = totp_user_enabled(username)
+    key_totp = totp_user_enabled(username)
     keyboard_directive = "KbdInteractiveAuthentication"
     if (
         normalized.password.mode != MODE_INHERIT
-        and not totp
+        and (normalized.password_totp or not key_totp)
     ):
         try:
             keyboard_directive = sshd_cfg.detect_keyboard_interactive_directive(
@@ -976,7 +1283,7 @@ def candidate_config(
         username,
         normalized,
         keyboard_directive=keyboard_directive,
-        totp_active=totp,
+        totp_active=key_totp,
     )
 
 
@@ -1000,9 +1307,34 @@ def apply_policy(
     *,
     paths: UserAccessPolicyPaths = UserAccessPolicyPaths(),
     runner: Runner = _run,
+    acknowledge: Acknowledge | None = None,
+    rollback_seconds: int = 90,
+    env: Mapping[str, str] | None = None,
 ) -> ApplyResult:
     name = _validate_username(username)
     normalized = validate_desired(name, policy)
+
+    if normalized.password_totp:
+        pwd_state = password_state(name)
+        if pwd_state.has_password is not True or pwd_state.locked is True:
+            raise UserAccessPolicyError(
+                "Password+TOTP requires an enabled Unix password."
+            )
+        state = totp_state(name)
+        if not (
+            state.package_installed
+            and state.pam_module_installed
+            and state.pam_sshd_enabled
+            and state.user_secret_present
+            and state.user_secret_safe
+            and (
+                bool(getattr(state, "pam_sshd_required", False))
+                or password_user_enabled(name)
+            )
+        ):
+            raise UserAccessPolicyError(
+                "Password+TOTP PAM prerequisites are not effective."
+            )
 
     if (
         normalized.password.mode == MODE_OFF
@@ -1053,8 +1385,27 @@ def apply_policy(
     except sshd_cfg.SshdConfigError as exc:
         raise UserAccessPolicyError(str(exc)) from exc
     mutation: sshd_cfg.ManagedMutation | None = None
+    rollback_unit = ""
+    token = ""
+    expires = 0.0
 
     try:
+        if acknowledge is not None:
+            rollback_unit, expires = _arm_guarded_rollback(
+                name,
+                paths,
+                backup,
+                seconds=rollback_seconds,
+                runner=runner,
+            )
+            token = create_pending_ack(
+                paths.pending_ack,
+                expires_at=expires,
+                rollback_unit=rollback_unit,
+                expected_user=name,
+                purpose="ssh-user-access-policy",
+                env=env,
+            )
         if candidate:
             mutation = sshd_cfg.apply_managed_config(
                 policy_id(name),
@@ -1091,6 +1442,33 @@ def apply_policy(
             paths=paths,
             runner=runner,
         )
+        if acknowledge is not None:
+            if not acknowledge(token, expires):
+                _restore_from_backup(
+                    name,
+                    paths,
+                    backup,
+                    runner=runner,
+                )
+                _cancel_guarded_rollback(
+                    rollback_unit,
+                    runner=runner,
+                )
+                return ApplyResult(
+                    "ROLLED_BACK",
+                    str(backup),
+                    mutation.backend if mutation is not None else "",
+                )
+            validate_effective(
+                name,
+                normalized,
+                paths=paths,
+                runner=runner,
+            )
+            _cancel_guarded_rollback(
+                rollback_unit,
+                runner=runner,
+            )
         return ApplyResult(
             "APPLIED",
             str(backup),
@@ -1111,9 +1489,17 @@ def apply_policy(
                 _reload_sshd(runner=runner)
             except Exception:
                 pass
+        if rollback_unit:
+            _cancel_guarded_rollback(
+                rollback_unit,
+                runner=runner,
+            )
         if isinstance(exc, sshd_cfg.SshdConfigError):
             raise UserAccessPolicyError(str(exc)) from exc
         raise
+    finally:
+        if token:
+            clear_pending_ack(token, path=paths.pending_ack)
 
 
 def live_status(

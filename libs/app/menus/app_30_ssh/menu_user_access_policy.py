@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from math import ceil
+from time import time
+
 from .lng.default import *
 from libs.JBLibs.helper import loadLng
 loadLng()
@@ -17,7 +20,15 @@ from libs.JBLibs.input import (
     select,
     select_item,
 )
-from libs.JBLibs.term import cls, en_color, text_color
+from libs.JBLibs.session_ack import is_pending_acknowledged
+from libs.JBLibs.term import (
+    clearRow,
+    cls,
+    en_color,
+    savePos,
+    sleep_ms,
+    text_color,
+)
 from libs.app.network_lists import (
     NetworkListError,
     NetworkLists,
@@ -37,6 +48,7 @@ from .user_access_policy import (
     AccessAxisPolicy,
     UserAccessPolicy,
     UserAccessPolicyError,
+    UserAccessPolicyPaths,
     apply_policy,
     backend_status,
     candidate_config,
@@ -519,6 +531,37 @@ class menu_user_access_policy(ssh_menu):
             )
         anyKey()
 
+    def _acknowledge(self, token: str, expires_at: float) -> bool:
+        username = self._user()
+        initial = max(0, ceil(expires_at - time()))
+        print(TXT_USER_ACCESS_ACK.format(
+            user=username,
+            token=token,
+            seconds=initial,
+        ))
+        savePos()
+        last = None
+        path = UserAccessPolicyPaths().pending_ack
+        while True:
+            if is_pending_acknowledged(token, path=path):
+                clearRow(1)
+                print(TXT_USER_ACCESS_ACK_RECEIVED)
+                return True
+            remaining = max(0, ceil(expires_at - time()))
+            if remaining <= 0:
+                clearRow(1)
+                print(TXT_USER_ACCESS_ACK_TIMEOUT)
+                return False
+            if remaining != last:
+                clearRow(1)
+                print(
+                    TXT_USER_ACCESS_ACK_WAIT.format(seconds=remaining),
+                    end="",
+                    flush=True,
+                )
+                last = remaining
+            sleep_ms(100)
+
     def apply(self, selItem: c_menu_item) -> None | onSelReturn:
         del selItem
         username = self._user()
@@ -539,11 +582,19 @@ class menu_user_access_policy(ssh_menu):
                 return None
 
             with runtime_operation("ssh.user-access.apply"):
-                result = apply_policy(username, policy)
+                result = apply_policy(
+                    username,
+                    policy,
+                    acknowledge=self._acknowledge,
+                )
 
             if result.status == "NO_CHANGE":
                 return onSelReturn().okRet(
                     TXT_USER_ACCESS_NO_CHANGE
+                )
+            if result.status == "ROLLED_BACK":
+                return TXT_USER_ACCESS_ROLLED_BACK.format(
+                    backup=result.backup,
                 )
             return onSelReturn().okRet(
                 TXT_USER_ACCESS_APPLIED.format(

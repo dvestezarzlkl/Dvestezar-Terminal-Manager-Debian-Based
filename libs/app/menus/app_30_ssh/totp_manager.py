@@ -17,10 +17,11 @@ from typing import Callable, Mapping
 from uuid import uuid4
 
 from libs.JBLibs.session_ack import clear_pending_ack, create_pending_ack
-from libs.JBLibs.ssh_security import authorized_key_count, totp_state
+from libs.JBLibs.ssh_security import authorized_key_count, password_state, totp_state
 
 
 TOTP_GROUP = "jb-ssh-totp"
+PASSWORD_TOTP_GROUP = "jb-ssh-pwd-totp"
 
 
 class TotpManagerError(RuntimeError):
@@ -98,11 +99,16 @@ def _module_exists(name: str) -> bool:
 
 
 def _pam_block() -> str:
+    # Key+TOTP users skip common-auth and authenticate with key + OTP.
+    # Password+TOTP users keep common-auth and then require OTP.
+    # All other users keep the original common-auth behavior.
     return "\n".join([
         "# BEGIN JB_SYS_APPS_SSH_TOTP",
         f"auth [success=1 default=ignore] pam_succeed_if.so user ingroup {TOTP_GROUP}",
         "auth substack common-auth",
         f"auth [success=1 default=ignore] pam_succeed_if.so user notingroup {TOTP_GROUP}",
+        "auth required pam_google_authenticator.so",
+        f"auth [success=1 default=ignore] pam_succeed_if.so user notingroup {PASSWORD_TOTP_GROUP}",
         "auth required pam_google_authenticator.so",
         "# END JB_SYS_APPS_SSH_TOTP",
     ])
@@ -158,36 +164,59 @@ def _atomic_write(path: Path, content: str, mode: int = 0o644) -> None:
             tmp.unlink()
 
 
-def _group_exists() -> bool:
+def _group_exists(group_name: str = TOTP_GROUP) -> bool:
     try:
-        grp.getgrnam(TOTP_GROUP)
+        grp.getgrnam(group_name)
         return True
     except KeyError:
         return False
 
 
-def user_enabled(username: str) -> bool:
+def _group_member(username: str, group_name: str) -> bool:
     try:
-        group = grp.getgrnam(TOTP_GROUP)
+        group = grp.getgrnam(group_name)
         user = pwd.getpwnam(username)
     except KeyError:
         return False
     return username in group.gr_mem or user.pw_gid == group.gr_gid
 
 
-def _ensure_group(username: str, *, runner: Runner) -> bool:
-    existed = _group_exists()
+def user_enabled(username: str) -> bool:
+    """Backward-compatible KEY+TOTP membership probe."""
+    return _group_member(username, TOTP_GROUP)
+
+
+def password_user_enabled(username: str) -> bool:
+    return _group_member(username, PASSWORD_TOTP_GROUP)
+
+
+def managed_user_enabled(username: str) -> bool:
+    return user_enabled(username) or password_user_enabled(username)
+
+
+def _ensure_group(
+    username: str,
+    *,
+    runner: Runner,
+    group_name: str = TOTP_GROUP,
+) -> bool:
+    existed = _group_exists(group_name)
     if not existed:
-        runner(["groupadd", "--system", TOTP_GROUP], check=True, timeout=20)
-    if not user_enabled(username):
-        runner(["usermod", "-aG", TOTP_GROUP, username], check=True, timeout=20)
+        runner(["groupadd", "--system", group_name], check=True, timeout=20)
+    if not _group_member(username, group_name):
+        runner(["usermod", "-aG", group_name, username], check=True, timeout=20)
     return existed
 
 
-def _remove_group_member(username: str, *, runner: Runner) -> None:
-    if not _group_exists() or not user_enabled(username):
+def _remove_group_member(
+    username: str,
+    *,
+    runner: Runner,
+    group_name: str = TOTP_GROUP,
+) -> None:
+    if not _group_exists(group_name) or not _group_member(username, group_name):
         return
-    runner(["gpasswd", "-d", username, TOTP_GROUP], check=False, timeout=20)
+    runner(["gpasswd", "-d", username, group_name], check=False, timeout=20)
 
 
 def _backup(paths: TotpPaths) -> tuple[Path, bool]:
@@ -326,6 +355,10 @@ def enable_user(
     except KeyError as exc:
         raise TotpManagerError(f"Unknown user: {username}") from exc
     state = totp_state(username)
+    if password_user_enabled(username):
+        raise TotpManagerError(
+            "Password+TOTP is already active; disable it before enabling key+TOTP."
+        )
     if not state.package_installed or not state.pam_module_installed:
         raise TotpManagerError("Install libpam-google-authenticator first.")
     if not state.user_secret_present or not state.user_secret_safe:
@@ -419,6 +452,162 @@ def enable_user(
     finally:
         if token:
             clear_pending_ack(token, path=paths.pending_ack)
+
+
+def _restore_password_prepare(
+    username: str,
+    paths: TotpPaths,
+    backup: Path,
+    sshd_existed: bool,
+    was_enabled: bool,
+    *,
+    runner: Runner,
+) -> None:
+    shutil.copy2(backup / "pam-sshd", paths.pam_sshd)
+    if sshd_existed:
+        shutil.copy2(backup / "sshd-group.conf", paths.sshd_group)
+    elif paths.sshd_group.exists():
+        paths.sshd_group.unlink()
+    if not was_enabled:
+        _remove_group_member(
+            username,
+            runner=runner,
+            group_name=PASSWORD_TOTP_GROUP,
+        )
+    runner(["sshd", "-t"], check=True, timeout=15)
+    _reload(runner=runner)
+
+
+def prepare_password_user(
+    username: str,
+    *,
+    paths: TotpPaths = TotpPaths(),
+    runner: Runner = _run,
+) -> TotpApplyResult:
+    """Prepare per-user PAM password+TOTP without changing SSH method policy.
+
+    The caller must subsequently apply a user access policy that disables the
+    standalone PasswordAuthentication method and enables keyboard-interactive
+    PAM for the intended source scope.
+    """
+    if username == "root":
+        raise TotpManagerError(
+            "Root password+TOTP must be changed through guarded root policy."
+        )
+    try:
+        pwd.getpwnam(username)
+    except KeyError as exc:
+        raise TotpManagerError(f"Unknown user: {username}") from exc
+
+    state = totp_state(username)
+    if user_enabled(username):
+        raise TotpManagerError(
+            "Key+TOTP is already active; disable it before enabling password+TOTP."
+        )
+    if not state.package_installed or not state.pam_module_installed:
+        raise TotpManagerError("Install libpam-google-authenticator first.")
+    if not state.user_secret_present or not state.user_secret_safe:
+        raise TotpManagerError("Create a safe user TOTP secret first.")
+    pwd_state = password_state(username)
+    if pwd_state.has_password is not True or pwd_state.locked is True:
+        raise TotpManagerError(
+            "Password+TOTP requires an enabled Unix password for this user."
+        )
+    try:
+        sudo_group = grp.getgrnam("sudo")
+        user = pwd.getpwnam(username)
+        can_manage = username in sudo_group.gr_mem or user.pw_gid == sudo_group.gr_gid
+    except KeyError:
+        can_manage = False
+    if not can_manage:
+        raise TotpManagerError(
+            "Managed password+TOTP is limited to sudo administrators."
+        )
+    if not _module_exists("pam_succeed_if.so"):
+        raise TotpManagerError("pam_succeed_if.so is unavailable.")
+    if paths.pam_sshd.is_symlink() or not paths.pam_sshd.is_file():
+        raise TotpManagerError("Unsafe or missing /etc/pam.d/sshd.")
+
+    current_pam = paths.pam_sshd.read_text(encoding="utf-8")
+    pam_candidate = render_pam(current_pam)
+    sshd_candidate = render_sshd_group()
+    if (
+        password_user_enabled(username)
+        and _pam_block() in current_pam
+        and paths.sshd_group.is_file()
+    ):
+        return TotpApplyResult("NO_CHANGE")
+
+    was_enabled = password_user_enabled(username)
+    backup, sshd_existed = _backup(paths)
+    mutation_started = False
+    try:
+        _ensure_group(
+            username,
+            runner=runner,
+            group_name=PASSWORD_TOTP_GROUP,
+        )
+        mutation_started = True
+        _atomic_write(paths.pam_sshd, pam_candidate, 0o644)
+        _atomic_write(paths.sshd_group, sshd_candidate, 0o644)
+        runner(["sshd", "-t"], check=True, timeout=15)
+        _reload(runner=runner)
+        return TotpApplyResult("APPLIED", str(backup))
+    except Exception:
+        if mutation_started:
+            _restore_password_prepare(
+                username,
+                paths,
+                backup,
+                sshd_existed,
+                was_enabled,
+                runner=runner,
+            )
+        raise
+
+
+def validate_password_user(
+    username: str,
+    *,
+    runner: Runner = _run,
+) -> None:
+    result = runner([
+        "sshd", "-T", "-C", f"user={username},host=localhost,addr=127.0.0.1"
+    ], check=True, timeout=15)
+    values = {}
+    for line in (result.stdout or "").splitlines():
+        key, sep, value = line.partition(" ")
+        if sep:
+            values[key.strip().lower()] = value.strip()
+    expected = {
+        "usepam": "yes",
+        "passwordauthentication": "no",
+        "kbdinteractiveauthentication": "yes",
+    }
+    for key, value in expected.items():
+        if values.get(key) != value:
+            raise TotpManagerError(
+                f"Effective sshd {key} is not {value} for password+TOTP."
+            )
+
+
+def disable_password_user(
+    username: str,
+    *,
+    runner: Runner = _run,
+) -> bool:
+    if username == "root":
+        raise TotpManagerError(
+            "Root password+TOTP must be changed through guarded root policy."
+        )
+    enabled = password_user_enabled(username)
+    if enabled:
+        _remove_group_member(
+            username,
+            runner=runner,
+            group_name=PASSWORD_TOTP_GROUP,
+        )
+    return enabled
 
 
 def disable_user(username: str, *, runner: Runner = _run) -> bool:
