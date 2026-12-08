@@ -953,8 +953,8 @@ def candidate_config(
     username: str,
     policy: UserAccessPolicy,
     *,
-    paths: UserAccessPolicyPaths,
-    runner: Runner,
+    paths: UserAccessPolicyPaths = UserAccessPolicyPaths(),
+    runner: Runner = _run,
 ) -> str:
     normalized = validate_desired(username, policy)
     totp = totp_user_enabled(username)

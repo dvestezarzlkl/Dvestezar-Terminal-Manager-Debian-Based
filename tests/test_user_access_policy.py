@@ -549,6 +549,72 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
         )
         self.assertNotIn("192.0.2.", by_choice["prefs"].atRight)
 
+    def test_preview_uses_real_candidate_generator_with_runtime_defaults(self):
+        screen = self._screen()
+        policies = (
+            (
+                uap.UserAccessPolicy(
+                    password=uap.AccessAxisPolicy(
+                        uap.MODE_CIDR, (), ("192.168.10.0/24",)
+                    ),
+                    public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+                ),
+                "192.168.10.0/24",
+                "PasswordAuthentication yes",
+            ),
+            (
+                uap.UserAccessPolicy(
+                    password=uap.AccessAxisPolicy(uap.MODE_OFF),
+                    public_key=uap.AccessAxisPolicy(
+                        uap.MODE_CIDR, (), ("10.8.88.0/23",)
+                    ),
+                ),
+                "10.8.88.0/23",
+                "PasswordAuthentication no",
+            ),
+        )
+        for policy, source, password_line in policies:
+            for backend, directive in (
+                ("dropin", "KbdInteractiveAuthentication"),
+                ("main", "ChallengeResponseAuthentication"),
+            ):
+                with (
+                    self.subTest(backend=backend, source=source),
+                    patch.object(uap_menu, "load_policy", return_value=policy),
+                    patch.object(uap_menu, "backend_status", return_value=backend),
+                    patch.object(
+                        uap, "load_network_lists",
+                        return_value=network_lists.NetworkLists({}),
+                    ),
+                    patch.object(
+                        uap.pwd, "getpwnam",
+                        return_value=UserAccessPolicyTests._user(),
+                    ),
+                    patch.object(uap, "totp_user_enabled", return_value=False),
+                    patch.object(
+                        uap.sshd_cfg, "detect_keyboard_interactive_directive",
+                        return_value=directive,
+                    ) as probe,
+                    patch.object(uap_menu, "cls"),
+                    patch.object(uap_menu, "anyKey") as pause,
+                    patch("builtins.print") as output,
+                ):
+                    screen.preview(None)
+                    rendered = "\n".join(
+                        str(call.args[0])
+                        for call in output.call_args_list if call.args
+                    )
+                    self.assertIn(
+                        "Match User alice Address " + source, rendered
+                    )
+                    self.assertIn(password_line, rendered)
+                    self.assertIn(directive + " no", rendered)
+                    self.assertIn("PubkeyAuthentication yes", rendered)
+                    self.assertIn(screen._backend_label(backend), rendered)
+                    probe.assert_called_once()
+                    self.assertIs(probe.call_args.kwargs["runner"], uap._run)
+                    pause.assert_called_once()
+
     def test_direct_key_sources_use_shared_ip_editor(self):
         screen = self._screen()
         policy = uap.UserAccessPolicy(

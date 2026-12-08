@@ -2,6 +2,7 @@
 
 ## v2.23.0
 
+- HOTFIX SSH access policy Preview uses the same default runtime paths and runner as Apply/live status; regression tests exercise the real Preview callback with both modern and legacy keyboard-interactive directives.
 - ADD SSH Manager 1.5.0 přejmenovává původní per-user password policy na obecnou **SSH přístupovou politiku uživatele**. Heslo a public key jsou dvě nezávislé osy, každá s režimy `INHERIT / OFF / ANY / CIDR`; podporované jsou tedy např. `Password=OFF + PublicKey=CIDR(vpn)` nebo `Password=CIDR(lan) + PublicKey=ANY`.
 - POLICY root zůstává samostatná autoritativní `key-only + source allowlist` politika. Obě běžné metody explicitně `OFF` se nepovolí; plné zablokování loginu patří budoucímu Suspend/Resume workflow.
 - COMPAT JBLibs 1.2.44 zavádí jediný shared `sshd_config` backend. Pokud validní globální `sshd_config` aktivně načítá `sshd_config.d`, SysApps používá výhradně modulární drop-in. Bez aktivního Include používá legacy fallback: jednoznačný `# BEGIN/END SysApps managed SSHD: <id>` blok v hlavním configu před prvním `Match`. Jakmile se Include později aktivuje, Apply blok z main configu odstraní a policy přesune do drop-inu.
