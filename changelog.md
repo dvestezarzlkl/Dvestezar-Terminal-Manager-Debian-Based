@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.25.1
+
+- FIX JBLibs 1.2.49 rozlišuje u `passwd -S` stavu `L/LK` zamčený účet se zachovaným shadow hashem od zamčeného účtu bez hesla. Shadow hodnota se nevrací ani neloguje; pouze pro nejednoznačný LOCK se přes NSS `getent shadow` odvodí boolean existence hashe. SSH security wizard proto po změně hesla už falešně netvrdí, že hash chybí.
+- SAFE SSH wizard reset hesla nabízí pouze při potvrzeném `has_password=False`. Neznámý stav `None` fail-closed zastaví přípravu bez změny hesla. Po změně hesla se `passwd -l` volá jen tehdy, pokud účet není už zamčený; zachovaný LOCK se nedubluje.
+- UX prompt pro chybějící heslo jasně říká, že nové heslo zůstane dočasně zamčené a odemkne se až po úspěšném nastavení TOTP.
+
 ## v2.25.0
 
 - SAFE self-updater odděluje vývojový `main` od instalovatelného release. Startup přes read-only `git ls-remote --refs` porovnává lokální `release.json` s nejnovějším immutable lightweight tagem `sys-apps-vX.Y.Z`; v menu je vidět konkrétní přechod verze a případný stav `development ahead`.
