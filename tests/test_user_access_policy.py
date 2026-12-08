@@ -1,0 +1,591 @@
+from __future__ import annotations
+
+import json
+from ipaddress import ip_address, ip_network
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from libs.app import network_lists
+from libs.app.menus.app_30_ssh import user_access_policy as uap
+from libs.app.menus.app_30_ssh import menu_user_access_policy as uap_menu
+
+
+class UserAccessPolicyTests(unittest.TestCase):
+    @staticmethod
+    def _user():
+        return SimpleNamespace(
+            pw_name="alice",
+            pw_uid=1000,
+            pw_gid=1000,
+            pw_dir="/home/alice",
+            pw_shell="/bin/bash",
+        )
+
+    @staticmethod
+    def _network_cfg():
+        return network_lists.NetworkLists({
+            "lan": ("192.168.10.0/24",),
+            "vpn": ("10.8.88.0/23",),
+        })
+
+    @staticmethod
+    def _paths(root: Path) -> uap.UserAccessPolicyPaths:
+        return uap.UserAccessPolicyPaths(
+            desired_dir=root / "etc" / "jb_sys_apps" / "ssh_user_access",
+            legacy_desired_dir=root / "etc" / "jb_sys_apps" / "ssh_user_password",
+            sshd_main=root / "etc" / "ssh" / "sshd_config",
+            sshd_dir=root / "etc" / "ssh" / "sshd_config.d",
+            backups=root / "backups",
+        )
+
+    def test_legacy_sources_migrate_to_password_cidr_key_any(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            paths.legacy_desired_dir.mkdir(parents=True)
+            (paths.legacy_desired_dir / "alice.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "username": "alice",
+                    "mode": "sources",
+                    "source_lists": ["lan"],
+                    "sources": ["10.8.88.10/32"],
+                }),
+                encoding="utf-8",
+            )
+            with patch.object(uap.pwd, "getpwnam", return_value=self._user()):
+                policy = uap.load_policy("alice", paths)
+
+        self.assertEqual(policy.password.mode, uap.MODE_CIDR)
+        self.assertEqual(policy.password.source_lists, ("lan",))
+        self.assertEqual(policy.password.sources, ("10.8.88.10/32",))
+        self.assertEqual(policy.public_key.mode, uap.MODE_ANY)
+
+    def test_legacy_disabled_migrates_to_password_off_key_any(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            paths.legacy_desired_dir.mkdir(parents=True)
+            (paths.legacy_desired_dir / "alice.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "username": "alice",
+                    "mode": "disabled",
+                    "source_lists": [],
+                    "sources": [],
+                }),
+                encoding="utf-8",
+            )
+            with patch.object(uap.pwd, "getpwnam", return_value=self._user()):
+                policy = uap.load_policy("alice", paths)
+
+        self.assertEqual(policy.password.mode, uap.MODE_OFF)
+        self.assertEqual(policy.public_key.mode, uap.MODE_ANY)
+
+    def test_v2_round_trip_removes_legacy_desired(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            paths.legacy_desired_dir.mkdir(parents=True)
+            legacy = paths.legacy_desired_dir / "alice.json"
+            legacy.write_text(
+                '{"version":1,"username":"alice","mode":"disabled","source_lists":[],"sources":[]}',
+                encoding="utf-8",
+            )
+            policy = uap.UserAccessPolicy(
+                password=uap.AccessAxisPolicy(
+                    uap.MODE_CIDR,
+                    ("lan",),
+                    (),
+                ),
+                public_key=uap.AccessAxisPolicy(
+                    uap.MODE_CIDR,
+                    ("vpn",),
+                    (),
+                ),
+            )
+            with patch.object(uap.pwd, "getpwnam", return_value=self._user()):
+                uap.save_policy("alice", policy, paths)
+                loaded = uap.load_policy("alice", paths)
+
+            self.assertEqual(loaded, policy)
+            self.assertFalse(legacy.exists())
+            raw = json.loads(
+                (paths.desired_dir / "alice.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(raw["version"], 2)
+            self.assertEqual(raw["password"]["mode"], "cidr")
+            self.assertEqual(raw["public_key"]["mode"], "cidr")
+
+    def test_password_off_key_cidr_vpn_render(self):
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(uap.MODE_OFF),
+            public_key=uap.AccessAxisPolicy(
+                uap.MODE_CIDR,
+                ("vpn",),
+                (),
+            ),
+        )
+        with (
+            patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+            patch.object(uap, "load_network_lists", return_value=self._network_cfg()),
+            patch.object(uap, "totp_user_enabled", return_value=False),
+        ):
+            rendered = uap.render_sshd(
+                "alice",
+                policy,
+                keyboard_directive="ChallengeResponseAuthentication",
+                totp_active=False,
+            )
+
+        self.assertIn("PasswordAuthentication no", rendered)
+        self.assertIn("ChallengeResponseAuthentication no", rendered)
+        self.assertIn(
+            "Match User alice Address 10.8.88.0/23",
+            rendered,
+        )
+        key_part = rendered.split(
+            "Match User alice Address 10.8.88.0/23",
+            1,
+        )[1]
+        self.assertIn("PubkeyAuthentication yes", key_part)
+        self.assertIn("PubkeyAuthentication no", key_part)
+        self.assertNotIn("AuthenticationMethods", rendered)
+
+    def test_password_cidr_lan_key_any_render(self):
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(
+                uap.MODE_CIDR,
+                ("lan",),
+                (),
+            ),
+            public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+        )
+        with (
+            patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+            patch.object(uap, "load_network_lists", return_value=self._network_cfg()),
+            patch.object(uap, "totp_user_enabled", return_value=False),
+        ):
+            rendered = uap.render_sshd(
+                "alice",
+                policy,
+                keyboard_directive="KbdInteractiveAuthentication",
+                totp_active=False,
+            )
+
+        self.assertIn(
+            "Match User alice Address 192.168.10.0/24",
+            rendered,
+        )
+        self.assertIn("PasswordAuthentication yes", rendered)
+        self.assertIn("PasswordAuthentication no", rendered)
+        self.assertIn("PubkeyAuthentication yes", rendered)
+        self.assertNotIn("AuthenticationMethods", rendered)
+
+    def test_totp_allows_key_cidr_but_keeps_interactive_owned_by_totp(self):
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(uap.MODE_OFF),
+            public_key=uap.AccessAxisPolicy(
+                uap.MODE_CIDR,
+                ("vpn",),
+                (),
+            ),
+        )
+        with (
+            patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+            patch.object(uap, "load_network_lists", return_value=self._network_cfg()),
+            patch.object(uap, "totp_user_enabled", return_value=True),
+        ):
+            rendered = uap.render_sshd(
+                "alice",
+                policy,
+                keyboard_directive="KbdInteractiveAuthentication",
+                totp_active=True,
+            )
+
+        self.assertIn("PasswordAuthentication no", rendered)
+        self.assertIn("PubkeyAuthentication yes", rendered)
+        self.assertNotIn("KbdInteractiveAuthentication", rendered)
+        self.assertNotIn("ChallengeResponseAuthentication", rendered)
+
+    def test_totp_rejects_password_any_or_cidr_and_key_off(self):
+        candidates = (
+            uap.UserAccessPolicy(
+                password=uap.AccessAxisPolicy(uap.MODE_ANY),
+                public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+            ),
+            uap.UserAccessPolicy(
+                password=uap.AccessAxisPolicy(uap.MODE_CIDR, ("lan",), ()),
+                public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+            ),
+            uap.UserAccessPolicy(
+                password=uap.AccessAxisPolicy(uap.MODE_OFF),
+                public_key=uap.AccessAxisPolicy(uap.MODE_OFF),
+            ),
+        )
+        with (
+            patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+            patch.object(uap, "load_network_lists", return_value=self._network_cfg()),
+            patch.object(uap, "totp_user_enabled", return_value=True),
+        ):
+            for policy in candidates:
+                with self.subTest(policy=policy):
+                    with self.assertRaises(uap.UserAccessPolicyError):
+                        uap.validate_desired("alice", policy)
+
+    def test_both_methods_explicit_off_is_rejected(self):
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(uap.MODE_OFF),
+            public_key=uap.AccessAxisPolicy(uap.MODE_OFF),
+        )
+        with (
+            patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+            patch.object(uap, "totp_user_enabled", return_value=False),
+        ):
+            with self.assertRaisesRegex(uap.UserAccessPolicyError, "Suspend"):
+                uap.validate_desired("alice", policy)
+
+    def test_cidr_zero_prefix_is_rejected(self):
+        axis = uap.AccessAxisPolicy(
+            uap.MODE_CIDR,
+            (),
+            ("0.0.0.0/0",),
+        )
+        with patch.object(
+            uap,
+            "load_network_lists",
+            return_value=self._network_cfg(),
+        ):
+            with self.assertRaisesRegex(uap.UserAccessPolicyError, "/0"):
+                uap.resolve_axis_sources(axis)
+
+    def test_password_off_apply_requires_authorized_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            paths.sshd_main.parent.mkdir(parents=True)
+            paths.sshd_main.write_text("Port 22\n", encoding="utf-8")
+            policy = uap.UserAccessPolicy(
+                password=uap.AccessAxisPolicy(uap.MODE_OFF),
+                public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+            )
+            with (
+                patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+                patch.object(uap, "totp_user_enabled", return_value=False),
+                patch.object(uap, "authorized_key_count", return_value=0),
+            ):
+                with self.assertRaisesRegex(
+                    uap.UserAccessPolicyError,
+                    "authorized SSH key",
+                ):
+                    uap.apply_policy("alice", policy, paths=paths)
+
+    def test_candidate_uses_legacy_keyboard_directive_capability(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            policy = uap.UserAccessPolicy(
+                password=uap.AccessAxisPolicy(uap.MODE_OFF),
+                public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+            )
+            with (
+                patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+                patch.object(uap, "totp_user_enabled", return_value=False),
+                patch.object(
+                    uap.sshd_cfg,
+                    "detect_keyboard_interactive_directive",
+                    return_value="ChallengeResponseAuthentication",
+                ),
+            ):
+                rendered = uap.candidate_config(
+                    "alice",
+                    policy,
+                    paths=paths,
+                    runner=lambda *args, **kwargs: None,
+                )
+
+        self.assertIn("ChallengeResponseAuthentication no", rendered)
+        self.assertNotIn("KbdInteractiveAuthentication", rendered)
+
+    def test_validate_independent_password_and_key_cidr_axes(self):
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(
+                uap.MODE_CIDR,
+                ("lan",),
+                (),
+            ),
+            public_key=uap.AccessAxisPolicy(
+                uap.MODE_CIDR,
+                ("vpn",),
+                (),
+            ),
+        )
+
+        def effective(username, address, **kwargs):
+            client = ip_address(address)
+            pwd_ok = client in ip_network("192.168.10.0/24")
+            key_ok = client in ip_network("10.8.88.0/23")
+            return {
+                "passwordauthentication": "yes" if pwd_ok else "no",
+                "pubkeyauthentication": "yes" if key_ok else "no",
+                "kbdinteractiveauthentication": "no",
+                "authenticationmethods": "any",
+            }
+
+        with (
+            patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+            patch.object(uap, "load_network_lists", return_value=self._network_cfg()),
+            patch.object(uap, "totp_user_enabled", return_value=False),
+            patch.object(
+                uap.sshd_cfg,
+                "effective_sshd_values",
+                side_effect=effective,
+            ),
+        ):
+            uap.validate_effective("alice", policy)
+
+    def test_password_yes_is_not_effective_when_authenticationmethods_blocks_it(self):
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(uap.MODE_ANY),
+            public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+        )
+        values = {
+            "passwordauthentication": "yes",
+            "pubkeyauthentication": "yes",
+            "kbdinteractiveauthentication": "no",
+            "authenticationmethods": "publickey",
+        }
+        with (
+            patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+            patch.object(uap, "totp_user_enabled", return_value=False),
+            patch.object(
+                uap.sshd_cfg,
+                "effective_sshd_values",
+                return_value=values,
+            ),
+        ):
+            with self.assertRaisesRegex(
+                uap.UserAccessPolicyError,
+                "AuthenticationMethods",
+            ):
+                uap.validate_effective("alice", policy)
+
+    @staticmethod
+    def _legacy_runner(args, check=False, timeout=20):
+        if args and args[0] == "systemctl":
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if "-t" in args:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if "-T" in args:
+            cfg = Path(args[args.index("-f") + 1])
+            if cfg.name.startswith(".jb-sshd-cap-"):
+                content = cfg.read_text(encoding="utf-8")
+                if content.startswith("KbdInteractiveAuthentication no"):
+                    return SimpleNamespace(
+                        returncode=255,
+                        stdout="",
+                        stderr="Bad configuration option",
+                    )
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout=(
+                        "challengeresponseauthentication no\n"
+                        "passwordauthentication yes\n"
+                        "pubkeyauthentication yes\n"
+                        "authenticationmethods any\n"
+                    ),
+                    stderr="",
+                )
+            return SimpleNamespace(
+                returncode=0,
+                stdout=(
+                    "challengeresponseauthentication no\n"
+                    "passwordauthentication no\n"
+                    "pubkeyauthentication yes\n"
+                    "authenticationmethods any\n"
+                ),
+                stderr="",
+            )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def test_legacy_backend_applies_marked_main_config_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            paths.sshd_main.parent.mkdir(parents=True)
+            paths.sshd_main.write_text(
+                "Port 22\nPasswordAuthentication yes\n",
+                encoding="utf-8",
+            )
+            policy = uap.UserAccessPolicy(
+                password=uap.AccessAxisPolicy(uap.MODE_OFF),
+                public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+            )
+            with (
+                patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+                patch.object(uap, "totp_user_enabled", return_value=False),
+                patch.object(uap, "authorized_key_count", return_value=1),
+            ):
+                result = uap.apply_policy(
+                    "alice",
+                    policy,
+                    paths=paths,
+                    runner=self._legacy_runner,
+                )
+
+            self.assertEqual(result.status, "APPLIED")
+            self.assertEqual(result.backend, "main")
+            rendered = paths.sshd_main.read_text(encoding="utf-8")
+            self.assertIn(
+                "# BEGIN SysApps managed SSHD: user-access:alice",
+                rendered,
+            )
+            self.assertIn("ChallengeResponseAuthentication no", rendered)
+            self.assertFalse(paths.sshd_dir.exists())
+
+    def test_dropin_backend_uses_modular_file_and_cleans_legacy_v1(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            paths.sshd_main.parent.mkdir(parents=True)
+            paths.sshd_dir.mkdir(parents=True)
+            paths.sshd_main.write_text(
+                f"Include {paths.sshd_dir}/*.conf\nPort 22\n",
+                encoding="utf-8",
+            )
+            legacy = paths.sshd_dir / "02-jb-sys-apps-user-alice.conf"
+            legacy.write_text(
+                "Match User alice\n    PasswordAuthentication no\n",
+                encoding="utf-8",
+            )
+            policy = uap.UserAccessPolicy(
+                password=uap.AccessAxisPolicy(uap.MODE_OFF),
+                public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+            )
+            with (
+                patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+                patch.object(uap, "totp_user_enabled", return_value=False),
+                patch.object(uap, "authorized_key_count", return_value=1),
+                patch.object(
+                    uap.sshd_cfg,
+                    "detect_keyboard_interactive_directive",
+                    return_value="KbdInteractiveAuthentication",
+                ),
+            ):
+                result = uap.apply_policy(
+                    "alice",
+                    policy,
+                    paths=paths,
+                    runner=self._legacy_runner,
+                )
+
+            self.assertEqual(result.backend, "dropin")
+            self.assertTrue(
+                (
+                    paths.sshd_dir
+                    / "00-jb-sys-apps-user-alice.conf"
+                ).is_file()
+            )
+            self.assertFalse(legacy.exists())
+            self.assertNotIn(
+                "BEGIN SysApps managed SSHD",
+                paths.sshd_main.read_text(encoding="utf-8"),
+            )
+
+
+class UserAccessPolicyMenuTests(unittest.TestCase):
+    @staticmethod
+    def _screen():
+        screen = uap_menu.menu_user_access_policy()
+        screen._mData = SimpleNamespace(
+            selectedUser=SimpleNamespace(userName="alice")
+        )
+        return screen
+
+    def test_parent_rows_show_modes_and_counts_without_addresses(self):
+        screen = self._screen()
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(
+                uap.MODE_CIDR,
+                ("lan",),
+                (),
+            ),
+            public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+        )
+        networks = network_lists.NetworkLists({
+            "lan": tuple(
+                f"192.0.2.{idx}/32"
+                for idx in range(1, 21)
+            ),
+            "vpn": ("10.8.88.0/23",),
+        })
+        with (
+            patch.object(uap_menu, "load_policy", return_value=policy),
+            patch.object(uap_menu, "load_network_lists", return_value=networks),
+            patch.object(uap_menu, "validate_desired", return_value=policy),
+            patch.object(uap_menu, "live_status", return_value="effective"),
+            patch.object(uap_menu, "backend_status", return_value="dropin"),
+            patch.object(uap_menu, "totp_user_enabled", return_value=False),
+            patch.object(
+                uap_menu,
+                "resolve_axis_sources",
+                return_value=networks.lists["lan"],
+            ),
+        ):
+            screen.onShowMenu()
+
+        by_choice = {
+            item.choice: item
+            for item in screen.menu
+            if getattr(item, "choice", "")
+        }
+        self.assertEqual(
+            by_choice["pmode"].atRight,
+            uap_menu.TXT_USER_ACCESS_MODE_CIDR,
+        )
+        self.assertEqual(
+            by_choice["kmode"].atRight,
+            uap_menu.TXT_USER_ACCESS_MODE_ANY,
+        )
+        self.assertEqual(
+            by_choice["prefs"].atRight,
+            uap_menu.TXT_ROOT_SELECTED_LIST_COUNT.format(count=1),
+        )
+        self.assertNotIn("192.0.2.", by_choice["prefs"].atRight)
+
+    def test_direct_key_sources_use_shared_ip_editor(self):
+        screen = self._screen()
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(uap.MODE_OFF),
+            public_key=uap.AccessAxisPolicy(
+                uap.MODE_CIDR,
+                (),
+                ("10.8.88.0/23",),
+            ),
+        )
+        replacement = ("10.8.88.0/23", "2001:db8::/64")
+        with (
+            patch.object(uap_menu, "load_policy", return_value=policy),
+            patch.object(
+                uap_menu,
+                "edit_ip_cidr_list",
+                return_value=replacement,
+            ) as editor,
+            patch.object(uap_menu, "save_policy") as save,
+        ):
+            result = screen.edit_direct(
+                SimpleNamespace(data=uap.AXIS_PUBLIC_KEY)
+            )
+
+        self.assertIsNotNone(result)
+        editor.assert_called_once_with(
+            policy.public_key.sources,
+            title=uap_menu.TXT_USER_ACCESS_DIRECT_TITLE.format(
+                axis=uap_menu.TXT_USER_ACCESS_PUBLIC_KEY,
+                user="alice",
+            ),
+            allowEmpty=True,
+        )
+        saved = save.call_args.args[1]
+        self.assertEqual(saved.public_key.sources, replacement)
+        self.assertEqual(saved.password, policy.password)
+
+
+if __name__ == "__main__":
+    unittest.main()
