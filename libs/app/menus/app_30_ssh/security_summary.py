@@ -119,6 +119,7 @@ def _risk(
     *,
     totp_required: bool | None = None,
     source_restricted: bool = False,
+    profile_secure: bool = False,
 ) -> tuple[str, str]:
     cfg = state.effective_ssh
     if cfg is None:
@@ -206,6 +207,13 @@ def _risk(
         return "OK", ""
 
     is_sudo = state.effective_sudo is True or state.sudo_group
+    if profile_secure and not state.uid0:
+        if is_sudo and state.sudo_nopasswd_managed:
+            return "WARN", "sudo NOPASSWD is enabled"
+        if source_restricted:
+            return "OK+", "all active SSH login paths are CIDR-restricted"
+        return "OK", ""
+
     if "keyboard-interactive" in methods and not totp_on:
         return (
             "WARN",
@@ -238,6 +246,7 @@ def summarize_account(
     *,
     totp_required: bool | None = None,
     source_restricted: bool = False,
+    profile_secure: bool = False,
 ) -> AdminSecuritySummary:
     cfg = state.effective_ssh
     effective_totp_required = _effective_totp_required(
@@ -248,6 +257,7 @@ def summarize_account(
         state,
         totp_required=totp_required,
         source_restricted=source_restricted,
+        profile_secure=profile_secure,
     )
     return AdminSecuritySummary(
         username=state.username,

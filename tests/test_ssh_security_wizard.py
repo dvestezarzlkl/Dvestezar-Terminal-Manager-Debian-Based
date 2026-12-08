@@ -31,6 +31,26 @@ class SecurityWizardPlanTests(unittest.TestCase):
         self.assertTrue(result.policy.password_totp)
         self.assertFalse(plan.profile_is_cidr_hardened(result))
 
+    def test_password_totp_preserves_existing_password_cidr(self):
+        current = UserAccessPolicy(
+            password=AccessAxisPolicy(
+                MODE_CIDR,
+                ("work",),
+                ("192.168.88.10/32",),
+            ),
+            public_key=AccessAxisPolicy(MODE_ANY),
+        )
+        result = plan.build_user_policy(PROFILE_PASSWORD_TOTP, current)
+        self.assertEqual(result.policy.password.mode, MODE_CIDR)
+        self.assertEqual(result.policy.password.source_lists, ("work",))
+        self.assertEqual(
+            result.policy.password.sources,
+            ("192.168.88.10/32",),
+        )
+        self.assertEqual(result.policy.public_key.mode, MODE_OFF)
+        self.assertTrue(result.policy.password_totp)
+        self.assertTrue(plan.profile_is_cidr_hardened(result))
+
     def test_key_only_preserves_existing_key_cidr(self):
         current = UserAccessPolicy(
             password=AccessAxisPolicy(MODE_ANY),
@@ -127,6 +147,66 @@ class SecurityProfileDetectionTests(unittest.TestCase):
         )
         self.assertTrue(assessment.password_totp_path)
         self.assertTrue(assessment.key_path)
+
+
+    def test_cidr_password_totp_is_detected_from_allowed_source(self):
+        local = self._state("any")
+        local.effective_ssh.pubkey_authentication = "no"
+        local.effective_ssh.kbd_interactive_authentication = "no"
+
+        allowed = self._state("any")
+        allowed.effective_ssh.pubkey_authentication = "no"
+        allowed.effective_ssh.kbd_interactive_authentication = "yes"
+
+        policy = UserAccessPolicy(
+            password=AccessAxisPolicy(
+                MODE_CIDR,
+                (),
+                ("192.168.88.10/32",),
+            ),
+            public_key=AccessAxisPolicy(MODE_OFF),
+            password_totp=True,
+        )
+        with (
+            patch.object(
+                profiles,
+                "source_restrictions",
+                return_value=(True, False),
+            ),
+            patch.object(
+                profiles,
+                "load_user_policy",
+                return_value=policy,
+            ),
+            patch.object(
+                profiles,
+                "user_policy_live_status",
+                return_value="effective",
+            ),
+            patch.object(
+                profiles,
+                "resolve_user_axis_sources",
+                return_value=("192.168.88.10/32",),
+            ),
+            patch.object(
+                profiles,
+                "sshd_effective",
+                return_value=allowed.effective_ssh,
+            ) as effective,
+        ):
+            assessment = profiles.assess_profile(
+                local,
+                managed_totp_required=True,
+            )
+
+        self.assertEqual(assessment.profile, PROFILE_PASSWORD_TOTP)
+        self.assertTrue(assessment.matches)
+        self.assertTrue(assessment.hardened)
+        self.assertTrue(assessment.password_totp_path)
+        effective.assert_called_once_with(
+            "admin",
+            address="192.168.88.10",
+        )
 
 
 class SecurityWizardIdempotenceTests(unittest.TestCase):

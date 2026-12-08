@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.25.4
+
+- FIX SSH security profile detection is source-aware for verified managed CIDR policies. The raw `AUTH` columns still show the explicit localhost probe, but PASSWORD+TOTP/public-key path detection probes a representative allowed address for each managed axis instead of treating intentionally denied localhost as the whole profile.
+- AUDIT a verified secure CIDR-managed profile now remains `OK+` locally and in Hub even when the localhost `AUTH` probe is `K:N P:N I:N`. This fixes the post-ACK false `Výsledný efektivní SSH profil ... neznámý` seen in the 2.25.3 runtime test without changing sshd/PAM writer behavior.
+
 ## v2.25.3
 
 - FIX guarded SSH ACK nyní funguje i na systémech, kde `sudo` odstraní `SSH_CONNECTION`/`SSH_TTY`. JBLibs 1.2.51 při chybějící runtime proměnné obnoví transport metadata pouze z reálného `/proc` parent chainu a akceptuje je jen tehdy, když stejná větev dojde ke skutečnému `sshd`/`sshd-session` předku; lokálně podstrčená SSH env bez sshd ancestry neprojde.

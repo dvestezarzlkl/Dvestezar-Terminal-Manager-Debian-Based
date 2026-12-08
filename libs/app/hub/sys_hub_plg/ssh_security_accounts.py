@@ -41,6 +41,7 @@ def hub_collect(context: HubContext) -> HubProviderSnapshot:
             state,
             totp_required=effective_totp,
             source_restricted=profile.hardened,
+            profile_secure=profile.matches,
         )
         items.append(HubSshSecurityAccount(
             username=summary.username,
