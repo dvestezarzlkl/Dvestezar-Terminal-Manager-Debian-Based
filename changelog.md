@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.25.2
+
+- UX všechny SSH obrazovky zobrazují port(y) SSH ze sdíleného read-only resolveru JBLibs 1.2.50; wizard používá tentýž zdroj, takže port se nedetekuje podruhé ani nepřenáší přes skrytý UI stav.
+- UX guarded SSH wizard při čekání na ACK vypíše hotové copy/paste one-linery pro všechny detekované non-loopback IPv4 interface a SSH porty. Příkaz otevře nový transport bez multiplexingu a rovnou spustí `sys_apps ssh-ack`; pro PASSWORD+TOTP vynutí keyboard-interactive, pro KEY ONLY publickey a kombinovaný profil nabízí obě cesty. Root varianta nepřidává zbytečné `sudo`.
+
 ## v2.25.1
 
 - FIX JBLibs 1.2.49 rozlišuje u `passwd -S` stavu `L/LK` zamčený účet se zachovaným shadow hashem od zamčeného účtu bez hesla. Shadow hodnota se nevrací ani neloguje; pouze pro nejednoznačný LOCK se přes NSS `getent shadow` odvodí boolean existence hashe. SSH security wizard proto po změně hesla už falešně netvrdí, že hash chybí.

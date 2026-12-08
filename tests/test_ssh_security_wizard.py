@@ -5,6 +5,7 @@ from unittest.mock import patch
 from libs.app.menus.app_30_ssh import menu_admin_security
 from libs.app.menus.app_30_ssh import menu_security_wizard as ui
 from libs.app.menus.app_30_ssh import security_wizard as plan
+from libs.app.menus.app_30_ssh import ssh_menu as ssh_menu_module
 from libs.app.menus.app_30_ssh import security_profiles as profiles
 from libs.app.menus.app_30_ssh.security_profiles import (
     PROFILE_KEY_ONLY,
@@ -289,6 +290,67 @@ class SecurityWizardIdempotenceTests(unittest.TestCase):
         ):
             ui._prepare_key_only("alice")
         lock.assert_not_called()
+
+
+class SecurityWizardAckCommandTests(unittest.TestCase):
+    def test_shared_ssh_port_label_uses_resolver(self):
+        with patch.object(
+            ssh_menu_module,
+            "get_ssh_ports",
+            return_value=(22, 2222),
+        ):
+            self.assertEqual(ssh_menu_module.ssh_port_label(), "22, 2222")
+
+    def test_password_totp_ack_commands_are_copy_paste_ready(self):
+        interfaces = [
+            SimpleNamespace(name="enp0s3", ipv4="192.168.88.11"),
+            SimpleNamespace(name="tun0", ipv4="10.8.88.1"),
+            SimpleNamespace(name="lo", ipv4="127.0.0.1"),
+        ]
+        with (
+            patch.object(ui, "get_ssh_ports", return_value=(22,)),
+            patch.object(ui, "getInterfaces", return_value=interfaces),
+        ):
+            rows = ui._ssh_ack_commands(
+                "dvestezar",
+                "53823FD8",
+                PROFILE_PASSWORD_TOTP,
+            )
+
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][0], "enp0s3")
+        self.assertIn("-p 22 dvestezar@192.168.88.11", rows[0][1])
+        self.assertIn("PreferredAuthentications=keyboard-interactive", rows[0][1])
+        self.assertIn('"sudo sys_apps ssh-ack 53823FD8"', rows[0][1])
+        self.assertEqual(rows[1][0], "tun0")
+        self.assertIn("dvestezar@10.8.88.1", rows[1][1])
+
+    def test_combined_profile_prints_both_authentication_paths(self):
+        interfaces = [
+            SimpleNamespace(name="enp0s3", ipv4="192.168.88.11"),
+        ]
+        with (
+            patch.object(ui, "get_ssh_ports", return_value=(22,)),
+            patch.object(ui, "getInterfaces", return_value=interfaces),
+        ):
+            rows = ui._ssh_ack_commands(
+                "alice",
+                "ABC123",
+                PROFILE_PASSWORD_TOTP_OR_KEY,
+            )
+
+        self.assertEqual(
+            [label for label, _command in rows],
+            ["enp0s3 / PWD+TOTP", "enp0s3 / KEY"],
+        )
+        self.assertIn("keyboard-interactive", rows[0][1])
+        self.assertIn("PreferredAuthentications=publickey", rows[1][1])
+
+    def test_root_ack_command_does_not_add_sudo(self):
+        self.assertEqual(
+            ui._ack_remote_command("root", "ABC123"),
+            "sys_apps ssh-ack ABC123",
+        )
 
 
 class SecurityWizardMenuTests(unittest.TestCase):

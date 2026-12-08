@@ -1,12 +1,13 @@
 """Interactive idempotent SSH administrator security wizard."""
 from __future__ import annotations
 
+from ipaddress import IPv4Address
 from math import ceil
 from time import time
 
 from .lng.default import *
 from libs.JBLibs.c_menu import onSelReturn
-from libs.JBLibs.helper import loadLng
+from libs.JBLibs.helper import getInterfaces, loadLng
 loadLng()
 
 from libs.JBLibs.input import (
@@ -19,6 +20,7 @@ from libs.JBLibs.input import (
 from libs.JBLibs.session_ack import is_pending_acknowledged
 from libs.JBLibs.ssh_security import (
     authorized_key_count,
+    get_ssh_ports,
     inspect_admin_accounts,
     password_state,
     totp_state,
@@ -425,19 +427,120 @@ def _prepare_key_only(username: str) -> None:
         disable_password_user(username)
 
 
+def _ack_remote_command(username: str, token: str) -> str:
+    prefix = "" if username == "root" else "sudo "
+    return f"{prefix}sys_apps ssh-ack {token}"
+
+
+def _ack_auth_variants(profile: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    if profile == PROFILE_PASSWORD_TOTP:
+        return ((
+            "PWD+TOTP",
+            (
+                "-o", "PubkeyAuthentication=no",
+                "-o", "PreferredAuthentications=keyboard-interactive",
+            ),
+        ),)
+    if profile == PROFILE_KEY_ONLY:
+        return ((
+            "KEY",
+            (
+                "-o", "PreferredAuthentications=publickey",
+            ),
+        ),)
+    if profile == PROFILE_PASSWORD_TOTP_OR_KEY:
+        return (
+            (
+                "PWD+TOTP",
+                (
+                    "-o", "PubkeyAuthentication=no",
+                    "-o", "PreferredAuthentications=keyboard-interactive",
+                ),
+            ),
+            (
+                "KEY",
+                (
+                    "-o", "PreferredAuthentications=publickey",
+                ),
+            ),
+        )
+    return (("SSH", ()),)
+
+
+def _ssh_ack_commands(
+    username: str,
+    token: str,
+    profile: str,
+) -> tuple[tuple[str, str], ...]:
+    ports = get_ssh_ports()
+    if not ports:
+        return ()
+
+    addresses: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for interface in getInterfaces():
+        name = str(getattr(interface, "name", "") or "").strip()
+        ipv4 = str(getattr(interface, "ipv4", "") or "").strip()
+        if not name or not ipv4:
+            continue
+        try:
+            address = IPv4Address(ipv4)
+        except ValueError:
+            continue
+        if address.is_loopback or address.is_unspecified:
+            continue
+        item = (name, str(address))
+        if item not in seen:
+            seen.add(item)
+            addresses.append(item)
+
+    remote = _ack_remote_command(username, token)
+    variants = _ack_auth_variants(profile)
+    multiple_variants = len(variants) > 1
+    multiple_ports = len(ports) > 1
+    commands: list[tuple[str, str]] = []
+    for interface, address in addresses:
+        for port in ports:
+            for variant, auth_options in variants:
+                parts = [
+                    "ssh",
+                    "-t",
+                    "-o", "ControlMaster=no",
+                    "-o", "ControlPath=none",
+                    *auth_options,
+                    "-p", str(port),
+                    f"{username}@{address}",
+                    f'"{remote}"',
+                ]
+                label = interface
+                if multiple_ports:
+                    label += f":{port}"
+                if multiple_variants:
+                    label += f" / {variant}"
+                commands.append((label, " ".join(parts)))
+    return tuple(commands)
+
+
 def _wait_ack(
     username: str,
     token: str,
     expires_at: float,
     *,
+    profile: str,
     path,
 ) -> bool:
     initial = max(0, ceil(expires_at - time()))
     print(TXT_SECURITY_WIZARD_ACK.format(
         user=username,
-        token=token,
+        ack_command=_ack_remote_command(username, token),
         seconds=initial,
     ))
+    commands = _ssh_ack_commands(username, token, profile)
+    if commands:
+        print(TXT_SECURITY_WIZARD_ACK_COMMANDS)
+        for label, command in commands:
+            print(f"    {label}: {command}")
+        print()
     savePos()
     last = None
     while True:
@@ -561,6 +664,7 @@ def _configure_user(username: str, profile: str):
                 username,
                 token,
                 expires,
+                profile=profile,
                 path=UserAccessPolicyPaths().pending_ack,
             ),
         )
@@ -671,6 +775,7 @@ def _configure_root():
                 "root",
                 token,
                 expires,
+                profile=PROFILE_KEY_ONLY,
                 path=SshSecurityPaths().pending_ack,
             ),
         )
