@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "commit_message": "Use Match-scoped SSHD capability and normalize backend errors",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/user_access_policy.py",
+      "old": "                probe_user=username,\n            )",
+      "new": "                probe_user=username,\n                match_scope=True,\n            )",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/user_access_policy.py",
+      "old": "    old_v1_snapshot = sshd_cfg.snapshot(legacy_v1)\n    old_90_snapshot = sshd_cfg.snapshot(legacy_90)",
+      "new": "    try:\n        old_v1_snapshot = sshd_cfg.snapshot(legacy_v1)\n        old_90_snapshot = sshd_cfg.snapshot(legacy_90)\n    except sshd_cfg.SshdConfigError as exc:\n        raise UserAccessPolicyError(str(exc)) from exc",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/user_access_policy.py",
+      "old": "    except Exception:\n        if mutation is not None:",
+      "new": "    except Exception as exc:\n        if mutation is not None:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/user_access_policy.py",
+      "old": "            except Exception:\n                pass\n        raise\n\n\ndef live_status(",
+      "new": "            except Exception:\n                pass\n        if isinstance(exc, sshd_cfg.SshdConfigError):\n            raise UserAccessPolicyError(str(exc)) from exc\n        raise\n\n\ndef live_status(",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_user_access_policy.py",
+      "old": "                    return_value=\"ChallengeResponseAuthentication\",\n                ),\n            ):\n                rendered = uap.candidate_config(",
+      "new": "                    return_value=\"KbdInteractiveAuthentication\",\n                ) as probe,\n            ):\n                rendered = uap.candidate_config(",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_user_access_policy.py",
+      "old": "        self.assertIn(\"ChallengeResponseAuthentication no\", rendered)\n        self.assertNotIn(\"KbdInteractiveAuthentication\", rendered)\n\n    def test_validate_independent",
+      "new": "        self.assertIn(\"KbdInteractiveAuthentication no\", rendered)\n        self.assertNotIn(\"ChallengeResponseAuthentication\", rendered)\n        self.assertTrue(probe.call_args.kwargs[\"match_scope\"])\n\n    def test_validate_independent",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_user_access_policy.py",
+      "old": "        if \"-t\" in args:\n            return SimpleNamespace(returncode=0, stdout=\"\", stderr=\"\")\n        if \"-T\" in args:\n            cfg = Path(args[args.index(\"-f\") + 1])\n            if cfg.name.startswith(\".jb-sshd-cap-\"):\n                content = cfg.read_text(encoding=\"utf-8\")\n                if content.startswith(\"KbdInteractiveAuthentication no\"):\n                    return SimpleNamespace(\n                        returncode=255,\n                        stdout=\"\",\n                        stderr=\"Bad configuration option\",\n                    )\n                return SimpleNamespace(\n                    returncode=0,\n                    stdout=(\n                        \"challengeresponseauthentication no\\n\"\n                        \"passwordauthentication yes\\n\"\n                        \"pubkeyauthentication yes\\n\"\n                        \"authenticationmethods any\\n\"\n                    ),\n                    stderr=\"\",\n                )\n            return SimpleNamespace(\n                returncode=0,\n                stdout=(\n                    \"challengeresponseauthentication no\\n\"\n                    \"passwordauthentication no\\n\"\n                    \"pubkeyauthentication yes\\n\"\n                    \"authenticationmethods any\\n\"\n                ),\n                stderr=\"\",\n            )",
+      "new": "        if \"-t\" in args or \"-T\" in args:\n            cfg = Path(args[args.index(\"-f\") + 1])\n            content = cfg.read_text(encoding=\"utf-8\")\n            # OpenSSH 7.6: ChallengeResponseAuthentication is global-only;\n            # KbdInteractiveAuthentication may be overridden inside Match.\n            if \"    ChallengeResponseAuthentication \" in content:\n                return SimpleNamespace(\n                    returncode=255, stdout=\"\",\n                    stderr=\"Directive not allowed within a Match block\",\n                )\n            if \"-t\" in args:\n                return SimpleNamespace(returncode=0, stdout=\"\", stderr=\"\")\n            if cfg.name.startswith(\".jb-sshd-cap-\"):\n                disabled = \"Match all\\n    KbdInteractiveAuthentication no\\n\" in content\n                return SimpleNamespace(\n                    returncode=0,\n                    stdout=(\n                        f\"kbdinteractiveauthentication {'no' if disabled else 'yes'}\\n\"\n                        \"challengeresponseauthentication yes\\n\"\n                        \"passwordauthentication yes\\n\"\n                        \"pubkeyauthentication yes\\n\"\n                        \"authenticationmethods any\\n\"\n                    ),\n                    stderr=\"\",\n                )\n            return SimpleNamespace(\n                returncode=0,\n                stdout=(\n                    \"kbdinteractiveauthentication no\\n\"\n                    \"challengeresponseauthentication yes\\n\"\n                    \"passwordauthentication no\\n\"\n                    \"pubkeyauthentication yes\\n\"\n                    \"authenticationmethods any\\n\"\n                ),\n                stderr=\"\",\n            )",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_user_access_policy.py",
+      "old": "            self.assertIn(\"ChallengeResponseAuthentication no\", rendered)\n            self.assertFalse(paths.sshd_dir.exists())",
+      "new": "            self.assertIn(\"KbdInteractiveAuthentication no\", rendered)\n            self.assertNotIn(\"ChallengeResponseAuthentication no\", rendered)\n            self.assertFalse(paths.sshd_dir.exists())",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_user_access_policy.py",
+      "old": "                (\"main\", \"ChallengeResponseAuthentication\"),",
+      "new": "                (\"main\", \"KbdInteractiveAuthentication\"),",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_user_access_policy.py",
+      "old": "                    self.assertIs(probe.call_args.kwargs[\"runner\"], uap._run)\n                    pause.assert_called_once()",
+      "new": "                    self.assertIs(probe.call_args.kwargs[\"runner\"], uap._run)\n                    self.assertTrue(probe.call_args.kwargs[\"match_scope\"])\n                    pause.assert_called_once()",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_user_access_policy.py",
+      "old": "    def test_dropin_backend_uses_modular_file_and_cleans_legacy_v1(self):",
+      "new": "    def test_backend_validation_error_is_domain_error_and_restores_main(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            paths = self._paths(Path(tmp))\n            paths.sshd_main.parent.mkdir(parents=True)\n            original = \"Port 22\\nPasswordAuthentication yes\\n\"\n            paths.sshd_main.write_text(original, encoding=\"utf-8\")\n            policy = uap.UserAccessPolicy(\n                password=uap.AccessAxisPolicy(uap.MODE_OFF),\n                public_key=uap.AccessAxisPolicy(uap.MODE_ANY),\n            )\n\n            def runner(args, check=False, timeout=20):\n                if \"-t\" in args:\n                    cfg = Path(args[args.index(\"-f\") + 1])\n                    if \"BEGIN SysApps managed SSHD\" in cfg.read_text(encoding=\"utf-8\"):\n                        return SimpleNamespace(\n                            returncode=255, stdout=\"\", stderr=\"Rejected candidate\",\n                        )\n                return self._legacy_runner(args, check=check, timeout=timeout)\n\n            with (\n                patch.object(uap.pwd, \"getpwnam\", return_value=self._user()),\n                patch.object(uap, \"totp_user_enabled\", return_value=False),\n                patch.object(uap, \"authorized_key_count\", return_value=1),\n                patch.object(uap, \"_reload_sshd\") as reload,\n            ):\n                with self.assertRaisesRegex(uap.UserAccessPolicyError, \"Rejected candidate\"):\n                    uap.apply_policy(\"alice\", policy, paths=paths, runner=runner)\n                reload.assert_not_called()\n            self.assertEqual(paths.sshd_main.read_text(encoding=\"utf-8\"), original)\n\n    def test_dropin_backend_uses_modular_file_and_cleans_legacy_v1(self):",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "## v2.23.0\n\n",
+      "new": "## v2.23.0\n\n- FIX JBLibs 1.2.45: per-user SSH access policy probe ověřuje direktivu přímo v `Match` scope. OpenSSH 7.6 používá `KbdInteractiveAuthentication` uvnitř Match a globální `ChallengeResponseAuthentication` již neovlivní vyhodnocení efektivního příznaku. Zachován rollback; odmítnutí kandidáta backendem se vrátí jako standardní chyba menu bez tracebacku.\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "- All SysApps SSHD file placement must use JBLibs `sshd_config` backend.",
+      "new": "- SSH access policy emits keyboard-interactive settings only after JBLibs `detect_keyboard_interactive_directive(..., match_scope=True)` validates the actual destination scope. Never assume a globally accepted spelling is valid inside Match; never change the global setting to satisfy a per-user policy. Shared backend rejection must surface as a UserAccessPolicyError after rollback, not a menu traceback.\n- All SysApps SSHD file placement must use JBLibs `sshd_config` backend.",
+      "expected": 1
+    }
+  ]
+}
