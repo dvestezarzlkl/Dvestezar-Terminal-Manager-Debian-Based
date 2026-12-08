@@ -383,6 +383,41 @@ class TotpManagerTests(unittest.TestCase):
         twice = totp.render_pam(once)
         self.assertEqual(once, twice)
 
+    def test_managed_conditional_google_is_not_legacy_global_totp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pam_dir = Path(tmp)
+            sshd = pam_dir / "sshd"
+            common = pam_dir / "common-auth"
+            common.write_text(
+                "auth required pam_unix.so\n",
+                encoding="utf-8",
+            )
+            sshd.write_text(
+                totp.render_pam("@include common-auth\n"),
+                encoding="utf-8",
+            )
+            self.assertFalse(
+                totp.legacy_password_totp_required(sshd)
+            )
+
+    def test_legacy_google_in_common_auth_is_found_through_managed_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pam_dir = Path(tmp)
+            sshd = pam_dir / "sshd"
+            common = pam_dir / "common-auth"
+            common.write_text(
+                "auth required pam_unix.so\n"
+                "auth required pam_google_authenticator.so\n",
+                encoding="utf-8",
+            )
+            sshd.write_text(
+                totp.render_pam("@include common-auth\n"),
+                encoding="utf-8",
+            )
+            self.assertTrue(
+                totp.legacy_password_totp_required(sshd)
+            )
+
     def test_sshd_group_requires_key_then_keyboard_interactive_pam(self):
         rendered = totp.render_sshd_group()
         self.assertIn("Match Group jb-ssh-totp", rendered)
