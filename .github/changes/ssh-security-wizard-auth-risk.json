@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "commit_message": "Align SSH audit risk with AuthenticationMethods paths",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "from libs.JBLibs.ssh_security import AdminAccountState\n",
+      "new": "from libs.JBLibs.ssh_security import AdminAccountState\n\nfrom .security_profiles import (\n    authentication_chain_allowed,\n    authentication_path_allowed,\n)\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "    key_path = state.authorized_keys > 0 and pubkey == \"yes\"\n    password_totp_path = (\n        has_live_password\n        and totp_on\n        and interactive == \"yes\"\n    )\n",
+      "new": "    key_capable = state.authorized_keys > 0 and pubkey == \"yes\"\n    key_path = (\n        key_capable\n        and authentication_path_allowed(methods, \"publickey\")\n    )\n    password_totp_path = (\n        has_live_password\n        and totp_on\n        and interactive == \"yes\"\n        and authentication_path_allowed(\n            methods,\n            \"keyboard-interactive\",\n        )\n    )\n    key_totp_path = (\n        key_capable\n        and totp_on\n        and interactive == \"yes\"\n        and authentication_chain_allowed(\n            methods,\n            (\"publickey\", \"keyboard-interactive\"),\n        )\n    )\n    password_only_path = (\n        has_live_password\n        and password == \"yes\"\n        and authentication_path_allowed(methods, \"password\")\n    )\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "        root_key_path = key_path and root_login in {\n            \"yes\",\n            \"without-password\",\n            \"prohibit-password\",\n        }\n        root_totp_path = password_totp_path and root_login == \"yes\"\n\n        if (\n            root_login == \"yes\"\n            and has_live_password\n            and (password == \"yes\" or interactive == \"yes\")\n            and not totp_on\n        ):\n            return \"CRIT\", \"root has an SSH password path without required TOTP\"\n\n        if root_login != \"no\" and not root_key_path and not root_totp_path:\n            return \"CRIT\", \"UID0 account has no verified secure SSH login path\"\n\n        if source_restricted and (root_key_path or root_totp_path):\n            return \"OK+\", \"all active root SSH login paths are CIDR-restricted\"\n",
+      "new": "        root_key_path = key_path and root_login in {\n            \"yes\",\n            \"without-password\",\n            \"prohibit-password\",\n        }\n        root_totp_path = password_totp_path and root_login == \"yes\"\n        root_key_totp_path = key_totp_path and root_login in {\n            \"yes\",\n            \"without-password\",\n            \"prohibit-password\",\n        }\n\n        if root_login == \"yes\" and password_only_path and not totp_on:\n            return \"CRIT\", \"root has an SSH password path without required TOTP\"\n\n        if (\n            root_login != \"no\"\n            and not root_key_path\n            and not root_totp_path\n            and not root_key_totp_path\n        ):\n            return \"CRIT\", \"UID0 account has no verified secure SSH login path\"\n\n        if source_restricted and (\n            root_key_path or root_totp_path or root_key_totp_path\n        ):\n            return \"OK+\", \"all active root SSH login paths are CIDR-restricted\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "    if is_sudo and password == \"yes\" and has_live_password and not totp_on:\n        if not key_path:\n            return \"CRIT\", \"sudo account is effectively password-only over SSH\"\n        return \"WARN\", \"sudo account has an SSH password path without required TOTP\"\n    if is_sudo and not key_path and not password_totp_path:\n        return \"WARN\", \"sudo account has no verified secure SSH login path\"\n",
+      "new": "    if is_sudo and password_only_path and not totp_on:\n        if not key_path and not key_totp_path:\n            return \"CRIT\", \"sudo account is effectively password-only over SSH\"\n        return \"WARN\", \"sudo account has an SSH password path without required TOTP\"\n    if (\n        is_sudo\n        and not key_path\n        and not password_totp_path\n        and not key_totp_path\n    ):\n        return \"WARN\", \"sudo account has no verified secure SSH login path\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "    if source_restricted and (key_path or password_totp_path):\n        return \"OK+\", \"all active SSH login paths are CIDR-restricted\"\n",
+      "new": "    if source_restricted and (\n        key_path or password_totp_path or key_totp_path\n    ):\n        return \"OK+\", \"all active SSH login paths are CIDR-restricted\"\n",
+      "expected": 1
+    }
+  ]
+}
