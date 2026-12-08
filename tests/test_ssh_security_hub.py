@@ -131,11 +131,52 @@ class SshSecuritySummaryTests(unittest.TestCase):
                 pubkey_authentication="yes",
                 kbd_interactive_authentication="yes",
                 authentication_methods="publickey,keyboard-interactive:pam",
+                use_pam="yes",
             ),
         )
         summary = summarize_account(state, totp_required=True)
         self.assertEqual(summary.totp_state, "ON")
         self.assertEqual(summary.risk, "OK")
+
+    def test_legacy_required_pam_totp_is_warning_not_password_only_critical(self):
+        state = _state(
+            "legacy-admin",
+            keys=0,
+            password=PasswordState("P", True, False),
+            totp=TotpState(True, True, True, True, True, True),
+            ssh=SshEffectiveConfig(
+                permit_root_login="",
+                password_authentication="yes",
+                pubkey_authentication="yes",
+                kbd_interactive_authentication="yes",
+                authentication_methods="any",
+                use_pam="yes",
+            ),
+        )
+        summary = summarize_account(state)
+        self.assertEqual(summary.totp_state, "ON")
+        self.assertEqual(summary.risk, "WARN")
+        self.assertIn("required TOTP", summary.risk_reason)
+
+    def test_required_pam_totp_without_usepam_does_not_downgrade_critical(self):
+        state = _state(
+            "legacy-admin",
+            keys=0,
+            password=PasswordState("P", True, False),
+            totp=TotpState(True, True, True, True, True, True),
+            ssh=SshEffectiveConfig(
+                permit_root_login="",
+                password_authentication="yes",
+                pubkey_authentication="yes",
+                kbd_interactive_authentication="yes",
+                authentication_methods="any",
+                use_pam="no",
+            ),
+        )
+        summary = summarize_account(state)
+        self.assertEqual(summary.totp_state, "READY")
+        self.assertEqual(summary.risk, "CRIT")
+        self.assertIn("password-only", summary.risk_reason)
 
 
 class SshSecurityCollectorTests(unittest.TestCase):

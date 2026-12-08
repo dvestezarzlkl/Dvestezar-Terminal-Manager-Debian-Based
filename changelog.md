@@ -2,6 +2,7 @@
 
 ## v2.23.0
 
+- FIX JBLibs 1.2.48 + SSH audit: legacy Google Authenticator zapojený přes PAM include/substack (např. `sshd -> common-auth`) se při `UsePAM=yes`, bezpečném user secretu a `auth required/requisite pam_google_authenticator.so` počítá jako skutečně vynucené TOTP. Sudo účet s password+TOTP už není falešně `CRIT password-only`; zůstává `WARN` bez SSH klíče. Bez efektivního PAM/TOTP zůstává původní CRIT klasifikace.
 - UX spuštění `sys_apps` bez root oprávnění skončí okamžitě s jasnou hláškou a doporučením `sudo sys_apps`; kontrola proběhne před načtením konfigurace a loggeru, takže už nevznikne zavádějící traceback na `/var/log/jb_sys_apps/app.log`.
 - FIX JBLibs 1.2.46: nejstarší SFTP značky `# BEGIN/END SYS_APPS SFTP <user>` jsou podporované společným SSHD backendem. Již vnořená SSH politika je pending a její explicitní Apply ji oddělí bez změny SFTP pravidel. Následný SFTP Apply migruje starý marker na aktuální backend bez duplicit; odstranění vnějšího bloku s vnořenou politikou je odmítnuté. Update sám live konfiguraci nemění.
 - FIX JBLibs 1.2.45: per-user SSH access policy probe ověřuje direktivu přímo v `Match` scope. OpenSSH 7.6 používá `KbdInteractiveAuthentication` uvnitř Match a globální `ChallengeResponseAuthentication` již neovlivní vyhodnocení efektivního příznaku. Zachován rollback; odmítnutí kandidáta backendem se vrátí jako standardní chyba menu bez tracebacku.
