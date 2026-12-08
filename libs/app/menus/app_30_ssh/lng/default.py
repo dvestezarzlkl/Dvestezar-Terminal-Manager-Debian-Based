@@ -330,7 +330,7 @@ TXT_ADMIN_LEGEND_TOTP_VALUE = "OFF=module absent, NONE=no secret, PAMOFF=SSH PAM
 TXT_ADMIN_LEGEND_AUTH = "AUTH"
 TXT_ADMIN_LEGEND_AUTH_VALUE = "K=PubKey, P=Password, I=KeyboardInteractive, M=AuthenticationMethods, R=PermitRootLogin"
 TXT_ADMIN_LEGEND_RISK = "Risk"
-TXT_ADMIN_LEGEND_RISK_VALUE = "CRIT=direct exposure/lockout issue, WARN=weaker admin path, OK=no obvious issue in this probe, UNK=not verified"
+TXT_ADMIN_LEGEND_RISK_VALUE = "CRIT=unsafe login path, WARN=drift/unclear/operational warning, OK=secure profile, OK+=secure profile + CIDR restriction, UNK=not verified"
 TXT_ADMIN_PROBE = "Effective sshd probe"
 
 TXT_USER_PWD_STATE = "Unix password"

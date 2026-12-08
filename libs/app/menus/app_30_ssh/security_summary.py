@@ -113,6 +113,7 @@ def _risk(
     state: AdminAccountState,
     *,
     totp_required: bool | None = None,
+    source_restricted: bool = False,
 ) -> tuple[str, str]:
     cfg = state.effective_ssh
     if cfg is None:
@@ -120,6 +121,7 @@ def _risk(
 
     pubkey = _yn(cfg.pubkey_authentication)
     password = _yn(cfg.password_authentication)
+    interactive = _yn(cfg.kbd_interactive_authentication)
     methods = str(cfg.authentication_methods or "").strip().lower()
     root_login = str(cfg.permit_root_login or "").strip().lower()
     has_live_password = (
@@ -131,46 +133,62 @@ def _risk(
     )
     totp_on = totp_label(state.totp, effective_totp_required) == "ON"
 
+    key_path = state.authorized_keys > 0 and pubkey == "yes"
+    password_totp_path = (
+        has_live_password
+        and totp_on
+        and interactive == "yes"
+    )
+
     if state.uid0:
-        if state.authorized_keys < 1:
-            return "CRIT", "UID0 account has no authorized key"
-        if pubkey != "yes":
-            return "CRIT", "UID0 public-key authentication is not effective"
-        if root_login == "yes" and password == "yes" and has_live_password:
-            if not totp_on:
-                return "CRIT", "root password login is effectively available"
-            return "WARN", "root password path is protected by required TOTP"
-        if root_login not in {"no", "without-password", "prohibit-password"}:
+        if root_login not in {
+            "yes",
+            "no",
+            "without-password",
+            "prohibit-password",
+        }:
             return "WARN", f"root login mode is {root_login or 'unknown'}"
-        if password == "yes":
-            return "WARN", "root PasswordAuthentication is enabled"
-        if methods in {"", "any"}:
-            return "WARN", "root AuthenticationMethods is not constrained"
+
+        root_key_path = key_path and root_login in {
+            "yes",
+            "without-password",
+            "prohibit-password",
+        }
+        root_totp_path = password_totp_path and root_login == "yes"
+
+        if (
+            root_login == "yes"
+            and has_live_password
+            and (password == "yes" or interactive == "yes")
+            and not totp_on
+        ):
+            return "CRIT", "root has an SSH password path without required TOTP"
+
+        if root_login != "no" and not root_key_path and not root_totp_path:
+            return "CRIT", "UID0 account has no verified secure SSH login path"
+
+        if source_restricted and (root_key_path or root_totp_path):
+            return "OK+", "all active root SSH login paths are CIDR-restricted"
         return "OK", ""
 
     is_sudo = state.effective_sudo is True or state.sudo_group
     if "keyboard-interactive" in methods and not totp_on:
         return (
             "WARN",
-            "AuthenticationMethods requires keyboard-interactive but managed TOTP is not required for this account",
+            "AuthenticationMethods requires keyboard-interactive but TOTP is not required for this account",
         )
-    if is_sudo and password == "yes" and has_live_password:
-        if totp_on:
-            if state.authorized_keys < 1:
-                return (
-                    "WARN",
-                    "sudo account uses required TOTP but has no authorized SSH key",
-                )
-            return "WARN", "sudo password path is protected by required TOTP"
-        if state.authorized_keys < 1:
+    if is_sudo and password == "yes" and has_live_password and not totp_on:
+        if not key_path:
             return "CRIT", "sudo account is effectively password-only over SSH"
-        return "WARN", "sudo account can authenticate by password"
-    if is_sudo and state.authorized_keys < 1:
-        return "WARN", "sudo account has no authorized SSH key"
+        return "WARN", "sudo account has an SSH password path without required TOTP"
+    if is_sudo and not key_path and not password_totp_path:
+        return "WARN", "sudo account has no verified secure SSH login path"
     if is_sudo and state.sudo_nopasswd_managed:
         return "WARN", "sudo NOPASSWD is enabled"
-    if pubkey != "yes" and state.authorized_keys > 0:
+    if pubkey != "yes" and state.authorized_keys > 0 and not password_totp_path:
         return "WARN", "authorized key exists but PubkeyAuthentication is not effective"
+    if source_restricted and (key_path or password_totp_path):
+        return "OK+", "all active SSH login paths are CIDR-restricted"
     return "OK", ""
 
 
@@ -178,13 +196,18 @@ def summarize_account(
     state: AdminAccountState,
     *,
     totp_required: bool | None = None,
+    source_restricted: bool = False,
 ) -> AdminSecuritySummary:
     cfg = state.effective_ssh
     effective_totp_required = _effective_totp_required(
         state,
         managed_required=totp_required,
     )
-    risk, reason = _risk(state, totp_required=totp_required)
+    risk, reason = _risk(
+        state,
+        totp_required=totp_required,
+        source_restricted=source_restricted,
+    )
     return AdminSecuritySummary(
         username=state.username,
         role=role_label(state),

@@ -114,6 +114,7 @@ class HubSshSecurityInventoryMenu(c_menu):
             "CRIT": en_color.BRIGHT_RED,
             "WARN": en_color.BRIGHT_YELLOW,
             "OK": en_color.GREEN,
+            "OK+": en_color.CYAN,
             "UNK": en_color.BRIGHT_BLACK,
         }.get(risk, en_color.BRIGHT_BLACK)
 
@@ -154,7 +155,7 @@ class HubSshSecurityInventoryMenu(c_menu):
 
         counts = {
             risk: sum(1 for row in rows if row.account.risk == risk)
-            for risk in ("CRIT", "WARN", "UNK", "OK")
+            for risk in ("CRIT", "WARN", "UNK", "OK", "OK+")
         }
         max_page = self._max_page(len(rows))
         if self.page > max_page:
@@ -166,7 +167,7 @@ class HubSshSecurityInventoryMenu(c_menu):
         self.subTitle.append((TXT_HUB_SSH_SECURITY_ITEMS, str(len(rows))))
         self.subTitle.append((
             TXT_HUB_SSH_SECURITY_RISK,
-            f"CRIT={counts['CRIT']} WARN={counts['WARN']} UNK={counts['UNK']} OK={counts['OK']}",
+            f"CRIT={counts['CRIT']} WARN={counts['WARN']} UNK={counts['UNK']} OK={counts['OK']} OK+={counts['OK+']}",
         ))
         self.subTitle.append((
             TXT_HUB_SSH_SECURITY_FILTER,
