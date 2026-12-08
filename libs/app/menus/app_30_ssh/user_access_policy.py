@@ -37,7 +37,7 @@ from libs.app.network_lists import (
 from libs.app.runtime_lock import touch_runtime_operation
 from .totp_manager import (
     password_user_enabled,
-    user_enabled as key_totp_user_enabled,
+    user_enabled as totp_user_enabled,
 )
 
 
@@ -462,7 +462,7 @@ def validate_desired(
     if normalized.public_key.mode == MODE_CIDR:
         resolve_axis_sources(normalized.public_key)
 
-    key_totp = key_totp_user_enabled(name)
+    key_totp = totp_user_enabled(name)
     if normalized.password_totp:
         if key_totp:
             raise UserAccessPolicyError(
@@ -514,7 +514,7 @@ def render_sshd(
     name = _validate_username(username)
     normalized = validate_desired(name, policy)
     key_totp = (
-        key_totp_user_enabled(name)
+        totp_user_enabled(name)
         if totp_active is None
         else bool(totp_active)
     )
@@ -1025,7 +1025,7 @@ def _validate_totp_coexistence(
     paths: UserAccessPolicyPaths,
     runner: Runner,
 ) -> None:
-    if not key_totp_user_enabled(username):
+    if not totp_user_enabled(username):
         return
 
     key = policy.public_key
@@ -1067,7 +1067,7 @@ def validate_effective(
 ) -> None:
     name = _validate_username(username)
     normalized = validate_desired(name, policy)
-    key_totp = key_totp_user_enabled(name)
+    key_totp = totp_user_enabled(name)
 
     _validate_password_axis(
         name,
@@ -1264,7 +1264,7 @@ def candidate_config(
     runner: Runner = _run,
 ) -> str:
     normalized = validate_desired(username, policy)
-    key_totp = key_totp_user_enabled(username)
+    key_totp = totp_user_enabled(username)
     keyboard_directive = "KbdInteractiveAuthentication"
     if (
         normalized.password.mode != MODE_INHERIT

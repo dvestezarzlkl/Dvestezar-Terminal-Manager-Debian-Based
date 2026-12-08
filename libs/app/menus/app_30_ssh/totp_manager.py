@@ -355,6 +355,10 @@ def enable_user(
     except KeyError as exc:
         raise TotpManagerError(f"Unknown user: {username}") from exc
     state = totp_state(username)
+    if password_user_enabled(username):
+        raise TotpManagerError(
+            "Password+TOTP is already active; disable it before enabling key+TOTP."
+        )
     if not state.package_installed or not state.pam_module_installed:
         raise TotpManagerError("Install libpam-google-authenticator first.")
     if not state.user_secret_present or not state.user_secret_safe:
@@ -496,6 +500,10 @@ def prepare_password_user(
         raise TotpManagerError(f"Unknown user: {username}") from exc
 
     state = totp_state(username)
+    if user_enabled(username):
+        raise TotpManagerError(
+            "Key+TOTP is already active; disable it before enabling password+TOTP."
+        )
     if not state.package_installed or not state.pam_module_installed:
         raise TotpManagerError("Install libpam-google-authenticator first.")
     if not state.user_secret_present or not state.user_secret_safe:

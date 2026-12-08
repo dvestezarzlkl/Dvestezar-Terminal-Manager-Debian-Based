@@ -366,7 +366,14 @@ class TotpManagerTests(unittest.TestCase):
             "auth [success=1 default=ignore] pam_succeed_if.so user notingroup jb-ssh-totp",
             rendered,
         )
-        self.assertIn("auth required pam_google_authenticator.so", rendered)
+        self.assertEqual(
+            rendered.count("auth required pam_google_authenticator.so"),
+            2,
+        )
+        self.assertIn(
+            "user notingroup jb-ssh-pwd-totp",
+            rendered,
+        )
         self.assertNotIn("@include common-auth", rendered)
         self.assertIn("account required pam_nologin.so", rendered)
 
@@ -429,6 +436,7 @@ class TotpManagerTests(unittest.TestCase):
             patch.object(totp, "authorized_key_count", return_value=1),
             patch.object(totp, "_module_exists", return_value=True),
             patch.object(totp, "user_enabled", return_value=False),
+            patch.object(totp, "password_user_enabled", return_value=False),
             patch.object(totp, "_ensure_group", return_value=True),
         )
 
@@ -437,7 +445,10 @@ class TotpManagerTests(unittest.TestCase):
             paths = self._paths(Path(tmp))
             acks = []
             patches = self._patches()
-            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6]:
+            with (
+                patches[0], patches[1], patches[2], patches[3],
+                patches[4], patches[5], patches[6], patches[7],
+            ):
                 result = totp.enable_user(
                     "dvestezar",
                     acknowledge=lambda token, expires: acks.append((token, expires)) or True,
@@ -464,7 +475,7 @@ class TotpManagerTests(unittest.TestCase):
             patches = self._patches()
             with (
                 patches[0], patches[1], patches[2], patches[3],
-                patches[4], patches[5], patches[6],
+                patches[4], patches[5], patches[6], patches[7],
                 patch.object(totp, "_remove_group_member") as remove_member,
             ):
                 result = totp.enable_user(
@@ -478,6 +489,92 @@ class TotpManagerTests(unittest.TestCase):
             self.assertEqual(paths.pam_sshd.read_text(encoding="utf-8"), original)
             self.assertFalse(paths.sshd_group.exists())
             remove_member.assert_called_once_with("dvestezar", runner=self._runner)
+
+    def test_prepare_password_totp_requires_live_password_and_writes_pam_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            user = SimpleNamespace(
+                pw_name="dvestezar",
+                pw_uid=1000,
+                pw_gid=1000,
+            )
+            sudo = SimpleNamespace(gr_mem=["dvestezar"], gr_gid=27)
+            state = SimpleNamespace(
+                package_installed=True,
+                pam_module_installed=True,
+                user_secret_present=True,
+                user_secret_safe=True,
+            )
+            pwd_state = SimpleNamespace(
+                has_password=True,
+                locked=False,
+            )
+            calls = []
+
+            def runner(args, check=False, timeout=30):
+                calls.append(tuple(args))
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout="",
+                    stderr="",
+                )
+
+            with (
+                patch.object(totp.pwd, "getpwnam", return_value=user),
+                patch.object(totp.grp, "getgrnam", return_value=sudo),
+                patch.object(totp, "totp_state", return_value=state),
+                patch.object(totp, "password_state", return_value=pwd_state),
+                patch.object(totp, "user_enabled", return_value=False),
+                patch.object(totp, "password_user_enabled", return_value=False),
+                patch.object(totp, "_module_exists", return_value=True),
+                patch.object(totp, "_ensure_group", return_value=True) as ensure,
+            ):
+                result = totp.prepare_password_user(
+                    "dvestezar",
+                    paths=paths,
+                    runner=runner,
+                )
+
+            self.assertEqual(result.status, "APPLIED")
+            ensure.assert_called_once_with(
+                "dvestezar",
+                runner=runner,
+                group_name=totp.PASSWORD_TOTP_GROUP,
+            )
+            self.assertIn(
+                "user notingroup jb-ssh-pwd-totp",
+                paths.pam_sshd.read_text(encoding="utf-8"),
+            )
+            self.assertFalse(any(
+                args[:3] == ("sshd", "-T", "-C")
+                for args in calls
+            ))
+
+    def test_prepare_password_totp_rejects_key_totp_membership(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            user = SimpleNamespace(
+                pw_name="dvestezar",
+                pw_uid=1000,
+                pw_gid=1000,
+            )
+            state = SimpleNamespace(
+                package_installed=True,
+                pam_module_installed=True,
+                user_secret_present=True,
+                user_secret_safe=True,
+            )
+            with (
+                patch.object(totp.pwd, "getpwnam", return_value=user),
+                patch.object(totp, "totp_state", return_value=state),
+                patch.object(totp, "user_enabled", return_value=True),
+            ):
+                with self.assertRaisesRegex(totp.TotpManagerError, "Key\+TOTP"):
+                    totp.prepare_password_user(
+                        "dvestezar",
+                        paths=paths,
+                        runner=self._runner,
+                    )
 
     def test_rollback_preserves_preexisting_totp_membership(self):
         with tempfile.TemporaryDirectory() as tmp:
