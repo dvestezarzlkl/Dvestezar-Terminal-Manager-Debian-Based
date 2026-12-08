@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from libs.JBLibs.ssh_security import AdminAccountState
 
+from .totp_manager import legacy_password_totp_required
 from .security_policy import (
     RootSshPolicyError,
     load_policy as load_root_policy,
@@ -22,11 +23,13 @@ from .user_access_policy import (
 PROFILE_PASSWORD_TOTP = "password_totp"
 PROFILE_KEY_ONLY = "key_only"
 PROFILE_PASSWORD_TOTP_OR_KEY = "password_totp_or_key"
+PROFILE_KEY_TOTP = "key_totp"
 
 PROFILE_LABELS = {
     PROFILE_PASSWORD_TOTP: "PASSWORD + TOTP",
     PROFILE_KEY_ONLY: "KEY ONLY",
     PROFILE_PASSWORD_TOTP_OR_KEY: "PASSWORD + TOTP OR KEY",
+    PROFILE_KEY_TOTP: "KEY + TOTP (legacy)",
 }
 
 
@@ -46,6 +49,46 @@ def _yes(value: str) -> bool:
     return str(value or "").strip().lower() == "yes"
 
 
+def _method_name(value: str) -> str:
+    return str(value or "").split(":", 1)[0].strip().lower()
+
+
+def authentication_path_allowed(methods: str, method: str) -> bool:
+    """True when AuthenticationMethods allows this method as a complete path."""
+    value = str(methods or "").strip().lower()
+    target = _method_name(method)
+    if value in {"", "any"}:
+        return True
+    for alternative in value.split():
+        chain = tuple(
+            _method_name(item)
+            for item in alternative.split(",")
+            if item.strip()
+        )
+        if chain == (target,):
+            return True
+    return False
+
+
+def authentication_chain_allowed(
+    methods: str,
+    chain: tuple[str, ...],
+) -> bool:
+    value = str(methods or "").strip().lower()
+    target = tuple(_method_name(item) for item in chain)
+    if not value or value == "any":
+        return False
+    for alternative in value.split():
+        current = tuple(
+            _method_name(item)
+            for item in alternative.split(",")
+            if item.strip()
+        )
+        if current == target:
+            return True
+    return False
+
+
 def effective_totp_required(
     state: AdminAccountState,
     *,
@@ -63,7 +106,7 @@ def effective_totp_required(
         and totp.user_secret_safe
     ):
         return False
-    return managed_required or bool(getattr(totp, "pam_sshd_required", False))
+    return managed_required or legacy_password_totp_required()
 
 
 def source_restrictions(username: str) -> tuple[bool, bool]:
@@ -127,10 +170,37 @@ def assess_profile(
         managed_required=managed_totp_required,
     )
     interactive = _yes(cfg.kbd_interactive_authentication)
-    password_totp_path = has_live_password and totp_on and interactive
-    key_path = state.authorized_keys > 0 and _yes(cfg.pubkey_authentication)
+    pubkey = state.authorized_keys > 0 and _yes(cfg.pubkey_authentication)
+    methods = str(cfg.authentication_methods or "")
 
-    if password_totp_path and key_path:
+    password_totp_path = (
+        has_live_password
+        and totp_on
+        and interactive
+        and authentication_path_allowed(
+            methods,
+            "keyboard-interactive",
+        )
+    )
+    key_path = (
+        pubkey
+        and authentication_path_allowed(methods, "publickey")
+    )
+    key_totp_path = (
+        pubkey
+        and totp_on
+        and interactive
+        and authentication_chain_allowed(
+            methods,
+            ("publickey", "keyboard-interactive"),
+        )
+    )
+
+    if key_totp_path and not password_totp_path and not key_path:
+        profile = PROFILE_KEY_TOTP
+        matches = True
+        hardened = bool(key_cidr)
+    elif password_totp_path and key_path:
         profile = PROFILE_PASSWORD_TOTP_OR_KEY
         matches = True
         hardened = bool(password_cidr and key_cidr)
@@ -140,7 +210,10 @@ def assess_profile(
         hardened = bool(password_cidr)
     elif key_path:
         profile = PROFILE_KEY_ONLY
-        matches = state.password.locked is True
+        matches = (
+            state.password.locked is True
+            or state.password.has_password is False
+        )
         hardened = bool(key_cidr)
     else:
         return SecurityProfileAssessment(
@@ -150,7 +223,7 @@ def assess_profile(
             bool(password_cidr),
             bool(key_cidr),
             password_totp_path,
-            key_path,
+            key_path or key_totp_path,
             "no supported secure SSH authentication profile is effective",
         )
 

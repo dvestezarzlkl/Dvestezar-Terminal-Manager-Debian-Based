@@ -9,6 +9,11 @@ from dataclasses import dataclass
 
 from libs.JBLibs.ssh_security import AdminAccountState
 
+from .security_profiles import (
+    authentication_chain_allowed,
+    authentication_path_allowed,
+)
+
 
 @dataclass(frozen=True)
 class AdminSecuritySummary:
@@ -96,9 +101,9 @@ def _effective_totp_required(
     cfg = state.effective_ssh
     if cfg is None or _yn(getattr(cfg, "use_pam", "")) != "yes":
         return False
-    return managed_required is True or bool(
-        getattr(state.totp, "pam_sshd_required", False)
-    )
+    if managed_required is not None:
+        return bool(managed_required)
+    return bool(getattr(state.totp, "pam_sshd_required", False))
 
 
 def role_label(state: AdminAccountState) -> str:
@@ -133,11 +138,33 @@ def _risk(
     )
     totp_on = totp_label(state.totp, effective_totp_required) == "ON"
 
-    key_path = state.authorized_keys > 0 and pubkey == "yes"
+    key_capable = state.authorized_keys > 0 and pubkey == "yes"
+    key_path = (
+        key_capable
+        and authentication_path_allowed(methods, "publickey")
+    )
     password_totp_path = (
         has_live_password
         and totp_on
         and interactive == "yes"
+        and authentication_path_allowed(
+            methods,
+            "keyboard-interactive",
+        )
+    )
+    key_totp_path = (
+        key_capable
+        and totp_on
+        and interactive == "yes"
+        and authentication_chain_allowed(
+            methods,
+            ("publickey", "keyboard-interactive"),
+        )
+    )
+    password_only_path = (
+        has_live_password
+        and password == "yes"
+        and authentication_path_allowed(methods, "password")
     )
 
     if state.uid0:
@@ -155,19 +182,26 @@ def _risk(
             "prohibit-password",
         }
         root_totp_path = password_totp_path and root_login == "yes"
+        root_key_totp_path = key_totp_path and root_login in {
+            "yes",
+            "without-password",
+            "prohibit-password",
+        }
 
-        if (
-            root_login == "yes"
-            and has_live_password
-            and (password == "yes" or interactive == "yes")
-            and not totp_on
-        ):
+        if root_login == "yes" and password_only_path and not totp_on:
             return "CRIT", "root has an SSH password path without required TOTP"
 
-        if root_login != "no" and not root_key_path and not root_totp_path:
+        if (
+            root_login != "no"
+            and not root_key_path
+            and not root_totp_path
+            and not root_key_totp_path
+        ):
             return "CRIT", "UID0 account has no verified secure SSH login path"
 
-        if source_restricted and (root_key_path or root_totp_path):
+        if source_restricted and (
+            root_key_path or root_totp_path or root_key_totp_path
+        ):
             return "OK+", "all active root SSH login paths are CIDR-restricted"
         return "OK", ""
 
@@ -177,17 +211,24 @@ def _risk(
             "WARN",
             "AuthenticationMethods requires keyboard-interactive but TOTP is not required for this account",
         )
-    if is_sudo and password == "yes" and has_live_password and not totp_on:
-        if not key_path:
+    if is_sudo and password_only_path and not totp_on:
+        if not key_path and not key_totp_path:
             return "CRIT", "sudo account is effectively password-only over SSH"
         return "WARN", "sudo account has an SSH password path without required TOTP"
-    if is_sudo and not key_path and not password_totp_path:
+    if (
+        is_sudo
+        and not key_path
+        and not password_totp_path
+        and not key_totp_path
+    ):
         return "WARN", "sudo account has no verified secure SSH login path"
     if is_sudo and state.sudo_nopasswd_managed:
         return "WARN", "sudo NOPASSWD is enabled"
     if pubkey != "yes" and state.authorized_keys > 0 and not password_totp_path:
         return "WARN", "authorized key exists but PubkeyAuthentication is not effective"
-    if source_restricted and (key_path or password_totp_path):
+    if source_restricted and (
+        key_path or password_totp_path or key_totp_path
+    ):
         return "OK+", "all active SSH login paths are CIDR-restricted"
     return "OK", ""
 

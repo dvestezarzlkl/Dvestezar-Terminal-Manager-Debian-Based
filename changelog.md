@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.24.0
+
+- ADD v Administrator SSH security je cyan **Průvodce zabezpečením administrátorského účtu**. Nabízí idempotentní profily `PASSWORD + TOTP`, `KEY ONLY` a `PASSWORD + TOTP OR KEY`; nejdřív detekuje efektivní stav a prerequisite, již správný `OK` profil nabízí jen volitelné CIDR a při `OK+` končí bez mutace hláškou, že je vše správně nastaveno. U kombinovaného profilu lze password+TOTP a key omezit rozdílnými CIDR/source-listy. Apply používá stávající SSH backend a fresh-session ACK/rollback; root zůstává chráněný `KEY ONLY` případ.
+
 ## v2.23.0
 
 - ADD SSH security profile backend zavádí bezpečné profily `PASSWORD + TOTP`, `KEY ONLY` a `PASSWORD + TOTP OR KEY`; kombinovaný profil může mít oddělený CIDR/source-list rozsah pro password+TOTP a pro public key. Per-user Apply může použít fresh-session ACK s časovaným rollbackem a password+TOTP má samostatnou managed PAM skupinu bez změny stávajícího key+TOTP kontraktu.
