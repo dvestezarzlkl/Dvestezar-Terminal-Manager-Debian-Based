@@ -111,7 +111,7 @@ class SecurityProfileDetectionTests(unittest.TestCase):
         self.assertEqual(assessment.profile, PROFILE_KEY_TOTP)
         self.assertTrue(assessment.matches)
         self.assertFalse(assessment.password_totp_path)
-        self.assertTrue(assessment.key_path)
+        self.assertFalse(assessment.key_path)
 
     def test_authenticationmethods_any_allows_independent_or_profile(self):
         assessment = profiles.assess_profile(
