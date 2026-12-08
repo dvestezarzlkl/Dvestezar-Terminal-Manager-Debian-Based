@@ -446,6 +446,51 @@ class UserAccessPolicyTests(unittest.TestCase):
             self.assertNotIn("ChallengeResponseAuthentication no", rendered)
             self.assertFalse(paths.sshd_dir.exists())
 
+    def test_old_sftp_enclosed_ssh_policy_is_pending_until_explicit_apply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            paths.sshd_main.parent.mkdir(parents=True)
+            prefix = "Port 22\nPasswordAuthentication yes\n"
+            paths.sshd_main.write_text(prefix, encoding="utf-8")
+            policy = uap.UserAccessPolicy(
+                password=uap.AccessAxisPolicy(uap.MODE_OFF),
+                public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+            )
+            with (
+                patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+                patch.object(uap, "totp_user_enabled", return_value=False),
+                patch.object(uap, "authorized_key_count", return_value=1),
+            ):
+                candidate = uap.candidate_config("alice", policy, paths=paths, runner=self._legacy_runner)
+                child = (
+                    "# BEGIN SysApps managed SSHD: user-access:alice\n"
+                    + candidate
+                    + "# END SysApps managed SSHD: user-access:alice\n"
+                )
+                begin = "# BEGIN SYS_APPS SFTP ftp\n"
+                end = "# END SYS_APPS SFTP ftp\n"
+                sftp = "Match User ftp\n    ForceCommand internal-sftp\n"
+                original = prefix + begin + child + sftp + end
+                paths.sshd_main.write_text(original, encoding="utf-8")
+                self.assertEqual(uap.live_status(
+                    "alice", policy, paths=paths, runner=self._legacy_runner,
+                ), "pending")
+                self.assertEqual(paths.sshd_main.read_text(encoding="utf-8"), original)
+                result = uap.apply_policy("alice", policy, paths=paths, runner=self._legacy_runner)
+                self.assertEqual(result.status, "APPLIED")
+                self.assertEqual(result.backend, "main")
+                self.assertEqual(uap.live_status(
+                    "alice", policy, paths=paths, runner=self._legacy_runner,
+                ), "effective")
+                self.assertEqual(uap.apply_policy(
+                    "alice", policy, paths=paths, runner=self._legacy_runner,
+                ).status, "NO_CHANGE")
+            repaired = paths.sshd_main.read_text(encoding="utf-8")
+            self.assertIn(child, repaired)
+            self.assertIn(begin + sftp + end, repaired)
+            self.assertLess(repaired.index(child), repaired.index(begin))
+            self.assertFalse(paths.sshd_dir.exists())
+
     def test_backend_validation_error_is_domain_error_and_restores_main(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = self._paths(Path(tmp))
