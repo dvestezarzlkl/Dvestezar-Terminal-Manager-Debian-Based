@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "commit_message": "Preserve SSH policy compatibility and add profile regressions",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/user_access_policy.py",
+      "old": "key_totp_user_enabled",
+      "new": "totp_user_enabled",
+      "expected": 6
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/totp_manager.py",
+      "old": "    state = totp_state(username)\n    if not state.package_installed or not state.pam_module_installed:\n        raise TotpManagerError(\"Install libpam-google-authenticator first.\")\n",
+      "new": "    state = totp_state(username)\n    if password_user_enabled(username):\n        raise TotpManagerError(\n            \"Password+TOTP is already active; disable it before enabling key+TOTP.\"\n        )\n    if not state.package_installed or not state.pam_module_installed:\n        raise TotpManagerError(\"Install libpam-google-authenticator first.\")\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/totp_manager.py",
+      "old": "    state = totp_state(username)\n    if not state.package_installed or not state.pam_module_installed:\n        raise TotpManagerError(\"Install libpam-google-authenticator first.\")\n    if not state.user_secret_present or not state.user_secret_safe:\n        raise TotpManagerError(\"Create a safe user TOTP secret first.\")\n    pwd_state = password_state(username)\n",
+      "new": "    state = totp_state(username)\n    if user_enabled(username):\n        raise TotpManagerError(\n            \"Key+TOTP is already active; disable it before enabling password+TOTP.\"\n        )\n    if not state.package_installed or not state.pam_module_installed:\n        raise TotpManagerError(\"Install libpam-google-authenticator first.\")\n    if not state.user_secret_present or not state.user_secret_safe:\n        raise TotpManagerError(\"Create a safe user TOTP secret first.\")\n    pwd_state = password_state(username)\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_user_access_policy.py",
+      "old": "            self.assertEqual(raw[\"version\"], 2)\n            self.assertEqual(raw[\"password\"][\"mode\"], \"cidr\")\n            self.assertEqual(raw[\"public_key\"][\"mode\"], \"cidr\")\n",
+      "new": "            self.assertEqual(raw[\"version\"], 3)\n            self.assertEqual(raw[\"password\"][\"mode\"], \"cidr\")\n            self.assertEqual(raw[\"public_key\"][\"mode\"], \"cidr\")\n            self.assertFalse(raw[\"password_totp\"])\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_user_access_policy.py",
+      "old": "    def test_password_off_key_cidr_vpn_render(self):\n",
+      "new": "    def test_v2_policy_loads_with_password_totp_disabled(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            paths = self._paths(Path(tmp))\n            paths.desired_dir.mkdir(parents=True)\n            (paths.desired_dir / \"alice.json\").write_text(\n                json.dumps({\n                    \"version\": 2,\n                    \"username\": \"alice\",\n                    \"password\": {\n                        \"mode\": \"off\",\n                        \"source_lists\": [],\n                        \"sources\": [],\n                    },\n                    \"public_key\": {\n                        \"mode\": \"any\",\n                        \"source_lists\": [],\n                        \"sources\": [],\n                    },\n                }),\n                encoding=\"utf-8\",\n            )\n            with patch.object(uap.pwd, \"getpwnam\", return_value=self._user()):\n                loaded = uap.load_policy(\"alice\", paths)\n        self.assertFalse(loaded.password_totp)\n        self.assertEqual(loaded.password.mode, uap.MODE_OFF)\n        self.assertEqual(loaded.public_key.mode, uap.MODE_ANY)\n\n    def test_password_totp_any_disables_standalone_password(self):\n        policy = uap.UserAccessPolicy(\n            password=uap.AccessAxisPolicy(uap.MODE_ANY),\n            public_key=uap.AccessAxisPolicy(uap.MODE_OFF),\n            password_totp=True,\n        )\n        with (\n            patch.object(uap.pwd, \"getpwnam\", return_value=self._user()),\n            patch.object(uap, \"totp_user_enabled\", return_value=False),\n        ):\n            rendered = uap.render_sshd(\n                \"alice\",\n                policy,\n                keyboard_directive=\"KbdInteractiveAuthentication\",\n                totp_active=False,\n            )\n        self.assertIn(\"PasswordAuthentication no\", rendered)\n        self.assertIn(\"KbdInteractiveAuthentication yes\", rendered)\n        self.assertIn(\"PubkeyAuthentication no\", rendered)\n\n    def test_password_totp_and_key_can_use_independent_cidrs(self):\n        policy = uap.UserAccessPolicy(\n            password=uap.AccessAxisPolicy(\n                uap.MODE_CIDR,\n                (\"lan\",),\n                (),\n            ),\n            public_key=uap.AccessAxisPolicy(\n                uap.MODE_CIDR,\n                (\"vpn\",),\n                (),\n            ),\n            password_totp=True,\n        )\n        with (\n            patch.object(uap.pwd, \"getpwnam\", return_value=self._user()),\n            patch.object(uap, \"load_network_lists\", return_value=self._network_cfg()),\n            patch.object(uap, \"totp_user_enabled\", return_value=False),\n        ):\n            rendered = uap.render_sshd(\n                \"alice\",\n                policy,\n                keyboard_directive=\"KbdInteractiveAuthentication\",\n                totp_active=False,\n            )\n        self.assertIn(\n            \"Match User alice Address 192.168.10.0/24\", rendered\n        )\n        self.assertIn(\n            \"Match User alice Address 10.8.88.0/23\", rendered\n        )\n        pwd_block = rendered.split(\n            \"Match User alice Address 192.168.10.0/24\", 1\n        )[1].split(\"Match User alice\", 1)[0]\n        self.assertIn(\"KbdInteractiveAuthentication yes\", pwd_block)\n        self.assertIn(\"PasswordAuthentication no\", pwd_block)\n        key_block = rendered.split(\n            \"Match User alice Address 10.8.88.0/23\", 1\n        )[1]\n        self.assertIn(\"PubkeyAuthentication yes\", key_block)\n\n    def test_password_off_key_cidr_vpn_render(self):\n",
+      "expected": 1
+    }
+  ]
+}
