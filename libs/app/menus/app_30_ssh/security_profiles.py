@@ -140,7 +140,10 @@ def assess_profile(
         hardened = bool(password_cidr)
     elif key_path:
         profile = PROFILE_KEY_ONLY
-        matches = state.password.locked is True
+        matches = (
+            state.password.locked is True
+            or state.password.has_password is False
+        )
         hardened = bool(key_cidr)
     else:
         return SecurityProfileAssessment(

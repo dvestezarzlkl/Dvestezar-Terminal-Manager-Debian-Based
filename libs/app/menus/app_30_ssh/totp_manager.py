@@ -509,9 +509,9 @@ def prepare_password_user(
     if not state.user_secret_present or not state.user_secret_safe:
         raise TotpManagerError("Create a safe user TOTP secret first.")
     pwd_state = password_state(username)
-    if pwd_state.has_password is not True or pwd_state.locked is True:
+    if pwd_state.has_password is not True:
         raise TotpManagerError(
-            "Password+TOTP requires an enabled Unix password for this user."
+            "Password+TOTP preparation requires an existing Unix password hash."
         )
     try:
         sudo_group = grp.getgrnam("sudo")

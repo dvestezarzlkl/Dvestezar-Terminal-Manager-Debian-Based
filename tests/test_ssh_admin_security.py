@@ -507,7 +507,7 @@ class TotpManagerTests(unittest.TestCase):
             )
             pwd_state = SimpleNamespace(
                 has_password=True,
-                locked=False,
+                locked=True,
             )
             calls = []
 

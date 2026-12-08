@@ -400,7 +400,10 @@ def _prepare_password_totp(username: str) -> None:
 def _prepare_key_only(username: str) -> None:
     _ensure_key(username)
     pwd_state = password_state(username)
-    if pwd_state.locked is not True:
+    if (
+        pwd_state.has_password is True
+        and pwd_state.locked is not True
+    ):
         error = sshMng.lockSystemUserPwd(username)
         if error:
             raise SecurityWizardError(str(error))
@@ -597,7 +600,10 @@ def _configure_root():
 
     _ensure_key("root")
     pwd_state = password_state("root")
-    if pwd_state.locked is not True:
+    if (
+        pwd_state.has_password is True
+        and pwd_state.locked is not True
+    ):
         if not fallback_admins():
             raise SecurityWizardError(TXT_USER_PWD_ROOT_FALLBACK)
         if not confirm(TXT_SECURITY_WIZARD_ROOT_LOCK):
