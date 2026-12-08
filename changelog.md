@@ -2,6 +2,7 @@
 
 ## v2.23.0
 
+- FIX JBLibs 1.2.45: per-user SSH access policy probe ověřuje direktivu přímo v `Match` scope. OpenSSH 7.6 používá `KbdInteractiveAuthentication` uvnitř Match a globální `ChallengeResponseAuthentication` již neovlivní vyhodnocení efektivního příznaku. Zachován rollback; odmítnutí kandidáta backendem se vrátí jako standardní chyba menu bez tracebacku.
 - HOTFIX SSH access policy Preview uses the same default runtime paths and runner as Apply/live status; regression tests exercise the real Preview callback with both modern and legacy keyboard-interactive directives.
 - ADD SSH Manager 1.5.0 přejmenovává původní per-user password policy na obecnou **SSH přístupovou politiku uživatele**. Heslo a public key jsou dvě nezávislé osy, každá s režimy `INHERIT / OFF / ANY / CIDR`; podporované jsou tedy např. `Password=OFF + PublicKey=CIDR(vpn)` nebo `Password=CIDR(lan) + PublicKey=ANY`.
 - POLICY root zůstává samostatná autoritativní `key-only + source allowlist` politika. Obě běžné metody explicitně `OFF` se nepovolí; plné zablokování loginu patří budoucímu Suspend/Resume workflow.

@@ -968,6 +968,7 @@ def candidate_config(
                 paths=_shared_paths(paths),
                 runner=runner,
                 probe_user=username,
+                match_scope=True,
             )
         except sshd_cfg.SshdConfigError as exc:
             raise UserAccessPolicyError(str(exc)) from exc
@@ -1046,8 +1047,11 @@ def apply_policy(
         )
 
     backup = _persistent_backup(name, paths)
-    old_v1_snapshot = sshd_cfg.snapshot(legacy_v1)
-    old_90_snapshot = sshd_cfg.snapshot(legacy_90)
+    try:
+        old_v1_snapshot = sshd_cfg.snapshot(legacy_v1)
+        old_90_snapshot = sshd_cfg.snapshot(legacy_90)
+    except sshd_cfg.SshdConfigError as exc:
+        raise UserAccessPolicyError(str(exc)) from exc
     mutation: sshd_cfg.ManagedMutation | None = None
 
     try:
@@ -1092,7 +1096,7 @@ def apply_policy(
             str(backup),
             mutation.backend if mutation is not None else "",
         )
-    except Exception:
+    except Exception as exc:
         if mutation is not None:
             try:
                 sshd_cfg.restore_mutation(mutation)
@@ -1107,6 +1111,8 @@ def apply_policy(
                 _reload_sshd(runner=runner)
             except Exception:
                 pass
+        if isinstance(exc, sshd_cfg.SshdConfigError):
+            raise UserAccessPolicyError(str(exc)) from exc
         raise
 
 
