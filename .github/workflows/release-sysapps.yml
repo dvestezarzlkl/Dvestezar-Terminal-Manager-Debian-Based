@@ -1,0 +1,88 @@
+name: Publish SysApps release tag
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "release.json"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+
+      - name: Initialize mandatory JBLibs submodule
+        shell: bash
+        run: git submodule update --init --checkout -- libs/JBLibs
+
+      - name: Install updater test dependencies
+        shell: bash
+        run: python -m pip install --disable-pip-version-check json5==0.9.27 psutil==6.1.0
+
+      - name: Verify release metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import re
+          from pathlib import Path
+
+          raw = json.loads(Path("release.json").read_text(encoding="utf-8"))
+          assert raw.get("format") == 1
+          version = str(raw.get("version", "")).strip()
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+
+          cfg = Path("libs/app/cfg.py").read_text(encoding="utf-8")
+          readme = Path("readme.md").read_text(encoding="utf-8")
+          readme_en = Path("readme_en.md").read_text(encoding="utf-8")
+          changelog = Path("changelog.md").read_text(encoding="utf-8")
+
+          assert re.search(rf'^VERSION = "{re.escape(version)}"$', cfg, re.M)
+          assert re.search(rf'^v{re.escape(version)}$', readme, re.M)
+          assert re.search(rf'^v{re.escape(version)}$', readme_en, re.M)
+          assert re.search(rf'^## v{re.escape(version)}$', changelog, re.M)
+
+          print(f"version={version}")
+          print(f"tag=sys-apps-v{version}")
+          PY
+
+      - name: Run focused updater tests
+        shell: bash
+        run: python -m unittest -v tests.test_self_updater tests.test_startup_diagnostics
+
+      - name: Publish immutable lightweight tag
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            current="$(git rev-list -n 1 "$TAG")"
+            if [ "$current" != "$GITHUB_SHA" ]; then
+              echo "Release tag $TAG already exists at $current, refusing to move it." >&2
+              exit 1
+            fi
+            echo "Release tag $TAG already points at this commit."
+            exit 0
+          fi
+
+          git config user.name "SysApps release automation"
+          git config user.email "actions@users.noreply.github.com"
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
