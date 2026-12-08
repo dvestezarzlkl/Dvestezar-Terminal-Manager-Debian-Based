@@ -673,15 +673,9 @@ def _configure_root():
     return onSelReturn().okRet(TXT_SECURITY_WIZARD_DONE_PLUS)
 
 
-def run_security_wizard(item=None):
-    del item
+def configure_security_profile(username: str, profile: str):
+    """Run one preselected profile through the same guarded wizard path."""
     try:
-        username = _select_account()
-        if username is None:
-            return None
-        profile = _select_profile(username)
-        if profile is None:
-            return None
         if username == "root":
             if profile != PROFILE_KEY_ONLY:
                 raise SecurityWizardError(
@@ -698,3 +692,14 @@ def run_security_wizard(item=None):
         ValueError,
     ) as exc:
         return TXT_SECURITY_WIZARD_ERROR.format(error=exc)
+
+
+def run_security_wizard(item=None):
+    del item
+    username = _select_account()
+    if username is None:
+        return None
+    profile = _select_profile(username)
+    if profile is None:
+        return None
+    return configure_security_profile(username, profile)

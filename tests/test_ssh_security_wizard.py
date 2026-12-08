@@ -225,6 +225,23 @@ class SecurityWizardIdempotenceTests(unittest.TestCase):
 
 
 class SecurityWizardMenuTests(unittest.TestCase):
+    def test_preselected_password_totp_uses_shared_wizard_path(self):
+        with patch.object(
+            ui,
+            "_configure_user",
+            return_value="ok",
+        ) as configure:
+            result = ui.configure_security_profile(
+                "alice",
+                PROFILE_PASSWORD_TOTP,
+            )
+
+        self.assertEqual(result, "ok")
+        configure.assert_called_once_with(
+            "alice",
+            PROFILE_PASSWORD_TOTP,
+        )
+
     def test_admin_security_has_wizard_entry(self):
         screen = menu_admin_security.menu_admin_security()
         with patch.object(
