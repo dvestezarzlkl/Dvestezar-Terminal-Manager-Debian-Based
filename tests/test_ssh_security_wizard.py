@@ -31,6 +31,26 @@ class SecurityWizardPlanTests(unittest.TestCase):
         self.assertTrue(result.policy.password_totp)
         self.assertFalse(plan.profile_is_cidr_hardened(result))
 
+    def test_password_totp_preserves_existing_password_cidr(self):
+        current = UserAccessPolicy(
+            password=AccessAxisPolicy(
+                MODE_CIDR,
+                ("work",),
+                ("192.168.88.10/32",),
+            ),
+            public_key=AccessAxisPolicy(MODE_ANY),
+        )
+        result = plan.build_user_policy(PROFILE_PASSWORD_TOTP, current)
+        self.assertEqual(result.policy.password.mode, MODE_CIDR)
+        self.assertEqual(result.policy.password.source_lists, ("work",))
+        self.assertEqual(
+            result.policy.password.sources,
+            ("192.168.88.10/32",),
+        )
+        self.assertEqual(result.policy.public_key.mode, MODE_OFF)
+        self.assertTrue(result.policy.password_totp)
+        self.assertTrue(plan.profile_is_cidr_hardened(result))
+
     def test_key_only_preserves_existing_key_cidr(self):
         current = UserAccessPolicy(
             password=AccessAxisPolicy(MODE_ANY),
