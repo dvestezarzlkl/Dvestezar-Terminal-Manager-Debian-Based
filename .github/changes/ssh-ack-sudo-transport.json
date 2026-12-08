@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "commit_message": "Release SSH ACK sudo transport recovery",
+  "replacements": [
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "from libs.app.menus.app_30_ssh import hub_provider as ssh_hub\nfrom libs.app.menus.app_30_ssh import menu_user_edit as user_menu\n",
+      "new": "from libs.app.menus.app_30_ssh import headless as ssh_headless\nfrom libs.app.menus.app_30_ssh import hub_provider as ssh_hub\nfrom libs.app.menus.app_30_ssh import menu_user_edit as user_menu\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "from libs.app.menus.app_30_ssh import menu_root_security as root_menu\n\n\nclass TotpInitializationTests(unittest.TestCase):\n",
+      "new": "from libs.app.menus.app_30_ssh import menu_root_security as root_menu\nfrom libs.JBLibs.session_ack import SessionInfo, create_pending_ack\n\n\nclass HeadlessSshAckTests(unittest.TestCase):\n    def test_sudo_ack_accepts_recovered_fresh_ssh_transport(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            pending = Path(tmp) / \"pending.json\"\n            origin = {\n                \"SSH_CONNECTION\": \"192.168.88.10 41000 192.168.88.11 22\",\n                \"SSH_TTY\": \"/dev/pts/1\",\n            }\n            with patch(\n                \"libs.JBLibs.session_ack.secrets.token_hex\",\n                return_value=\"425f6910\",\n            ):\n                token = create_pending_ack(\n                    pending,\n                    expires_at=1090.0,\n                    rollback_unit=\"jb-test\",\n                    expected_user=\"dvestezar\",\n                    env=origin,\n                    now=1000.0,\n                )\n\n            with (\n                patch.object(ssh_headless, \"_PENDING\", pending),\n                patch(\n                    \"libs.JBLibs.session_ack.time.time\",\n                    return_value=1001.0,\n                ),\n                patch(\n                    \"libs.JBLibs.session_ack.os.geteuid\",\n                    return_value=0,\n                ),\n                patch(\n                    \"libs.JBLibs.session_ack._recover_ssh_session_from_proc\",\n                    return_value=SessionInfo(\n                        ssh_connection=(\n                            \"192.168.88.10 41001 192.168.88.11 22\"\n                        ),\n                        ssh_tty=\"/dev/pts/2\",\n                    ),\n                ),\n                patch.dict(\n                    \"libs.JBLibs.session_ack.os.environ\",\n                    {\"SUDO_USER\": \"dvestezar\"},\n                    clear=True,\n                ),\n            ):\n                self.assertEqual(ssh_headless.main([token]), 0)\n\n\nclass TotpInitializationTests(unittest.TestCase):\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "- SSH port display and guarded ACK command generation share `JBLibs.ssh_security.get_ssh_ports()`; do not duplicate port detection. The SSH base menu adds the resolved port(s) to every SSH header. Security-wizard ACK output should provide copy/paste fresh-transport commands for each detected non-loopback IPv4 interface, force the authentication path appropriate to the selected profile, disable connection multiplexing, and keep the raw `sys_apps ssh-ack` command as fallback.\n",
+      "new": "- SSH port display and guarded ACK command generation share `JBLibs.ssh_security.get_ssh_ports()`; do not duplicate port detection. The SSH base menu adds the resolved port(s) to every SSH header. Security-wizard ACK output should provide copy/paste fresh-transport commands for each detected non-loopback IPv4 interface, force the authentication path appropriate to the selected profile, disable connection multiplexing, and keep the raw `sys_apps ssh-ack` command as fallback. The root-only ACK may lose `SSH_CONNECTION` across `sudo`; shared JBLibs `session_ack` owns the fail-closed runtime recovery from Linux `/proc` ancestry and only accepts recovered metadata when the same chain reaches a real `sshd`/ `sshd-session` ancestor. Do not duplicate this recovery in the app or weaken the fresh-transport check.\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/cfg.py",
+      "old": "VERSION = \"2.25.2\"",
+      "new": "VERSION = \"2.25.3\"",
+      "expected": 1
+    },
+    {
+      "path": "release.json",
+      "old": "\"version\": \"2.25.2\"",
+      "new": "\"version\": \"2.25.3\"",
+      "expected": 1
+    },
+    {
+      "path": "readme.md",
+      "old": "v2.25.2",
+      "new": "v2.25.3",
+      "expected": 1
+    },
+    {
+      "path": "readme_en.md",
+      "old": "v2.25.2",
+      "new": "v2.25.3",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "# Changelog\n\n## v2.25.2\n",
+      "new": "# Changelog\n\n## v2.25.3\n\n- FIX guarded SSH ACK nyní funguje i na systémech, kde `sudo` odstraní `SSH_CONNECTION`/`SSH_TTY`. JBLibs 1.2.51 při chybějící runtime proměnné obnoví transport metadata pouze z reálného `/proc` parent chainu a akceptuje je jen tehdy, když stejná větev dojde ke skutečnému `sshd`/`sshd-session` předku; lokálně podstrčená SSH env bez sshd ancestry neprojde.\n- TEST SysApps headless `ssh-ack` pokrývá reálný spotřebitelský scénář: nový SSH transport jako cílový uživatel, `sudo sys_apps ssh-ack TOKEN`, root-only ACK a identita přes `SUDO_USER`. Runtime test 2.25.2 zároveň potvrdil, že při nepotvrzeném ACK časovaný rollback správně obnoví původní SSH politiku.\n\n## v2.25.2\n",
+      "expected": 1
+    }
+  ]
+}
