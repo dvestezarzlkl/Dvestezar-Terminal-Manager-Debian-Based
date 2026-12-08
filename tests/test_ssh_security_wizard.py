@@ -1,0 +1,189 @@
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from libs.app.menus.app_30_ssh import menu_admin_security
+from libs.app.menus.app_30_ssh import menu_security_wizard as ui
+from libs.app.menus.app_30_ssh import security_wizard as plan
+from libs.app.menus.app_30_ssh.security_profiles import (
+    PROFILE_KEY_ONLY,
+    PROFILE_PASSWORD_TOTP,
+    PROFILE_PASSWORD_TOTP_OR_KEY,
+)
+from libs.app.menus.app_30_ssh.user_access_policy import (
+    MODE_ANY,
+    MODE_CIDR,
+    MODE_OFF,
+    AccessAxisPolicy,
+    UserAccessPolicy,
+)
+
+
+class SecurityWizardPlanTests(unittest.TestCase):
+    def test_password_totp_profile_disables_key(self):
+        current = UserAccessPolicy()
+        result = plan.build_user_policy(PROFILE_PASSWORD_TOTP, current)
+        self.assertEqual(result.policy.password.mode, MODE_ANY)
+        self.assertEqual(result.policy.public_key.mode, MODE_OFF)
+        self.assertTrue(result.policy.password_totp)
+        self.assertFalse(plan.profile_is_cidr_hardened(result))
+
+    def test_key_only_preserves_existing_key_cidr(self):
+        current = UserAccessPolicy(
+            password=AccessAxisPolicy(MODE_ANY),
+            public_key=AccessAxisPolicy(
+                MODE_CIDR,
+                ("vpn",),
+                ("198.51.100.10/32",),
+            ),
+            password_totp=True,
+        )
+        result = plan.build_user_policy(PROFILE_KEY_ONLY, current)
+        self.assertEqual(result.policy.password.mode, MODE_OFF)
+        self.assertEqual(result.policy.public_key.mode, MODE_CIDR)
+        self.assertEqual(result.policy.public_key.source_lists, ("vpn",))
+        self.assertFalse(result.policy.password_totp)
+        self.assertTrue(plan.profile_is_cidr_hardened(result))
+
+    def test_combined_profile_keeps_password_and_key_cidr_independent(self):
+        current = UserAccessPolicy()
+        password_axis = AccessAxisPolicy(
+            MODE_CIDR,
+            ("work",),
+            ("192.0.2.10/32",),
+        )
+        key_axis = AccessAxisPolicy(
+            MODE_CIDR,
+            ("vpn",),
+            ("10.8.88.0/23",),
+        )
+        result = plan.build_user_policy(
+            PROFILE_PASSWORD_TOTP_OR_KEY,
+            current,
+            password_axis=password_axis,
+            key_axis=key_axis,
+        )
+        self.assertTrue(result.policy.password_totp)
+        self.assertEqual(result.policy.password.source_lists, ("work",))
+        self.assertEqual(result.policy.public_key.source_lists, ("vpn",))
+        self.assertEqual(result.policy.password.sources, ("192.0.2.10/32",))
+        self.assertEqual(result.policy.public_key.sources, ("10.8.88.0/23",))
+        self.assertTrue(plan.profile_is_cidr_hardened(result))
+
+
+class SecurityWizardIdempotenceTests(unittest.TestCase):
+    @staticmethod
+    def _assessment(profile, *, hardened):
+        return SimpleNamespace(
+            profile=profile,
+            matches=True,
+            hardened=hardened,
+        )
+
+    def test_ok_plus_selection_exits_without_questions_or_mutation(self):
+        current = UserAccessPolicy(
+            password=AccessAxisPolicy(MODE_CIDR, ("work",), ()),
+            public_key=AccessAxisPolicy(MODE_OFF),
+            password_totp=True,
+        )
+        with (
+            patch.object(ui, "load_user_policy", return_value=current),
+            patch.object(ui, "_admin_state", return_value=object()),
+            patch.object(ui, "managed_user_enabled", return_value=True),
+            patch.object(
+                ui,
+                "assess_profile",
+                return_value=self._assessment(
+                    PROFILE_PASSWORD_TOTP,
+                    hardened=True,
+                ),
+            ),
+            patch.object(ui, "confirm") as ask,
+            patch.object(ui, "save_user_policy") as save,
+            patch.object(ui, "apply_policy") as apply,
+            patch.object(ui, "_prepare_password_totp") as prepare,
+        ):
+            result = ui._configure_user(
+                "alice",
+                PROFILE_PASSWORD_TOTP,
+            )
+
+        self.assertIsNotNone(result)
+        ask.assert_not_called()
+        save.assert_not_called()
+        apply.assert_not_called()
+        prepare.assert_not_called()
+
+    def test_ok_selection_only_offers_cidr_and_no_means_no_mutation(self):
+        current = UserAccessPolicy(
+            password=AccessAxisPolicy(MODE_ANY),
+            public_key=AccessAxisPolicy(MODE_OFF),
+            password_totp=True,
+        )
+        with (
+            patch.object(ui, "load_user_policy", return_value=current),
+            patch.object(ui, "_admin_state", return_value=object()),
+            patch.object(ui, "managed_user_enabled", return_value=True),
+            patch.object(
+                ui,
+                "assess_profile",
+                return_value=self._assessment(
+                    PROFILE_PASSWORD_TOTP,
+                    hardened=False,
+                ),
+            ),
+            patch.object(ui, "confirm", return_value=False) as ask,
+            patch.object(ui, "save_user_policy") as save,
+            patch.object(ui, "apply_policy") as apply,
+            patch.object(ui, "_prepare_password_totp") as prepare,
+        ):
+            result = ui._configure_user(
+                "alice",
+                PROFILE_PASSWORD_TOTP,
+            )
+
+        self.assertIsNotNone(result)
+        ask.assert_called_once()
+        save.assert_not_called()
+        apply.assert_not_called()
+        prepare.assert_not_called()
+
+    def test_key_only_with_no_unix_password_does_not_call_passwd_lock(self):
+        with (
+            patch.object(ui, "_ensure_key"),
+            patch.object(
+                ui,
+                "password_state",
+                return_value=SimpleNamespace(
+                    has_password=False,
+                    locked=False,
+                ),
+            ),
+            patch.object(ui.sshMng, "lockSystemUserPwd") as lock,
+            patch.object(ui, "key_totp_user_enabled", return_value=False),
+            patch.object(ui, "password_user_enabled", return_value=False),
+        ):
+            ui._prepare_key_only("alice")
+        lock.assert_not_called()
+
+
+class SecurityWizardMenuTests(unittest.TestCase):
+    def test_admin_security_has_wizard_entry(self):
+        screen = menu_admin_security.menu_admin_security()
+        with patch.object(
+            menu_admin_security,
+            "inspect_admin_accounts",
+            return_value=(),
+        ):
+            screen.onShowMenu()
+
+        item = next(
+            row
+            for row in screen.menu
+            if getattr(row, "choice", None) == "wizard"
+        )
+        self.assertIs(item.call, ui.run_security_wizard)
+
+
+if __name__ == "__main__":
+    unittest.main()
