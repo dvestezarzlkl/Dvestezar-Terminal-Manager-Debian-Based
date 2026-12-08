@@ -5,10 +5,12 @@ from unittest.mock import patch
 from libs.app.menus.app_30_ssh import menu_admin_security
 from libs.app.menus.app_30_ssh import menu_security_wizard as ui
 from libs.app.menus.app_30_ssh import security_wizard as plan
+from libs.app.menus.app_30_ssh import security_profiles as profiles
 from libs.app.menus.app_30_ssh.security_profiles import (
     PROFILE_KEY_ONLY,
     PROFILE_PASSWORD_TOTP,
     PROFILE_PASSWORD_TOTP_OR_KEY,
+    PROFILE_KEY_TOTP,
 )
 from libs.app.menus.app_30_ssh.user_access_policy import (
     MODE_ANY,
@@ -69,6 +71,61 @@ class SecurityWizardPlanTests(unittest.TestCase):
         self.assertEqual(result.policy.password.sources, ("192.0.2.10/32",))
         self.assertEqual(result.policy.public_key.sources, ("10.8.88.0/23",))
         self.assertTrue(plan.profile_is_cidr_hardened(result))
+
+
+class SecurityProfileDetectionTests(unittest.TestCase):
+    @staticmethod
+    def _state(methods: str):
+        return SimpleNamespace(
+            username="admin",
+            authorized_keys=1,
+            password=SimpleNamespace(
+                has_password=True,
+                locked=False,
+            ),
+            totp=SimpleNamespace(
+                package_installed=True,
+                pam_module_installed=True,
+                pam_sshd_enabled=True,
+                user_secret_present=True,
+                user_secret_safe=True,
+                pam_sshd_required=True,
+            ),
+            effective_ssh=SimpleNamespace(
+                permit_root_login="",
+                password_authentication="no",
+                pubkey_authentication="yes",
+                kbd_interactive_authentication="yes",
+                authentication_methods=methods,
+                use_pam="yes",
+            ),
+        )
+
+    def test_key_plus_totp_chain_is_not_misclassified_as_or_profile(self):
+        assessment = profiles.assess_profile(
+            self._state("publickey,keyboard-interactive:pam"),
+            managed_totp_required=True,
+            password_cidr=False,
+            key_cidr=False,
+        )
+        self.assertEqual(assessment.profile, PROFILE_KEY_TOTP)
+        self.assertTrue(assessment.matches)
+        self.assertFalse(assessment.password_totp_path)
+        self.assertTrue(assessment.key_path)
+
+    def test_authenticationmethods_any_allows_independent_or_profile(self):
+        assessment = profiles.assess_profile(
+            self._state("any"),
+            managed_totp_required=True,
+            password_cidr=False,
+            key_cidr=False,
+        )
+        self.assertEqual(
+            assessment.profile,
+            PROFILE_PASSWORD_TOTP_OR_KEY,
+        )
+        self.assertTrue(assessment.password_totp_path)
+        self.assertTrue(assessment.key_path)
 
 
 class SecurityWizardIdempotenceTests(unittest.TestCase):
