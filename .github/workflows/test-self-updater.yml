@@ -5,6 +5,11 @@ on:
     paths:
       - "libs/JBLibs"
       - "libs/app/self_updater.py"
+      - "libs/app/cfg.py"
+      - "release.json"
+      - "readme.md"
+      - "readme_en.md"
+      - "changelog.md"
       - "libs/app/plugin_manager.py"
       - "libs/app/plugin_settings.py"
       - "libs/app/menus/menuBoss.py"
@@ -14,6 +19,7 @@ on:
       - "tests/test_self_updater.py"
       - "tests/test_startup_diagnostics.py"
       - ".github/workflows/test-self-updater.yml"
+      - ".github/workflows/release-sysapps.yml"
 
 permissions:
   contents: read
@@ -49,6 +55,94 @@ jobs:
 
           package_init = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
           assert '__version__ = "1.2.48"' in package_init
+          PY
+
+      - name: Verify SysApps release metadata
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          raw = json.loads(Path("release.json").read_text(encoding="utf-8"))
+          assert raw.get("format") == 1
+          version = str(raw.get("version", "")).strip()
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+
+          cfg = Path("libs/app/cfg.py").read_text(encoding="utf-8")
+          readme = Path("readme.md").read_text(encoding="utf-8")
+          readme_en = Path("readme_en.md").read_text(encoding="utf-8")
+          changelog = Path("changelog.md").read_text(encoding="utf-8")
+
+          assert re.search(rf'^VERSION = "{re.escape(version)}"
+      - name: Compile changed Python modules
+        shell: bash
+        run: |
+          python -m py_compile \
+            venv_run.py \
+            libs/app/self_updater.py \
+            libs/app/plugin_manager.py \
+            libs/app/plugin_settings.py \
+            libs/app/menus/menuBoss.py \
+            tests/test_self_updater.py \
+            tests/test_startup_diagnostics.py
+
+      - name: Run updater and startup diagnostic tests
+        shell: bash
+        run: python -m unittest -v tests.test_self_updater tests.test_startup_diagnostics
+, cfg, re.M)
+          assert re.search(rf'^v{re.escape(version)}
+      - name: Compile changed Python modules
+        shell: bash
+        run: |
+          python -m py_compile \
+            venv_run.py \
+            libs/app/self_updater.py \
+            libs/app/plugin_manager.py \
+            libs/app/plugin_settings.py \
+            libs/app/menus/menuBoss.py \
+            tests/test_self_updater.py \
+            tests/test_startup_diagnostics.py
+
+      - name: Run updater and startup diagnostic tests
+        shell: bash
+        run: python -m unittest -v tests.test_self_updater tests.test_startup_diagnostics
+, readme, re.M)
+          assert re.search(rf'^v{re.escape(version)}
+      - name: Compile changed Python modules
+        shell: bash
+        run: |
+          python -m py_compile \
+            venv_run.py \
+            libs/app/self_updater.py \
+            libs/app/plugin_manager.py \
+            libs/app/plugin_settings.py \
+            libs/app/menus/menuBoss.py \
+            tests/test_self_updater.py \
+            tests/test_startup_diagnostics.py
+
+      - name: Run updater and startup diagnostic tests
+        shell: bash
+        run: python -m unittest -v tests.test_self_updater tests.test_startup_diagnostics
+, readme_en, re.M)
+          assert re.search(rf'^## v{re.escape(version)}
+      - name: Compile changed Python modules
+        shell: bash
+        run: |
+          python -m py_compile \
+            venv_run.py \
+            libs/app/self_updater.py \
+            libs/app/plugin_manager.py \
+            libs/app/plugin_settings.py \
+            libs/app/menus/menuBoss.py \
+            tests/test_self_updater.py \
+            tests/test_startup_diagnostics.py
+
+      - name: Run updater and startup diagnostic tests
+        shell: bash
+        run: python -m unittest -v tests.test_self_updater tests.test_startup_diagnostics
+, changelog, re.M)
           PY
 
       - name: Check shell syntax
