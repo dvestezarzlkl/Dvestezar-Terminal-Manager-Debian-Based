@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.23.0
+
+- ADD SSH Manager 1.5.0 přejmenovává původní per-user password policy na obecnou **SSH přístupovou politiku uživatele**. Heslo a public key jsou dvě nezávislé osy, každá s režimy `INHERIT / OFF / ANY / CIDR`; podporované jsou tedy např. `Password=OFF + PublicKey=CIDR(vpn)` nebo `Password=CIDR(lan) + PublicKey=ANY`.
+- POLICY root zůstává samostatná autoritativní `key-only + source allowlist` politika. Obě běžné metody explicitně `OFF` se nepovolí; plné zablokování loginu patří budoucímu Suspend/Resume workflow.
+- COMPAT JBLibs 1.2.44 zavádí jediný shared `sshd_config` backend. Pokud validní globální `sshd_config` aktivně načítá `sshd_config.d`, SysApps používá výhradně modulární drop-in. Bez aktivního Include používá legacy fallback: jednoznačný `# BEGIN/END SysApps managed SSHD: <id>` blok v hlavním configu před prvním `Match`. Jakmile se Include později aktivuje, Apply blok z main configu odstraní a policy přesune do drop-inu.
+- COMPAT keyboard-interactive se detekuje podle skutečné parser capability (`KbdInteractiveAuthentication` vs. `ChallengeResponseAuthentication`), nikoliv podle Ubuntu/OpenSSH verze; probe nevyžaduje podporu Include, takže funguje i na starších parser konfiguracích.
+- SAFE user-access policy nevlastní `AuthenticationMethods`; tu ponechává silnějším politikám jako TOTP/SFTP. Apply ověřuje nejen `PasswordAuthentication`/`PubkeyAuthentication`, ale i efektivní `AuthenticationMethods`, takže neohlásí metodu jako dostupnou, pokud ji jiná policy reálně blokuje.
+- TOTP aktivnímu uživateli nelze nastavit password `ANY/CIDR` ani public-key `OFF`; public-key `CIDR` je povolený a může zúžit zdroj, odkud lze key+TOTP zahájit.
+- MIGRATE starý v1 desired stav se načítá bez ztráty semantiky: `SOURCES -> Password=CIDR + Key=ANY`, `DISABLED -> Password=OFF + Key=ANY`. Nový Save zapíše v2 `/etc/jb_sys_apps/ssh_user_access/<user>.json`; legacy `02-jb-sys-apps-user-*` a `90-jb-user-*` live soubory se odstraní až explicitním Apply.
+- ADD UI zobrazuje v user detailu krátký stav `PWD:<mode> KEY:<mode>` a v access-policy hlavičce také aktivní SSHD backend `DROP-IN` nebo `HLAVNÍ CONFIG (legacy)`. Parent menu dál zobrazuje jen režimy/počty; plné CIDR a Match bloky jsou v Preview.
+- UPD SFTP Manager 1.3.8 používá stejný JBLibs SSHD backend místo paralelní implementace a key-only SFTP Match explicitně doplňuje `AuthenticationMethods publickey`, aby dřívější user-access pravidlo nemohlo omylem zpřístupnit password login.
+- TEST regrese pokrývají obě autentizační osy, v1->v2 migraci, TOTP konflikt, `/0`, efektivní AuthenticationMethods, Ubuntu-legacy main-config blok, moderní drop-in, main->drop-in migraci a sdílený SFTP backend.
 ## v2.22.1
 
 - FIX SFTP Manager 1.3.7 + JBLibs 1.2.43 podporují starší OpenSSH bez aktivního `sshd_config.d Include` přes capability-based hlavní `sshd_config` backend s `sshd -t`, `sshd -T -C` a rollbackem.
