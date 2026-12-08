@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "commit_message": "Verify pending status and explicit Apply repair of enclosed SSH policy",
+  "replacements": [
+    {
+      "path": "tests/test_user_access_policy.py",
+      "old": "    def test_backend_validation_error_is_domain_error_and_restores_main(self):",
+      "new": "    def test_old_sftp_enclosed_ssh_policy_is_pending_until_explicit_apply(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            paths = self._paths(Path(tmp))\n            paths.sshd_main.parent.mkdir(parents=True)\n            prefix = \"Port 22\\nPasswordAuthentication yes\\n\"\n            paths.sshd_main.write_text(prefix, encoding=\"utf-8\")\n            policy = uap.UserAccessPolicy(\n                password=uap.AccessAxisPolicy(uap.MODE_OFF),\n                public_key=uap.AccessAxisPolicy(uap.MODE_ANY),\n            )\n            with (\n                patch.object(uap.pwd, \"getpwnam\", return_value=self._user()),\n                patch.object(uap, \"totp_user_enabled\", return_value=False),\n                patch.object(uap, \"authorized_key_count\", return_value=1),\n            ):\n                candidate = uap.candidate_config(\"alice\", policy, paths=paths, runner=self._legacy_runner)\n                child = (\n                    \"# BEGIN SysApps managed SSHD: user-access:alice\\n\"\n                    + candidate\n                    + \"# END SysApps managed SSHD: user-access:alice\\n\"\n                )\n                begin = \"# BEGIN SYS_APPS SFTP ftp\\n\"\n                end = \"# END SYS_APPS SFTP ftp\\n\"\n                sftp = \"Match User ftp\\n    ForceCommand internal-sftp\\n\"\n                original = prefix + begin + child + sftp + end\n                paths.sshd_main.write_text(original, encoding=\"utf-8\")\n                self.assertEqual(uap.live_status(\n                    \"alice\", policy, paths=paths, runner=self._legacy_runner,\n                ), \"pending\")\n                self.assertEqual(paths.sshd_main.read_text(encoding=\"utf-8\"), original)\n                result = uap.apply_policy(\"alice\", policy, paths=paths, runner=self._legacy_runner)\n                self.assertEqual(result.status, \"APPLIED\")\n                self.assertEqual(result.backend, \"main\")\n                self.assertEqual(uap.live_status(\n                    \"alice\", policy, paths=paths, runner=self._legacy_runner,\n                ), \"effective\")\n                self.assertEqual(uap.apply_policy(\n                    \"alice\", policy, paths=paths, runner=self._legacy_runner,\n                ).status, \"NO_CHANGE\")\n            repaired = paths.sshd_main.read_text(encoding=\"utf-8\")\n            self.assertIn(child, repaired)\n            self.assertIn(begin + sftp + end, repaired)\n            self.assertLess(repaired.index(child), repaired.index(begin))\n            self.assertFalse(paths.sshd_dir.exists())\n\n    def test_backend_validation_error_is_domain_error_and_restores_main(self):",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "## v2.23.0\n\n",
+      "new": "## v2.23.0\n\n- FIX JBLibs 1.2.46: nejstarší SFTP značky `# BEGIN/END SYS_APPS SFTP <user>` jsou podporované společným SSHD backendem. Již vnořená SSH politika je pending a její explicitní Apply ji oddělí bez změny SFTP pravidel. Následný SFTP Apply migruje starý marker na aktuální backend bez duplicit; odstranění vnějšího bloku s vnořenou politikou je odmítnuté. Update sám live konfiguraci nemění.\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "- All SysApps SSHD file placement must use JBLibs `sshd_config` backend.",
+      "new": "- Legacy main-config marker compatibility is owned by JBLibs. An enclosed user-access block (including inside the oldest `SYS_APPS SFTP` markers) must be pending even when its payload matches, so explicit Apply repairs placement before SFTP migration/removal. Do not repair sshd_config during startup/Update.\n- All SysApps SSHD file placement must use JBLibs `sshd_config` backend.",
+      "expected": 1
+    }
+  ]
+}
