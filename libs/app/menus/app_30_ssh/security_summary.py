@@ -88,6 +88,19 @@ def totp_label(state, required: bool | None = None) -> str:
     return "READY"
 
 
+def _effective_totp_required(
+    state: AdminAccountState,
+    *,
+    managed_required: bool | None = None,
+) -> bool:
+    cfg = state.effective_ssh
+    if cfg is None or _yn(getattr(cfg, "use_pam", "")) != "yes":
+        return False
+    return managed_required is True or bool(
+        getattr(state.totp, "pam_sshd_required", False)
+    )
+
+
 def role_label(state: AdminAccountState) -> str:
     if state.uid0:
         return "UID0"
@@ -112,6 +125,11 @@ def _risk(
     has_live_password = (
         state.password.has_password is True and state.password.locked is not True
     )
+    effective_totp_required = _effective_totp_required(
+        state,
+        managed_required=totp_required,
+    )
+    totp_on = totp_label(state.totp, effective_totp_required) == "ON"
 
     if state.uid0:
         if state.authorized_keys < 1:
@@ -119,7 +137,9 @@ def _risk(
         if pubkey != "yes":
             return "CRIT", "UID0 public-key authentication is not effective"
         if root_login == "yes" and password == "yes" and has_live_password:
-            return "CRIT", "root password login is effectively available"
+            if not totp_on:
+                return "CRIT", "root password login is effectively available"
+            return "WARN", "root password path is protected by required TOTP"
         if root_login not in {"no", "without-password", "prohibit-password"}:
             return "WARN", f"root login mode is {root_login or 'unknown'}"
         if password == "yes":
@@ -129,14 +149,19 @@ def _risk(
         return "OK", ""
 
     is_sudo = state.effective_sudo is True or state.sudo_group
-    if "keyboard-interactive" in methods and totp_label(
-        state.totp, totp_required
-    ) != "ON":
+    if "keyboard-interactive" in methods and not totp_on:
         return (
             "WARN",
             "AuthenticationMethods requires keyboard-interactive but managed TOTP is not required for this account",
         )
     if is_sudo and password == "yes" and has_live_password:
+        if totp_on:
+            if state.authorized_keys < 1:
+                return (
+                    "WARN",
+                    "sudo account uses required TOTP but has no authorized SSH key",
+                )
+            return "WARN", "sudo password path is protected by required TOTP"
         if state.authorized_keys < 1:
             return "CRIT", "sudo account is effectively password-only over SSH"
         return "WARN", "sudo account can authenticate by password"
@@ -155,13 +180,17 @@ def summarize_account(
     totp_required: bool | None = None,
 ) -> AdminSecuritySummary:
     cfg = state.effective_ssh
+    effective_totp_required = _effective_totp_required(
+        state,
+        managed_required=totp_required,
+    )
     risk, reason = _risk(state, totp_required=totp_required)
     return AdminSecuritySummary(
         username=state.username,
         role=role_label(state),
         authorized_keys=state.authorized_keys,
         password_state=password_label(state.password),
-        totp_state=totp_label(state.totp, totp_required),
+        totp_state=totp_label(state.totp, effective_totp_required),
         pubkey_auth=_yn(cfg.pubkey_authentication) if cfg else "unknown",
         password_auth=_yn(cfg.password_authentication) if cfg else "unknown",
         kbd_interactive_auth=_yn(cfg.kbd_interactive_authentication) if cfg else "unknown",
