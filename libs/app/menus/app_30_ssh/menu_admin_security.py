@@ -11,7 +11,7 @@ from .ssh_menu import ssh_menu, sshMenu_data
 from .menu_user_edit import menu_user_edit
 from .menu_root_security import menu_root_security
 from .menu_security_wizard import run_security_wizard
-from .security_profiles import assess_profile
+from .security_profiles import assess_profile, effective_totp_required
 from .security_summary import summarize_account
 from .totp_manager import managed_user_enabled
 
@@ -83,9 +83,13 @@ class menu_admin_security(ssh_menu):
                 state,
                 managed_totp_required=managed_totp,
             )
+            effective_totp = effective_totp_required(
+                state,
+                managed_required=managed_totp,
+            )
             summary = summarize_account(
                 state,
-                totp_required=managed_totp,
+                totp_required=effective_totp,
                 source_restricted=profile.hardened,
             )
             haystack = " ".join((

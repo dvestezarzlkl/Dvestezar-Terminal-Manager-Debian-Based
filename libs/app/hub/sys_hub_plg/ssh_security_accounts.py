@@ -11,7 +11,10 @@ from libs.app.hub.models import (
     HubProviderSnapshot,
     HubSshSecurityAccount,
 )
-from libs.app.menus.app_30_ssh.security_profiles import assess_profile
+from libs.app.menus.app_30_ssh.security_profiles import (
+    assess_profile,
+    effective_totp_required,
+)
 from libs.app.menus.app_30_ssh.security_summary import summarize_account
 from libs.app.menus.app_30_ssh.totp_manager import managed_user_enabled
 
@@ -30,9 +33,13 @@ def hub_collect(context: HubContext) -> HubProviderSnapshot:
             state,
             managed_totp_required=managed_totp,
         )
+        effective_totp = effective_totp_required(
+            state,
+            managed_required=managed_totp,
+        )
         summary = summarize_account(
             state,
-            totp_required=managed_totp,
+            totp_required=effective_totp,
             source_restricted=profile.hardened,
         )
         items.append(HubSshSecurityAccount(

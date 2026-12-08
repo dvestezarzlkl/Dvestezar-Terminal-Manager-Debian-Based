@@ -36,6 +36,7 @@ from libs.app.network_lists import (
 )
 from libs.app.runtime_lock import touch_runtime_operation
 from .totp_manager import (
+    legacy_password_totp_required,
     password_user_enabled,
     user_enabled as totp_user_enabled,
 )
@@ -997,7 +998,7 @@ def _validate_password_totp_prerequisites(
             "Password+TOTP prerequisites are not ready."
         )
     if not (
-        bool(getattr(state, "pam_sshd_required", False))
+        legacy_password_totp_required()
         or password_user_enabled(username)
     ):
         raise UserAccessPolicyError(
@@ -1328,7 +1329,7 @@ def apply_policy(
             and state.user_secret_present
             and state.user_secret_safe
             and (
-                bool(getattr(state, "pam_sshd_required", False))
+                legacy_password_totp_required()
                 or password_user_enabled(name)
             )
         ):

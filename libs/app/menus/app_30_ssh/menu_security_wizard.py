@@ -61,6 +61,7 @@ from .totp_manager import (
     disable_user as disable_key_totp,
     install_package,
     initialize_user,
+    legacy_password_totp_required,
     managed_user_enabled,
     password_user_enabled,
     prepare_password_user,
@@ -107,9 +108,13 @@ def _select_account():
             state,
             managed_totp_required=managed_totp,
         )
+        effective_totp = effective_totp_required(
+            state,
+            managed_required=managed_totp,
+        )
         summary = summarize_account(
             state,
-            totp_required=managed_totp,
+            totp_required=effective_totp,
             source_restricted=assessment.hardened,
         )
         items.append(select_item(
@@ -366,11 +371,7 @@ def _prepare_password_totp(username: str) -> None:
         disable_key_totp(username)
         pwd_state = password_state(username)
 
-    state = _admin_state(username)
-    legacy_required = effective_totp_required(
-        state,
-        managed_required=False,
-    )
+    legacy_required = legacy_password_totp_required()
     if not legacy_required and not password_user_enabled(username):
         if pwd_state.locked is not True:
             error = sshMng.lockSystemUserPwd(username)

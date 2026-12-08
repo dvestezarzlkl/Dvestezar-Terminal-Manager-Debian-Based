@@ -8,6 +8,7 @@ import grp
 import os
 from pathlib import Path
 import pwd
+import re
 import shlex
 import shutil
 import subprocess
@@ -96,6 +97,81 @@ def _module_exists(name: str) -> bool:
     patterns = (f"/lib/security/{name}", f"/lib/*/security/{name}",
                 f"/usr/lib/security/{name}", f"/usr/lib/*/security/{name}")
     return any(glob.glob(pattern) for pattern in patterns)
+
+
+def legacy_password_totp_required(
+    path: Path = Path("/etc/pam.d/sshd"),
+    *,
+    _seen: set[Path] | None = None,
+) -> bool:
+    """Detect unconditional/legacy required Google Authenticator for SSH.
+
+    Direct Google Authenticator lines inside the SysApps conditional TOTP block
+    are ignored because their pam_succeed_if skip controls make enforcement
+    group-specific. Include/substack lines inside the block are still followed,
+    so a legacy required module in common-auth remains visible.
+    """
+    seen = set() if _seen is None else _seen
+    try:
+        canonical = path.resolve(strict=False)
+    except OSError:
+        canonical = path
+    if canonical in seen:
+        return False
+    seen.add(canonical)
+
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        lines = path.read_text(
+            encoding="utf-8",
+            errors="replace",
+        ).splitlines()
+    except OSError:
+        return False
+
+    managed = False
+    for raw in lines:
+        line = raw.strip()
+        if line == "# BEGIN JB_SYS_APPS_SSH_TOTP":
+            managed = True
+            continue
+        if line == "# END JB_SYS_APPS_SSH_TOTP":
+            managed = False
+            continue
+        if not line or line.startswith("#"):
+            continue
+
+        include = re.match(
+            r"^@include\s+([A-Za-z0-9._-]+)\s*$",
+            line,
+        )
+        if include is None:
+            include = re.match(
+                r"^auth\s+(?:include|substack)\s+([A-Za-z0-9._-]+)\b",
+                line,
+            )
+        if include is not None:
+            if legacy_password_totp_required(
+                path.parent / include.group(1),
+                _seen=seen,
+            ):
+                return True
+            continue
+
+        if managed or not re.match(r"^auth\s+", line):
+            continue
+        if not re.search(
+            r"\bpam_google_authenticator\.so\b",
+            line,
+        ):
+            continue
+        fields = line.split()
+        control = fields[1].lower() if len(fields) > 1 else ""
+        if control in {"required", "requisite"}:
+            return True
+
+    return False
 
 
 def _pam_block() -> str:

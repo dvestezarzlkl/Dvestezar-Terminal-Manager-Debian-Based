@@ -101,9 +101,9 @@ def _effective_totp_required(
     cfg = state.effective_ssh
     if cfg is None or _yn(getattr(cfg, "use_pam", "")) != "yes":
         return False
-    return managed_required is True or bool(
-        getattr(state.totp, "pam_sshd_required", False)
-    )
+    if managed_required is not None:
+        return bool(managed_required)
+    return bool(getattr(state.totp, "pam_sshd_required", False))
 
 
 def role_label(state: AdminAccountState) -> str:

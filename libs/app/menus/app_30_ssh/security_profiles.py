@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from libs.JBLibs.ssh_security import AdminAccountState
 
+from .totp_manager import legacy_password_totp_required
 from .security_policy import (
     RootSshPolicyError,
     load_policy as load_root_policy,
@@ -105,7 +106,7 @@ def effective_totp_required(
         and totp.user_secret_safe
     ):
         return False
-    return managed_required or bool(getattr(totp, "pam_sshd_required", False))
+    return managed_required or legacy_password_totp_required()
 
 
 def source_restrictions(username: str) -> tuple[bool, bool]:
