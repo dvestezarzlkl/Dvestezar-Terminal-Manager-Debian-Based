@@ -650,6 +650,17 @@ def _effective(
         raise UserAccessPolicyError(str(exc)) from exc
 
 
+def _single_auth_method_allowed(
+    values: dict[str, str],
+    method: str,
+) -> bool:
+    raw = values.get("authenticationmethods", "").strip()
+    if not raw or raw == "any":
+        return True
+    alternatives = raw.split()
+    return method in alternatives
+
+
 def _expect_value(
     values: dict[str, str],
     key: str,
@@ -681,12 +692,21 @@ def _validate_password_axis(
             paths=paths,
             runner=runner,
         )
+        expected = "yes" if axis.mode == MODE_ANY else "no"
         _expect_value(
             values,
             "passwordauthentication",
-            "yes" if axis.mode == MODE_ANY else "no",
+            expected,
             "password axis",
         )
+        if expected == "yes" and not _single_auth_method_allowed(
+            values,
+            "password",
+        ):
+            raise UserAccessPolicyError(
+                "Effective AuthenticationMethods does not allow password as "
+                "a standalone login method."
+            )
         if not totp:
             try:
                 interactive = sshd_cfg.keyboard_interactive_enabled(values)
@@ -721,6 +741,11 @@ def _validate_password_axis(
             raise UserAccessPolicyError(
                 f"Keyboard-interactive remains enabled from password source {network}."
             )
+        if not _single_auth_method_allowed(values, "password"):
+            raise UserAccessPolicyError(
+                f"AuthenticationMethods blocks standalone password login "
+                f"from allowed source {network}."
+            )
 
     denied = _effective(
         username,
@@ -748,6 +773,7 @@ def _validate_key_axis(
     username: str,
     axis: AccessAxisPolicy,
     *,
+    totp: bool,
     paths: UserAccessPolicyPaths,
     runner: Runner,
 ) -> None:
@@ -761,12 +787,22 @@ def _validate_key_axis(
             paths=paths,
             runner=runner,
         )
+        expected = "yes" if axis.mode == MODE_ANY else "no"
         _expect_value(
             values,
             "pubkeyauthentication",
-            "yes" if axis.mode == MODE_ANY else "no",
+            expected,
             "public-key axis",
         )
+        if (
+            expected == "yes"
+            and not totp
+            and not _single_auth_method_allowed(values, "publickey")
+        ):
+            raise UserAccessPolicyError(
+                "Effective AuthenticationMethods does not allow public key "
+                "as a standalone login method."
+            )
         return
 
     sources = resolve_axis_sources(axis)
@@ -783,6 +819,14 @@ def _validate_key_axis(
             "yes",
             f"public-key allowed source {network}",
         )
+        if (
+            not totp
+            and not _single_auth_method_allowed(values, "publickey")
+        ):
+            raise UserAccessPolicyError(
+                f"AuthenticationMethods blocks standalone public-key login "
+                f"from allowed source {network}."
+            )
 
     denied = _effective(
         username,
@@ -859,6 +903,7 @@ def validate_effective(
     _validate_key_axis(
         name,
         normalized.public_key,
+        totp=totp,
         paths=paths,
         runner=runner,
     )
