@@ -75,74 +75,10 @@ jobs:
           readme_en = Path("readme_en.md").read_text(encoding="utf-8")
           changelog = Path("changelog.md").read_text(encoding="utf-8")
 
-          assert re.search(rf'^VERSION = "{re.escape(version)}"
-      - name: Compile changed Python modules
-        shell: bash
-        run: |
-          python -m py_compile \
-            venv_run.py \
-            libs/app/self_updater.py \
-            libs/app/plugin_manager.py \
-            libs/app/plugin_settings.py \
-            libs/app/menus/menuBoss.py \
-            tests/test_self_updater.py \
-            tests/test_startup_diagnostics.py
-
-      - name: Run updater and startup diagnostic tests
-        shell: bash
-        run: python -m unittest -v tests.test_self_updater tests.test_startup_diagnostics
-, cfg, re.M)
-          assert re.search(rf'^v{re.escape(version)}
-      - name: Compile changed Python modules
-        shell: bash
-        run: |
-          python -m py_compile \
-            venv_run.py \
-            libs/app/self_updater.py \
-            libs/app/plugin_manager.py \
-            libs/app/plugin_settings.py \
-            libs/app/menus/menuBoss.py \
-            tests/test_self_updater.py \
-            tests/test_startup_diagnostics.py
-
-      - name: Run updater and startup diagnostic tests
-        shell: bash
-        run: python -m unittest -v tests.test_self_updater tests.test_startup_diagnostics
-, readme, re.M)
-          assert re.search(rf'^v{re.escape(version)}
-      - name: Compile changed Python modules
-        shell: bash
-        run: |
-          python -m py_compile \
-            venv_run.py \
-            libs/app/self_updater.py \
-            libs/app/plugin_manager.py \
-            libs/app/plugin_settings.py \
-            libs/app/menus/menuBoss.py \
-            tests/test_self_updater.py \
-            tests/test_startup_diagnostics.py
-
-      - name: Run updater and startup diagnostic tests
-        shell: bash
-        run: python -m unittest -v tests.test_self_updater tests.test_startup_diagnostics
-, readme_en, re.M)
-          assert re.search(rf'^## v{re.escape(version)}
-      - name: Compile changed Python modules
-        shell: bash
-        run: |
-          python -m py_compile \
-            venv_run.py \
-            libs/app/self_updater.py \
-            libs/app/plugin_manager.py \
-            libs/app/plugin_settings.py \
-            libs/app/menus/menuBoss.py \
-            tests/test_self_updater.py \
-            tests/test_startup_diagnostics.py
-
-      - name: Run updater and startup diagnostic tests
-        shell: bash
-        run: python -m unittest -v tests.test_self_updater tests.test_startup_diagnostics
-, changelog, re.M)
+          assert re.search(rf'^VERSION = "{re.escape(version)}"$', cfg, re.M)
+          assert re.search(rf'^v{re.escape(version)}$', readme, re.M)
+          assert re.search(rf'^v{re.escape(version)}$', readme_en, re.M)
+          assert re.search(rf'^## v{re.escape(version)}$', changelog, re.M)
           PY
 
       - name: Check shell syntax
