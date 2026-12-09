@@ -545,6 +545,12 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         ) as uninstall_mock, patch.object(
             sftp_hlp, "restart_sshd", return_value=True
         ) as restart_mock, patch.object(
+            sftp_hlp.smbHelp, "reconcileAllManagedCIFS", return_value=0
+        ) as reconcile_mock, patch.object(
+            sftp_hlp, "sync_cifs_reconcile_service", return_value=False
+        ) as service_mock, patch.object(
+            sftp_hlp.smbHelp, "assertManagedCIFSInvariant", return_value=0
+        ) as invariant_mock, patch.object(
             sftp_hlp, "save_config"
         ) as save_mock:
             ok, error = sftp_hlp.apply_changes(cfg=cfg, save=True)
