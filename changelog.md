@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.25.6
+
+- FIX Ubuntu 18.04/systemd 237: `jb-sftp-cifs-reconcile.service` je čistý `Type=oneshot` bez systemd `Restart=`; bounded retry se přesunul do headless boot příkazu nad stejným JBLibs 1.2.52 reconcile. Tím se zachovává jedna mount logika a service projde legacy parserem.
+- FIX updater po posunu Git/submodulu už neukončí proces kódem 0, pokud následný `setup.sh --no-run` selže. Changed-but-failed update má explicitní non-zero exit a summary upozorní na nekompletní runtime instalaci.
+- FIX instalační `/usr/local/bin/sys_apps` launcher se při každém setupu ověří proti aktuálnímu rootu aplikace. Stale nebo broken symlink po přesunu adresáře se atomicky opraví; normální soubor/jiný objekt stejného jména se bezpečně nepřepisuje a setup failne.
+- TEST přidán regresní scénář přesunu SysApps instalace a opravy launcheru, bounded CIFS retry a legacy-compatible oneshot render.
+
 ## v2.25.5
 
 - SAFE SFTP Manager 1.3.9 + JBLibs 1.2.52 zavádějí hard availability invariant všech SysApps-managed loopback CIFS: finální app-owned `/etc/fstab` musí přesně odpovídat živým managed mountům před návratem Apply=OK. Mount/umount se ověřují read-backem a global reconcile opravuje i původně nezměněné pointy shozené Samba reload/restartem.

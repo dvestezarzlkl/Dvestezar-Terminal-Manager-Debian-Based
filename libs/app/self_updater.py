@@ -84,6 +84,11 @@ class UpdateReport:
     def changed(self) -> bool:
         return self.core_changed or self.mandatory_changed or self.optional_changed
 
+    @property
+    def exit_code(self) -> int:
+        """Process status when changed code requires the current process to exit."""
+        return 0 if self.success else 1
+
     def print_summary(self) -> None:
         print("\n" + "=" * 72)
         print("Update summary")
@@ -94,6 +99,15 @@ class UpdateReport:
             print(f"  WARN {warning}")
         if self.error:
             print(f"  FAIL {self.error}")
+            if self.changed:
+                print(
+                    "  STATE Repository/submodule content changed before the failure; "
+                    "runtime setup is incomplete."
+                )
+                print(
+                    "        Correct the reported problem and rerun Update/setup "
+                    "before treating the installed version as healthy."
+                )
         elif self.success:
             state = "changes installed" if self.changed else "already up to date"
             print(f"  DONE Update completed: {state}.")

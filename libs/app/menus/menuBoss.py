@@ -195,7 +195,9 @@ class menuBoss(menu):
         anyKey()
 
         if report.changed:
-            raise SystemExit(0)
+            # Git/submodule state may already have moved before setup fails.
+            # Do not report a successful process exit for an incomplete update.
+            raise SystemExit(report.exit_code)
         if report.success:
             _update_availability = UpdateAvailability(
                 state="current",

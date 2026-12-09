@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager – Debian-Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.25.5
+v2.25.6
 
 [CZ](readme.md)
 
@@ -205,7 +205,7 @@ git submodule add -b <branch> https://github.com/dvestezarzlkl/JBLibs-python.git
 
 ### Root Directory Files
 
-- `sys_apps.sh` – Global launch helper script:
+- `sys_apps.sh` – Global launch helper script. `setup.sh` verifies on every run that `/usr/local/bin/sys_apps` points to the current installation and repairs a stale/broken symlink after the application directory is moved. It never overwrites a non-symlink object at that path.
 
 ```sh
 ln -s /path/to/sys_apps.sh /usr/local/bin/sys_apps

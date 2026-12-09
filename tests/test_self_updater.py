@@ -45,8 +45,21 @@ class SelfUpdaterTests(unittest.TestCase):
     def test_update_report_changed_state(self) -> None:
         report = UpdateReport()
         self.assertFalse(report.changed)
+        self.assertEqual(report.exit_code, 1)
         report.mandatory_changed = True
         self.assertTrue(report.changed)
+        self.assertEqual(report.exit_code, 1)
+        report.success = True
+        self.assertEqual(report.exit_code, 0)
+
+    def test_failed_partial_update_has_nonzero_exit_code(self) -> None:
+        report = UpdateReport(
+            success=False,
+            core_changed=True,
+            error="setup.sh --no-run failed.",
+        )
+        self.assertTrue(report.changed)
+        self.assertEqual(report.exit_code, 1)
 
     def test_read_token_accepts_one_line_with_final_newline(self) -> None:
         token_path = self.root / "assets/tokens/private_plugin.cd"
