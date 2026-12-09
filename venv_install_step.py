@@ -198,41 +198,70 @@ MIN_WIDTH               = 60
         print(f"Chyba při vytváření config.ini: {e}")
         sys.exit(1)
 
-def setup_sys_apps_symlink():
-    """
-    1) Ověří existenci `sys_apps.sh` v aktuálním adresáři.
-    2) Zkontroluje, zda je spustitelný (`chmod +x`).
-    3) Pokud v /usr/local/bin/ neexistuje symlink `sys_apps`,
-       vytvoří jej tak, aby cílil na lokální sys_apps.sh.
-    """
-    script_name = "sys_apps.sh"
-    script_path = os.path.join(os.getcwd(), script_name)
+def setup_sys_apps_symlink(
+    app_root: str | Path | None = None,
+    link_path: str | Path = "/usr/local/bin/sys_apps",
+) -> bool:
+    """Ensure the global SysApps launcher points at this exact installation.
 
-    # 1) Ověřit existenci sys_apps.sh
-    if not os.path.isfile(script_path):
-        print(f"Soubor '{script_name}' neexistuje - nelze vytvořit symlink. Přeskakuji.")
-        return
+    A stale or broken symlink is an owned launcher and is repaired atomically.
+    A non-symlink object at the launcher path is never overwritten.
+    """
+    root = Path(app_root or os.getcwd()).resolve()
+    script_path = root / "sys_apps.sh"
+    link = Path(link_path)
 
-    # 2) Zajistit, aby byl soubor spustitelný
+    if not script_path.is_file():
+        raise RuntimeError(
+            f"Soubor '{script_path}' neexistuje - nelze ověřit launcher SysApps."
+        )
+
     if not os.access(script_path, os.X_OK):
-        print(f"Soubor '{script_name}' není spustitelný. Nastavuji spustitelné oprávnění.")
-        try:
-            subprocess.run(["chmod", "+x", script_path], check=True)
-        except subprocess.CalledProcessError as e:
-            print(f"Chyba při nastavování oprávnění u '{script_name}': {e}")
-            return
+        print(
+            f"Soubor '{script_path}' není spustitelný. "
+            "Nastavuji spustitelné oprávnění."
+        )
+        script_path.chmod(script_path.stat().st_mode | 0o111)
 
-    # 3) Vytvořit symlink, pokud neexistuje
-    link_path = "/usr/local/bin/sys_apps"
-    if os.path.islink(link_path) or os.path.exists(link_path):
-        print(f"Symlink nebo soubor '{link_path}' už existuje. Přeskakuji vytváření.")
-    else:
-        try:
-            subprocess.run(["ln", "-s", script_path, link_path], check=True)
-            print(f"Vytvořen symlink: {link_path} -> {script_path}")
-            print("Nyní lze skript spustit kdykoliv příkazem 'sys_apps'.")
-        except subprocess.CalledProcessError as e:
-            print(f"Chyba při vytváření symlinku '{link_path}': {e}")
+    if not link.parent.is_dir():
+        raise RuntimeError(
+            f"Adresář pro launcher '{link.parent}' neexistuje nebo není adresář."
+        )
+
+    desired = script_path.resolve()
+
+    if os.path.lexists(link):
+        if not link.is_symlink():
+            raise RuntimeError(
+                f"Launcher '{link}' existuje, ale není symlink; "
+                "odmítám cizí soubor nebo objekt přepsat."
+            )
+
+        current = link.resolve(strict=False)
+        if current == desired:
+            print(f"Launcher ověřen: {link} -> {desired}")
+            return True
+
+        print(f"Opravuji stale SysApps launcher: {link} -> {current} => {desired}")
+
+    temporary = link.parent / f".{link.name}.sysapps-{os.getpid()}"
+    try:
+        if os.path.lexists(temporary):
+            temporary.unlink()
+        os.symlink(str(desired), str(temporary))
+        os.replace(str(temporary), str(link))
+    finally:
+        if os.path.lexists(temporary):
+            temporary.unlink()
+
+    if not link.is_symlink() or link.resolve(strict=False) != desired:
+        raise RuntimeError(
+            f"Launcher '{link}' po zápisu nemíří na aktuální SysApps: {desired}"
+        )
+
+    print(f"Launcher nastaven: {link} -> {desired}")
+    print("SysApps lze spustit příkazem 'sys_apps'.")
+    return True
 
 
 def main():
@@ -274,9 +303,13 @@ def main():
     print(" ---- Kontrola a vytvoření config.ini ----")
     check_and_create_config()
 
-    # 9) Vytvoření symlinku pro sys_apps.sh
-    print(" ---- Vytvoření symlinku pro sys_apps.sh ----")
-    setup_sys_apps_symlink()
+    # 9) Ověření/oprava globálního launcheru pro aktuální instalaci.
+    print(" ---- Kontrola symlinku /usr/local/bin/sys_apps ----")
+    try:
+        setup_sys_apps_symlink()
+    except RuntimeError as e:
+        print(f"Chyba při kontrole SysApps launcheru: {e}")
+        sys.exit(1)
 
     print("===== Instalační skript dokončen úspěšně. =====")
 

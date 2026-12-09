@@ -1,5 +1,11 @@
 # SFTP Manager Changelog
 
+## 1.3.10
+
+- FIX Ubuntu 18.04/systemd 237 kompatibilita post-boot CIFS recovery: managed unit zůstává čistý `Type=oneshot` bez `Restart=`/`RestartSec=` a bounded retry (4 pokusy, 5 s mezi pokusy) běží uvnitř headless `--sftp-cifs-reconcile` nad stejným JBLibs reconcile kontraktem.
+- SAFE deterministické invariant chyby se na bootu neopakují: non-empty underlying target a unexpected/stale managed mount failují okamžitě; pouze transientní mount/network/Samba chyby dostávají omezený retry.
+- TEST unit render explicitně zakazuje `Restart=`/StartLimit v oneshot service a retry path má regresní pokrytí včetně bounded failure.
+
 ## 1.3.9
 
 - SAFE Apply má tvrdý globální invariant: před úspěchem musí přesná množina SysApps-managed CIFS z finálního `/etc/fstab` odpovídat živým mountům. JBLibs 1.2.52 obnoví i původně nezměněné pointy, které mohly spadnout při Samba reload/restartu; dnešní produkční incident při přidání `zavodsky_l` je krytý regresním testem.

@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager - Debian Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.25.5
+v2.25.6
 
 [ENG](readme_en.md)
 
@@ -320,13 +320,13 @@ Tento soubor vytváří soubor `setup.sh` na konci běhu.
 
 ### `sys_apps.sh`
 
-Postará se o to `setup.sh`, ale pokud to chceme ručně tak ...
+Postará se o to `setup.sh`. Při každém setupu ověří, že `/usr/local/bin/sys_apps` míří na `sys_apps.sh` právě této instalace; stale nebo broken symlink po přesunu adresáře automaticky opraví. Existující normální soubor stejného jména nepřepisuje.
+
+Pokud to chceme udělat ručně:
 
 Soubor kterým lze spustit `run.sh` z linku.
 
 **Př. globální spuštění bez modifikace PATH:**
-
-Vytvoříme link do `/usr/local/bin` a v systému pak stačí napsat kdekoliv `sys_app.sh` nebo jiný název podle názvu symlinku.
 
 např:
 

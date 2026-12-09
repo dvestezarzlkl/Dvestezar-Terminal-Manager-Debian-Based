@@ -103,3 +103,42 @@ jobs:
             tests.test_sftp_mountpoint_templates \
             tests.test_sftp_services_menu \
             tests.test_sftp_cifs_reconcile
+
+      - name: Verify SFTP CIFS oneshot with Ubuntu 18.04 systemd 237
+        shell: bash
+        run: |
+          rm -rf /tmp/sys_apps-unit /tmp/sysapps-systemd237.service
+          mkdir -p /tmp/sys_apps-unit
+          printf '#!/bin/sh\nexit 0\n' > /tmp/sys_apps-unit/run.sh
+          chmod +x /tmp/sys_apps-unit/run.sh
+          python - <<'PY'
+          from pathlib import Path
+          from libs.app.menus.app_33_sftpmanagr.cifs_reconcile_service import render_service
+
+          Path("/tmp/sysapps-systemd237.service").write_text(
+              render_service(Path("/tmp/sys_apps-unit")),
+              encoding="utf-8",
+          )
+          PY
+          sudo mkdir -p /tmp/sysapps-cgroup-systemd
+          sudo mount -t cgroup -o none,name=systemd none /tmp/sysapps-cgroup-systemd
+          cleanup_cgroup() {
+            sudo umount /tmp/sysapps-cgroup-systemd || true
+            sudo rmdir /tmp/sysapps-cgroup-systemd || true
+          }
+          trap cleanup_cgroup EXIT
+          docker run --rm --privileged \
+            -v /tmp/sysapps-cgroup-systemd:/sys/fs/cgroup/systemd:rw \
+            -v /tmp/sysapps-systemd237.service:/tmp/jb-sftp-cifs-reconcile.service:ro \
+            ubuntu:18.04 bash -ec '
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd >/dev/null
+              mkdir -p /tmp/units /tmp/sys_apps-unit
+              cp /tmp/jb-sftp-cifs-reconcile.service /tmp/units/
+              printf "#!/bin/sh\nexit 0\n" > /tmp/sys_apps-unit/run.sh
+              chmod +x /tmp/sys_apps-unit/run.sh
+              printf "[Unit]\nDescription=Test smbd\n[Service]\nType=oneshot\nExecStart=/bin/true\n" > /tmp/units/smbd.service
+              SYSTEMD_UNIT_PATH=/tmp/units:/lib/systemd/system:/usr/lib/systemd/system \
+                systemd-analyze verify /tmp/units/jb-sftp-cifs-reconcile.service
+              systemd-analyze --version | head -1 | grep "systemd 237"
+            '

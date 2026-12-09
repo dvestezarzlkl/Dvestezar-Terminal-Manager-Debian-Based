@@ -6,6 +6,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from libs.JBLibs.sftp.sambaPoint import (
+    ManagedCIFSInvariantError,
+    ManagedCIFSTargetNotEmptyError,
+)
+
 from libs.app.menus.app_33_sftpmanagr import cifs_reconcile
 from libs.app.menus.app_33_sftpmanagr import cifs_reconcile_service as service
 
@@ -24,19 +29,88 @@ class SftpCifsHeadlessTests(unittest.TestCase):
 
         reconcile.assert_called_once_with(
             allow_samba_restart=True,
-            settle_timeout=15.0,
+            settle_timeout=cifs_reconcile.BOOT_RECONCILE_SETTLE_SECONDS,
         )
 
-    def test_headless_reconcile_returns_nonzero_on_invariant_failure(self):
+    def test_headless_reconcile_retries_transient_failure_in_process(self):
+        with (
+            patch.object(cifs_reconcile.os, "geteuid", return_value=0),
+            patch.object(
+                cifs_reconcile.smbHelp,
+                "reconcileAllManagedCIFS",
+                side_effect=[
+                    RuntimeError("network not ready"),
+                    RuntimeError("smbd not ready"),
+                    24,
+                ],
+            ) as reconcile,
+            patch.object(cifs_reconcile.time, "sleep") as sleep,
+        ):
+            self.assertEqual(cifs_reconcile.main(), 0)
+
+        self.assertEqual(reconcile.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+        sleep.assert_called_with(cifs_reconcile.BOOT_RECONCILE_RETRY_SECONDS)
+
+    def test_headless_reconcile_returns_nonzero_after_bounded_retries(self):
         with (
             patch.object(cifs_reconcile.os, "geteuid", return_value=0),
             patch.object(
                 cifs_reconcile.smbHelp,
                 "reconcileAllManagedCIFS",
                 side_effect=RuntimeError("missing mount"),
-            ),
+            ) as reconcile,
+            patch.object(cifs_reconcile.time, "sleep") as sleep,
         ):
             self.assertEqual(cifs_reconcile.main(), 1)
+
+        self.assertEqual(
+            reconcile.call_count,
+            cifs_reconcile.BOOT_RECONCILE_ATTEMPTS,
+        )
+        self.assertEqual(
+            sleep.call_count,
+            cifs_reconcile.BOOT_RECONCILE_ATTEMPTS - 1,
+        )
+
+    def test_headless_reconcile_does_not_retry_nonempty_target(self):
+        error = ManagedCIFSTargetNotEmptyError("/jail/alice/docs")
+        with (
+            patch.object(cifs_reconcile.os, "geteuid", return_value=0),
+            patch.object(
+                cifs_reconcile.smbHelp,
+                "reconcileAllManagedCIFS",
+                side_effect=error,
+            ) as reconcile,
+            patch.object(cifs_reconcile.time, "sleep") as sleep,
+        ):
+            self.assertEqual(cifs_reconcile.main(), 1)
+
+        reconcile.assert_called_once_with(
+            allow_samba_restart=True,
+            settle_timeout=cifs_reconcile.BOOT_RECONCILE_SETTLE_SECONDS,
+        )
+        sleep.assert_not_called()
+
+    def test_headless_reconcile_does_not_retry_unexpected_live_mount(self):
+        error = ManagedCIFSInvariantError(
+            unexpected=[
+                ("//127.0.0.1/sftp_mount_stale", "/jail/stale"),
+            ]
+        )
+        with (
+            patch.object(cifs_reconcile.os, "geteuid", return_value=0),
+            patch.object(
+                cifs_reconcile.smbHelp,
+                "reconcileAllManagedCIFS",
+                side_effect=error,
+            ) as reconcile,
+            patch.object(cifs_reconcile.time, "sleep") as sleep,
+        ):
+            self.assertEqual(cifs_reconcile.main(), 1)
+
+        reconcile.assert_called_once()
+        sleep.assert_not_called()
 
     def test_headless_reconcile_requires_root(self):
         with patch.object(cifs_reconcile.os, "geteuid", return_value=1000):
@@ -53,7 +127,7 @@ class SftpCifsServiceTests(unittest.TestCase):
         runner.chmod(0o755)
         return root
 
-    def test_rendered_service_orders_after_remote_fs_and_retries_failure(self):
+    def test_rendered_service_is_bionic_compatible_oneshot(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self._root(tmp)
             rendered = service.render_service(root)
@@ -64,8 +138,11 @@ class SftpCifsServiceTests(unittest.TestCase):
             rendered,
         )
         self.assertIn("--sftp-cifs-reconcile", rendered)
-        self.assertIn("Restart=on-failure", rendered)
-        self.assertIn("RestartSec=5s", rendered)
+        self.assertIn("Type=oneshot", rendered)
+        self.assertIn("TimeoutStartSec=180s", rendered)
+        self.assertNotIn("Restart=", rendered)
+        self.assertNotIn("RestartSec=", rendered)
+        self.assertNotIn("StartLimit", rendered)
         self.assertIn("WantedBy=multi-user.target", rendered)
 
     def test_sync_install_enables_service_without_starting_it(self):
