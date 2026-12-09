@@ -82,7 +82,7 @@ class SysAppsLauncherSymlinkTests(unittest.TestCase):
 
             with self.assertRaisesRegex(
                 RuntimeError,
-                "not a symlink",
+                "není symlink",
             ):
                 install_step.setup_sys_apps_symlink(
                     app_root=root,
