@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "commit_message": "SysApps 2.25.6: Bionic-safe CIFS boot retry and updater/bootstrap repair",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/cifs_reconcile.py",
+      "old": "import os\nimport sys\n\nfrom libs.JBLibs.helper import getLogger\nfrom libs.JBLibs.sftp.sambaPoint import smbHelp\n\nlog = getLogger(\"sftp_cifs_reconcile\")\n\n\ndef main() -> int:\n    \"\"\"Headless post-boot recovery for SysApps-managed SFTP CIFS mounts.\"\"\"\n    if os.geteuid() != 0:\n        print(\n            \"SFTP CIFS reconcile requires root privileges.\",\n            file=sys.stderr,\n        )\n        return 77\n\n    try:\n        count = smbHelp.reconcileAllManagedCIFS(\n            allow_samba_restart=True,\n            settle_timeout=15.0,\n        )\n    except Exception as exc:\n        log.exception(\"Managed SFTP CIFS reconcile failed: %s\", exc)\n        print(f\"Managed SFTP CIFS reconcile failed: {exc}\", file=sys.stderr)\n        return 1\n\n    log.info(\"Managed SFTP CIFS reconcile succeeded: %d mount(s).\", count)\n    return 0",
+      "new": "import os\nimport sys\nimport time\n\nfrom libs.JBLibs.helper import getLogger\nfrom libs.JBLibs.sftp.sambaPoint import (\n    ManagedCIFSInvariantError,\n    ManagedCIFSTargetNotEmptyError,\n    smbHelp,\n)\n\nlog = getLogger(\"sftp_cifs_reconcile\")\n\nBOOT_RECONCILE_ATTEMPTS = 4\nBOOT_RECONCILE_RETRY_SECONDS = 5.0\nBOOT_RECONCILE_SETTLE_SECONDS = 10.0\n\n\ndef _retryable(exc: Exception) -> bool:\n    \"\"\"Retry only failures that may resolve as boot/network/Samba settles.\"\"\"\n    if isinstance(exc, ManagedCIFSTargetNotEmptyError):\n        return False\n    if isinstance(exc, ManagedCIFSInvariantError) and exc.unexpected:\n        return False\n    return True\n\n\ndef main() -> int:\n    \"\"\"Headless post-boot recovery for SysApps-managed SFTP CIFS mounts.\n\n    Retry is deliberately implemented here instead of systemd Restart= so the\n    same Type=oneshot unit remains valid on systemd 237 / Ubuntu 18.04.\n    \"\"\"\n    if os.geteuid() != 0:\n        print(\n            \"SFTP CIFS reconcile requires root privileges.\",\n            file=sys.stderr,\n        )\n        return 77\n\n    last_error: Exception | None = None\n    for attempt in range(1, BOOT_RECONCILE_ATTEMPTS + 1):\n        try:\n            count = smbHelp.reconcileAllManagedCIFS(\n                allow_samba_restart=True,\n                settle_timeout=BOOT_RECONCILE_SETTLE_SECONDS,\n            )\n        except Exception as exc:\n            last_error = exc\n            final_attempt = attempt >= BOOT_RECONCILE_ATTEMPTS\n            if final_attempt or not _retryable(exc):\n                log.exception(\n                    \"Managed SFTP CIFS reconcile failed on attempt %d/%d: %s\",\n                    attempt,\n                    BOOT_RECONCILE_ATTEMPTS,\n                    exc,\n                )\n                print(\n                    \"Managed SFTP CIFS reconcile failed \"\n                    f\"after {attempt} attempt(s): {exc}\",\n                    file=sys.stderr,\n                )\n                return 1\n\n            log.warning(\n                \"Managed SFTP CIFS reconcile attempt %d/%d failed: %s; \"\n                \"retrying in %.1fs.\",\n                attempt,\n                BOOT_RECONCILE_ATTEMPTS,\n                exc,\n                BOOT_RECONCILE_RETRY_SECONDS,\n            )\n            time.sleep(BOOT_RECONCILE_RETRY_SECONDS)\n            continue\n\n        log.info(\n            \"Managed SFTP CIFS reconcile succeeded on attempt %d/%d: %d mount(s).\",\n            attempt,\n            BOOT_RECONCILE_ATTEMPTS,\n            count,\n        )\n        return 0\n\n    # Defensive fallback; the loop always returns on success or final failure.\n    if last_error is not None:\n        print(f\"Managed SFTP CIFS reconcile failed: {last_error}\", file=sys.stderr)\n    return 1",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/cifs_reconcile_service.py",
+      "old": "        + \"Wants=network-online.target remote-fs.target\\n\"\n        + \"Requires=smbd.service\\n\"\n        + \"After=network-online.target smbd.service remote-fs.target\\n\"\n        + \"StartLimitIntervalSec=90\\n\"\n        + \"StartLimitBurst=6\\n\\n\"\n        + \"[Service]\\n\"\n        + \"Type=oneshot\\n\"\n        + \"User=root\\n\"\n        + \"Group=root\\n\"\n        + f\"WorkingDirectory={directory}\\n\"\n        + f\"ExecStart={command} --sftp-cifs-reconcile\\n\"\n        + \"TimeoutStartSec=90s\\n\"\n        + \"Restart=on-failure\\n\"\n        + \"RestartSec=5s\\n\"\n        + \"NoNewPrivileges=true\\n\\n\"",
+      "new": "        + \"Wants=network-online.target remote-fs.target\\n\"\n        + \"Requires=smbd.service\\n\"\n        + \"After=network-online.target smbd.service remote-fs.target\\n\\n\"\n        + \"[Service]\\n\"\n        + \"Type=oneshot\\n\"\n        + \"User=root\\n\"\n        + \"Group=root\\n\"\n        + f\"WorkingDirectory={directory}\\n\"\n        + f\"ExecStart={command} --sftp-cifs-reconcile\\n\"\n        + \"TimeoutStartSec=180s\\n\"\n        + \"NoNewPrivileges=true\\n\\n\"",
+      "expected": 1
+    },
+    {
+      "path": "venv_install_step.py",
+      "old": "def setup_sys_apps_symlink():\n    \"\"\"\n    1) Ověří existenci `sys_apps.sh` v aktuálním adresáři.\n    2) Zkontroluje, zda je spustitelný (`chmod +x`).\n    3) Pokud v /usr/local/bin/ neexistuje symlink `sys_apps`,\n       vytvoří jej tak, aby cílil na lokální sys_apps.sh.\n    \"\"\"\n    script_name = \"sys_apps.sh\"\n    script_path = os.path.join(os.getcwd(), script_name)\n\n    # 1) Ověřit existenci sys_apps.sh\n    if not os.path.isfile(script_path):\n        print(f\"Soubor '{script_name}' neexistuje - nelze vytvořit symlink. Přeskakuji.\")\n        return\n\n    # 2) Zajistit, aby byl soubor spustitelný\n    if not os.access(script_path, os.X_OK):\n        print(f\"Soubor '{script_name}' není spustitelný. Nastavuji spustitelné oprávnění.\")\n        try:\n            subprocess.run([\"chmod\", \"+x\", script_path], check=True)\n        except subprocess.CalledProcessError as e:\n            print(f\"Chyba při nastavování oprávnění u '{script_name}': {e}\")\n            return\n\n    # 3) Vytvořit symlink, pokud neexistuje\n    link_path = \"/usr/local/bin/sys_apps\"\n    if os.path.islink(link_path) or os.path.exists(link_path):\n        print(f\"Symlink nebo soubor '{link_path}' už existuje. Přeskakuji vytváření.\")\n    else:\n        try:\n            subprocess.run([\"ln\", \"-s\", script_path, link_path], check=True)\n            print(f\"Vytvořen symlink: {link_path} -> {script_path}\")\n            print(\"Nyní lze skript spustit kdykoliv příkazem 'sys_apps'.\")\n        except subprocess.CalledProcessError as e:\n            print(f\"Chyba při vytváření symlinku '{link_path}': {e}\")",
+      "new": "def setup_sys_apps_symlink(\n    app_root: str | Path | None = None,\n    link_path: str | Path = \"/usr/local/bin/sys_apps\",\n) -> bool:\n    \"\"\"Ensure the global SysApps launcher points at this exact installation.\n\n    A stale or broken symlink is an owned launcher and is repaired atomically.\n    A non-symlink object at the launcher path is never overwritten.\n    \"\"\"\n    root = Path(app_root or os.getcwd()).resolve()\n    script_path = root / \"sys_apps.sh\"\n    link = Path(link_path)\n\n    if not script_path.is_file():\n        raise RuntimeError(\n            f\"Soubor '{script_path}' neexistuje - nelze ověřit launcher SysApps.\"\n        )\n\n    if not os.access(script_path, os.X_OK):\n        print(\n            f\"Soubor '{script_path}' není spustitelný. \"\n            \"Nastavuji spustitelné oprávnění.\"\n        )\n        script_path.chmod(script_path.stat().st_mode | 0o111)\n\n    if not link.parent.is_dir():\n        raise RuntimeError(\n            f\"Adresář pro launcher '{link.parent}' neexistuje nebo není adresář.\"\n        )\n\n    desired = script_path.resolve()\n\n    if os.path.lexists(link):\n        if not link.is_symlink():\n            raise RuntimeError(\n                f\"Launcher '{link}' existuje, ale není symlink; \"\n                \"odmítám cizí soubor nebo objekt přepsat.\"\n            )\n\n        current = link.resolve(strict=False)\n        if current == desired:\n            print(f\"Launcher ověřen: {link} -> {desired}\")\n            return True\n\n        print(f\"Opravuji stale SysApps launcher: {link} -> {current} => {desired}\")\n\n    temporary = link.parent / f\".{link.name}.sysapps-{os.getpid()}\"\n    try:\n        if os.path.lexists(temporary):\n            temporary.unlink()\n        os.symlink(str(desired), str(temporary))\n        os.replace(str(temporary), str(link))\n    finally:\n        if os.path.lexists(temporary):\n            temporary.unlink()\n\n    if not link.is_symlink() or link.resolve(strict=False) != desired:\n        raise RuntimeError(\n            f\"Launcher '{link}' po zápisu nemíří na aktuální SysApps: {desired}\"\n        )\n\n    print(f\"Launcher nastaven: {link} -> {desired}\")\n    print(\"SysApps lze spustit příkazem 'sys_apps'.\")\n    return True",
+      "expected": 1
+    },
+    {
+      "path": "venv_install_step.py",
+      "old": "    # 9) Vytvoření symlinku pro sys_apps.sh\n    print(\" ---- Vytvoření symlinku pro sys_apps.sh ----\")\n    setup_sys_apps_symlink()\n\n    print(\"===== Instalační skript dokončen úspěšně. =====\")",
+      "new": "    # 9) Ověření/oprava globálního launcheru pro aktuální instalaci.\n    print(\" ---- Kontrola symlinku /usr/local/bin/sys_apps ----\")\n    try:\n        setup_sys_apps_symlink()\n    except RuntimeError as e:\n        print(f\"Chyba při kontrole SysApps launcheru: {e}\")\n        sys.exit(1)\n\n    print(\"===== Instalační skript dokončen úspěšně. =====\")",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "    @property\n    def changed(self) -> bool:\n        return self.core_changed or self.mandatory_changed or self.optional_changed\n\n    def print_summary(self) -> None:",
+      "new": "    @property\n    def changed(self) -> bool:\n        return self.core_changed or self.mandatory_changed or self.optional_changed\n\n    @property\n    def exit_code(self) -> int:\n        \"\"\"Process status when changed code requires the current process to exit.\"\"\"\n        return 0 if self.success else 1\n\n    def print_summary(self) -> None:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "        if self.error:\n            print(f\"  FAIL {self.error}\")\n        elif self.success:",
+      "new": "        if self.error:\n            print(f\"  FAIL {self.error}\")\n            if self.changed:\n                print(\n                    \"  STATE Repository/submodule content changed before the failure; \"\n                    \"runtime setup is incomplete.\"\n                )\n                print(\n                    \"        Correct the reported problem and rerun Update/setup \"\n                    \"before treating the installed version as healthy.\"\n                )\n        elif self.success:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/menuBoss.py",
+      "old": "        if report.changed:\n            raise SystemExit(0)\n        if report.success:",
+      "new": "        if report.changed:\n            # Git/submodule state may already have moved before setup fails.\n            # Do not report a successful process exit for an incomplete update.\n            raise SystemExit(report.exit_code)\n        if report.success:",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_sftp_cifs_reconcile.py",
+      "old": "import tempfile\nimport unittest\nfrom unittest.mock import patch",
+      "new": "import tempfile\nimport unittest\nfrom unittest.mock import patch\n\nfrom libs.JBLibs.sftp.sambaPoint import (\n    ManagedCIFSInvariantError,\n    ManagedCIFSTargetNotEmptyError,\n)",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_sftp_cifs_reconcile.py",
+      "old": "    def test_headless_reconcile_uses_shared_global_contract(self):\n        with (\n            patch.object(cifs_reconcile.os, \"geteuid\", return_value=0),\n            patch.object(\n                cifs_reconcile.smbHelp,\n                \"reconcileAllManagedCIFS\",\n                return_value=24,\n            ) as reconcile,\n        ):\n            self.assertEqual(cifs_reconcile.main(), 0)\n\n        reconcile.assert_called_once_with(\n            allow_samba_restart=True,\n            settle_timeout=15.0,\n        )\n\n    def test_headless_reconcile_returns_nonzero_on_invariant_failure(self):\n        with (\n            patch.object(cifs_reconcile.os, \"geteuid\", return_value=0),\n            patch.object(\n                cifs_reconcile.smbHelp,\n                \"reconcileAllManagedCIFS\",\n                side_effect=RuntimeError(\"missing mount\"),\n            ),\n        ):\n            self.assertEqual(cifs_reconcile.main(), 1)\n\n    def test_headless_reconcile_requires_root(self):",
+      "new": "    def test_headless_reconcile_uses_shared_global_contract(self):\n        with (\n            patch.object(cifs_reconcile.os, \"geteuid\", return_value=0),\n            patch.object(\n                cifs_reconcile.smbHelp,\n                \"reconcileAllManagedCIFS\",\n                return_value=24,\n            ) as reconcile,\n        ):\n            self.assertEqual(cifs_reconcile.main(), 0)\n\n        reconcile.assert_called_once_with(\n            allow_samba_restart=True,\n            settle_timeout=cifs_reconcile.BOOT_RECONCILE_SETTLE_SECONDS,\n        )\n\n    def test_headless_reconcile_retries_transient_failure_in_process(self):\n        with (\n            patch.object(cifs_reconcile.os, \"geteuid\", return_value=0),\n            patch.object(\n                cifs_reconcile.smbHelp,\n                \"reconcileAllManagedCIFS\",\n                side_effect=[\n                    RuntimeError(\"network not ready\"),\n                    RuntimeError(\"smbd not ready\"),\n                    24,\n                ],\n            ) as reconcile,\n            patch.object(cifs_reconcile.time, \"sleep\") as sleep,\n        ):\n            self.assertEqual(cifs_reconcile.main(), 0)\n\n        self.assertEqual(reconcile.call_count, 3)\n        self.assertEqual(sleep.call_count, 2)\n        sleep.assert_called_with(cifs_reconcile.BOOT_RECONCILE_RETRY_SECONDS)\n\n    def test_headless_reconcile_returns_nonzero_after_bounded_retries(self):\n        with (\n            patch.object(cifs_reconcile.os, \"geteuid\", return_value=0),\n            patch.object(\n                cifs_reconcile.smbHelp,\n                \"reconcileAllManagedCIFS\",\n                side_effect=RuntimeError(\"missing mount\"),\n            ) as reconcile,\n            patch.object(cifs_reconcile.time, \"sleep\") as sleep,\n        ):\n            self.assertEqual(cifs_reconcile.main(), 1)\n\n        self.assertEqual(\n            reconcile.call_count,\n            cifs_reconcile.BOOT_RECONCILE_ATTEMPTS,\n        )\n        self.assertEqual(\n            sleep.call_count,\n            cifs_reconcile.BOOT_RECONCILE_ATTEMPTS - 1,\n        )\n\n    def test_headless_reconcile_does_not_retry_nonempty_target(self):\n        error = ManagedCIFSTargetNotEmptyError(\"/jail/alice/docs\")\n        with (\n            patch.object(cifs_reconcile.os, \"geteuid\", return_value=0),\n            patch.object(\n                cifs_reconcile.smbHelp,\n                \"reconcileAllManagedCIFS\",\n                side_effect=error,\n            ) as reconcile,\n            patch.object(cifs_reconcile.time, \"sleep\") as sleep,\n        ):\n            self.assertEqual(cifs_reconcile.main(), 1)\n\n        reconcile.assert_called_once_with(\n            allow_samba_restart=True,\n            settle_timeout=cifs_reconcile.BOOT_RECONCILE_SETTLE_SECONDS,\n        )\n        sleep.assert_not_called()\n\n    def test_headless_reconcile_does_not_retry_unexpected_live_mount(self):\n        error = ManagedCIFSInvariantError(\n            unexpected=[\n                (\"//127.0.0.1/sftp_mount_stale\", \"/jail/stale\"),\n            ]\n        )\n        with (\n            patch.object(cifs_reconcile.os, \"geteuid\", return_value=0),\n            patch.object(\n                cifs_reconcile.smbHelp,\n                \"reconcileAllManagedCIFS\",\n                side_effect=error,\n            ) as reconcile,\n            patch.object(cifs_reconcile.time, \"sleep\") as sleep,\n        ):\n            self.assertEqual(cifs_reconcile.main(), 1)\n\n        reconcile.assert_called_once()\n        sleep.assert_not_called()\n\n    def test_headless_reconcile_requires_root(self):",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_sftp_cifs_reconcile.py",
+      "old": "    def test_rendered_service_orders_after_remote_fs_and_retries_failure(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            root = self._root(tmp)\n            rendered = service.render_service(root)\n\n        self.assertIn(\"Requires=smbd.service\", rendered)\n        self.assertIn(\n            \"After=network-online.target smbd.service remote-fs.target\",\n            rendered,\n        )\n        self.assertIn(\"--sftp-cifs-reconcile\", rendered)\n        self.assertIn(\"Restart=on-failure\", rendered)\n        self.assertIn(\"RestartSec=5s\", rendered)\n        self.assertIn(\"WantedBy=multi-user.target\", rendered)",
+      "new": "    def test_rendered_service_is_bionic_compatible_oneshot(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            root = self._root(tmp)\n            rendered = service.render_service(root)\n\n        self.assertIn(\"Requires=smbd.service\", rendered)\n        self.assertIn(\n            \"After=network-online.target smbd.service remote-fs.target\",\n            rendered,\n        )\n        self.assertIn(\"--sftp-cifs-reconcile\", rendered)\n        self.assertIn(\"Type=oneshot\", rendered)\n        self.assertIn(\"TimeoutStartSec=180s\", rendered)\n        self.assertNotIn(\"Restart=\", rendered)\n        self.assertNotIn(\"RestartSec=\", rendered)\n        self.assertNotIn(\"StartLimit\", rendered)\n        self.assertIn(\"WantedBy=multi-user.target\", rendered)",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_self_updater.py",
+      "old": "    def test_update_report_changed_state(self) -> None:\n        report = UpdateReport()\n        self.assertFalse(report.changed)\n        report.mandatory_changed = True\n        self.assertTrue(report.changed)\n\n    def test_read_token_accepts_one_line_with_final_newline(self) -> None:",
+      "new": "    def test_update_report_changed_state(self) -> None:\n        report = UpdateReport()\n        self.assertFalse(report.changed)\n        self.assertEqual(report.exit_code, 1)\n        report.mandatory_changed = True\n        self.assertTrue(report.changed)\n        self.assertEqual(report.exit_code, 1)\n        report.success = True\n        self.assertEqual(report.exit_code, 0)\n\n    def test_failed_partial_update_has_nonzero_exit_code(self) -> None:\n        report = UpdateReport(\n            success=False,\n            core_changed=True,\n            error=\"setup.sh --no-run failed.\",\n        )\n        self.assertTrue(report.changed)\n        self.assertEqual(report.exit_code, 1)\n\n    def test_read_token_accepts_one_line_with_final_newline(self) -> None:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/menu.py",
+      "old": "    _VERSION_: str = \"1.3.9\"",
+      "new": "    _VERSION_: str = \"1.3.10\"",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_menu_mail_feedback.py",
+      "old": "        self.assertEqual(sftp_menu.menu._VERSION_, \"1.3.9\")",
+      "new": "        self.assertEqual(sftp_menu.menu._VERSION_, \"1.3.10\")",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/changelog.md",
+      "old": "# SFTP Manager Changelog\n\n## 1.3.9",
+      "new": "# SFTP Manager Changelog\n\n## 1.3.10\n\n- FIX Ubuntu 18.04/systemd 237 kompatibilita post-boot CIFS recovery: managed unit zůstává čistý `Type=oneshot` bez `Restart=`/`RestartSec=` a bounded retry (4 pokusy, 5 s mezi pokusy) běží uvnitř headless `--sftp-cifs-reconcile` nad stejným JBLibs reconcile kontraktem.\n- SAFE deterministické invariant chyby se na bootu neopakují: non-empty underlying target a unexpected/stale managed mount failují okamžitě; pouze transientní mount/network/Samba chyby dostávají omezený retry.\n- TEST unit render explicitně zakazuje `Restart=`/StartLimit v oneshot service a retry path má regresní pokrytí včetně bounded failure.\n\n## 1.3.9",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "# Changelog\n\n## v2.25.5",
+      "new": "# Changelog\n\n## v2.25.6\n\n- FIX Ubuntu 18.04/systemd 237: `jb-sftp-cifs-reconcile.service` je čistý `Type=oneshot` bez systemd `Restart=`; bounded retry se přesunul do headless boot příkazu nad stejným JBLibs 1.2.52 reconcile. Tím se zachovává jedna mount logika a service projde legacy parserem.\n- FIX updater po posunu Git/submodulu už neukončí proces kódem 0, pokud následný `setup.sh --no-run` selže. Changed-but-failed update má explicitní non-zero exit a summary upozorní na nekompletní runtime instalaci.\n- FIX instalační `/usr/local/bin/sys_apps` launcher se při každém setupu ověří proti aktuálnímu rootu aplikace. Stale nebo broken symlink po přesunu adresáře se atomicky opraví; normální soubor/jiný objekt stejného jména se bezpečně nepřepisuje a setup failne.\n- TEST přidán regresní scénář přesunu SysApps instalace a opravy launcheru, bounded CIFS retry a legacy-compatible oneshot render.\n\n## v2.25.5",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/cfg.py",
+      "old": "VERSION = \"2.25.5\"",
+      "new": "VERSION = \"2.25.6\"",
+      "expected": 1
+    },
+    {
+      "path": "release.json",
+      "old": "\"version\": \"2.25.5\"",
+      "new": "\"version\": \"2.25.6\"",
+      "expected": 1
+    },
+    {
+      "path": "readme.md",
+      "old": "v2.25.5",
+      "new": "v2.25.6",
+      "expected": 1
+    },
+    {
+      "path": "readme_en.md",
+      "old": "v2.25.5",
+      "new": "v2.25.6",
+      "expected": 1
+    },
+    {
+      "path": "readme.md",
+      "old": "Postará se o to `setup.sh`, ale pokud to chceme ručně tak ...\n\nSoubor kterým lze spustit `run.sh` z linku.\n\n**Př. globální spuštění bez modifikace PATH:**\n\nVytvoříme link do `/usr/local/bin` a v systému pak stačí napsat kdekoliv `sys_app.sh` nebo jiný název podle názvu symlinku.",
+      "new": "Postará se o to `setup.sh`. Při každém setupu ověří, že `/usr/local/bin/sys_apps` míří na `sys_apps.sh` právě této instalace; stale nebo broken symlink po přesunu adresáře automaticky opraví. Existující normální soubor stejného jména nepřepisuje.\n\nPokud to chceme udělat ručně:\n\nSoubor kterým lze spustit `run.sh` z linku.\n\n**Př. globální spuštění bez modifikace PATH:**",
+      "expected": 1
+    },
+    {
+      "path": "readme_en.md",
+      "old": "- `sys_apps.sh` – Global launch helper script:\n\n```sh\nln -s /path/to/sys_apps.sh /usr/local/bin/sys_apps\n```",
+      "new": "- `sys_apps.sh` – Global launch helper script. `setup.sh` verifies on every run that `/usr/local/bin/sys_apps` points to the current installation and repairs a stale/broken symlink after the application directory is moved. It never overwrites a non-symlink object at that path.\n\n```sh\nln -s /path/to/sys_apps.sh /usr/local/bin/sys_apps\n```",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/AGENTS.md",
+      "old": "- SFTP Apply and boot/reboot share one JBLibs global managed-CIFS availability invariant. Before Apply returns success, exact app-owned `(source,target)` pairs in final `/etc/fstab` must equal live managed CIFS; re-check after sshd restart and after systemd service synchronization. The managed `jb-sftp-cifs-reconcile.service` is an independent post-boot recovery trigger over that same helper, not a second mount implementation. Standard SysApps Update must synchronize this unit for existing hosts even before another SFTP Apply.",
+      "new": "- SFTP Apply and boot/reboot share one JBLibs global managed-CIFS availability invariant. Before Apply returns success, exact app-owned `(source,target)` pairs in final `/etc/fstab` must equal live managed CIFS; re-check after sshd restart and after systemd service synchronization. The managed `jb-sftp-cifs-reconcile.service` is an independent post-boot recovery trigger over that same helper, not a second mount implementation. Standard SysApps Update must synchronize this unit for existing hosts even before another SFTP Apply. Keep the unit compatible with systemd 237: `Type=oneshot` must not use systemd `Restart=`; bounded transient retry belongs inside the headless reconcile command. Deterministic safety failures such as non-empty underlying targets or unexpected live managed mounts must fail immediately rather than retry.",
+      "expected": 1
+    },
+    {
+      "path": "AGENTS.md",
+      "old": "- Core release je autoritativně přesný commit hlavního sys_apps repozitáře označený lightweight tagem `sys-apps-vX.Y.Z`. Tento commit už nese gitlinky JBLibs a plugin submodulů, proto jejich SHA neduplikuj do release metadat. `release.json` je explicitní release trigger a musí mít stejnou verzi jako `cfg.VERSION`, README a changelog. Updater smí fetch/fast-forward pouze přesný release tag/SHA; nesmí znovu zavést `git pull` pohyblivého `main`, nesmí downgrade a non-FF/divergentní stav musí odmítnout.",
+      "new": "- Core release je autoritativně přesný commit hlavního sys_apps repozitáře označený lightweight tagem `sys-apps-vX.Y.Z`. Tento commit už nese gitlinky JBLibs a plugin submodulů, proto jejich SHA neduplikuj do release metadat. `release.json` je explicitní release trigger a musí mít stejnou verzi jako `cfg.VERSION`, README a changelog. Updater smí fetch/fast-forward pouze přesný release tag/SHA; nesmí znovu zavést `git pull` pohyblivého `main`, nesmí downgrade a non-FF/divergentní stav musí odmítnout. Pokud už Git/submodul stav změnil a následný setup selže, update je nekompletní a proces musí skončit nenulovým exit kódem; samotný posun HEAD není úspěch.\n- `setup.sh` / `venv_install_step.py` vlastní globální launcher `/usr/local/bin/sys_apps` pouze jako symlink. Každý setup musí ověřit, že míří na `sys_apps.sh` aktuální instalace a stale/broken symlink po přesunu rootu atomicky opravit. Normální soubor, adresář nebo jiný non-symlink objekt stejného jména se nikdy automaticky nepřepisuje.",
+      "expected": 1
+    }
+  ]
+}
