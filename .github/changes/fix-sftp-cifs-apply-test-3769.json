@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "commit_message": "Fix SFTP CIFS Apply success regression fixture",
+  "replacements": [
+    {
+      "path": "tests/test_menu_mail_feedback.py",
+      "old": "        ) as uninstall_mock, patch.object(\n            sftp_hlp, \"restart_sshd\", return_value=True\n        ) as restart_mock, patch.object(\n            sftp_hlp, \"save_config\"\n        ) as save_mock:\n            ok, error = sftp_hlp.apply_changes(cfg=cfg, save=True)",
+      "new": "        ) as uninstall_mock, patch.object(\n            sftp_hlp, \"restart_sshd\", return_value=True\n        ) as restart_mock, patch.object(\n            sftp_hlp.smbHelp, \"reconcileAllManagedCIFS\", return_value=0\n        ) as reconcile_mock, patch.object(\n            sftp_hlp, \"sync_cifs_reconcile_service\", return_value=False\n        ) as service_mock, patch.object(\n            sftp_hlp.smbHelp, \"assertManagedCIFSInvariant\", return_value=0\n        ) as invariant_mock, patch.object(\n            sftp_hlp, \"save_config\"\n        ) as save_mock:\n            ok, error = sftp_hlp.apply_changes(cfg=cfg, save=True)",
+      "expected": 1
+    }
+  ]
+}
