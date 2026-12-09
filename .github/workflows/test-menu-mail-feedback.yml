@@ -120,7 +120,8 @@ jobs:
               encoding="utf-8",
           )
           PY
-          docker run --rm \
+          docker run --rm --privileged \
+            -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
             -v /tmp/sysapps-systemd237.service:/tmp/jb-sftp-cifs-reconcile.service:ro \
             ubuntu:18.04 bash -ec '
               apt-get update -qq
