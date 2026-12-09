@@ -18,6 +18,7 @@ on:
       - "setup.sh"
       - "tests/test_self_updater.py"
       - "tests/test_startup_diagnostics.py"
+      - "tests/test_sftp_cifs_reconcile.py"
       - ".github/workflows/test-self-updater.yml"
       - ".github/workflows/release-sysapps.yml"
 
@@ -54,7 +55,7 @@ jobs:
           from pathlib import Path
 
           package_init = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert '__version__ = "1.2.51"' in package_init
+          assert '__version__ = "1.2.52"' in package_init
           PY
 
       - name: Verify SysApps release metadata
@@ -94,6 +95,9 @@ jobs:
             libs/app/plugin_manager.py \
             libs/app/plugin_settings.py \
             libs/app/menus/menuBoss.py \
+            libs/app/menus/app_33_sftpmanagr/cifs_reconcile.py \
+            libs/app/menus/app_33_sftpmanagr/cifs_reconcile_service.py \
+            tests/test_sftp_cifs_reconcile.py \
             tests/test_self_updater.py \
             tests/test_startup_diagnostics.py
 

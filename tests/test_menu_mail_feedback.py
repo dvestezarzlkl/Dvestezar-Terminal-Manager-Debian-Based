@@ -123,7 +123,7 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
             self.assertEqual(menuBoss._get_menu_version(menu_cls), menu_cls._VERSION_)
         self.assertEqual(node_red_menu.menu._VERSION_, "1.1.0")
         self.assertEqual(ssh_menu.menu._VERSION_, "1.5.0")
-        self.assertEqual(sftp_menu.menu._VERSION_, "1.3.8")
+        self.assertEqual(sftp_menu.menu._VERSION_, "1.3.9")
 
     def test_global_host_context_uses_fqdn_and_home_avoids_duplicate(self):
         original = menuBoss.c_menu.globalTitle
@@ -545,6 +545,12 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         ) as uninstall_mock, patch.object(
             sftp_hlp, "restart_sshd", return_value=True
         ) as restart_mock, patch.object(
+            sftp_hlp.smbHelp, "reconcileAllManagedCIFS", return_value=0
+        ) as reconcile_mock, patch.object(
+            sftp_hlp, "sync_cifs_reconcile_service", return_value=False
+        ) as service_mock, patch.object(
+            sftp_hlp.smbHelp, "assertManagedCIFSInvariant", return_value=0
+        ) as invariant_mock, patch.object(
             sftp_hlp, "save_config"
         ) as save_mock:
             ok, error = sftp_hlp.apply_changes(cfg=cfg, save=True)
@@ -554,7 +560,53 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
             cfg=cfg, backup_root="/var/backups/sftpusers"
         )
         restart_mock.assert_called_once_with()
+        reconcile_mock.assert_called_once_with(
+            allow_samba_restart=True,
+            settle_timeout=0.0,
+        )
+        service_mock.assert_called_once_with()
+        invariant_mock.assert_called_once_with()
         save_mock.assert_called_once_with(cfg, sftp_hlp.getDefaultEtcConfigPath())
+
+    def test_sftp_helper_final_cifs_invariant_failure_prevents_persist(self):
+        cfg = {
+            "users": [{
+                "sftpuser": "alice",
+                "sambaVault": True,
+                "sftpmounts": {},
+            }]
+        }
+        with (
+            patch.object(sftp_hlp, "check_config_valid", return_value=(True, None)),
+            patch.object(sftp_hlp, "config_requires_cifs", return_value=False),
+            patch.object(sftp_hlp.smbHelp, "beginBatch"),
+            patch.object(sftp_hlp.smbHelp, "endBatch", return_value=True),
+            patch.object(
+                sftp_hlp,
+                "createUserFromJson",
+                return_value=[SimpleNamespace()],
+            ),
+            patch.object(
+                sftp_hlp,
+                "_get_sftp_backup_root",
+                return_value="/var/backups/sftpusers",
+            ),
+            patch.object(sftp_hlp, "uninstallUnwantedUsers", return_value=True),
+            patch.object(sftp_hlp, "restart_sshd", return_value=True),
+            patch.object(
+                sftp_hlp.smbHelp,
+                "reconcileAllManagedCIFS",
+                side_effect=RuntimeError("missing existing user mount"),
+            ),
+            patch.object(sftp_hlp, "sync_cifs_reconcile_service") as service,
+            patch.object(sftp_hlp, "save_config") as save,
+        ):
+            ok, error = sftp_hlp.apply_changes(cfg=cfg, save=True)
+
+        self.assertFalse(ok)
+        self.assertIn("missing existing user mount", error)
+        service.assert_not_called()
+        save.assert_not_called()
 
     def test_sftp_uninstall_all_uses_secure_backup_root(self):
         with patch.object(

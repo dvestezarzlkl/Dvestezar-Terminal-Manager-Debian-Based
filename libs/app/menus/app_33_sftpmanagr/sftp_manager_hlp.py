@@ -22,6 +22,7 @@ from libs.JBLibs.sftp.mountpoint_templates import effective_mountpoint_records, 
 from libs.JBLibs.sftp.sambaPoint import smbHelp, ManagedCIFSTargetNotEmptyError
 from libs.JBLibs.sftp.ssh import restart_sshd
 from libs.JBLibs.term import text_color, en_color
+from .cifs_reconcile_service import sync_install as sync_cifs_reconcile_service
 from libs.JBLibs.archive_backup import get_backup_stats
 from libs.app import cfg as app_cfg
 from libs.app.runtime_lock import touch_runtime_operation
@@ -1082,6 +1083,12 @@ def apply_changes(cfg: Optional[Dict] = None, save: bool = False) -> Tuple[bool,
                 path=transaction_error.target
             )
         if transaction_error is not None:
+            recovery_error = getattr(smbHelp, "lastRecoveryError", None)
+            if recovery_error is not None:
+                return False, TXT_SFTP_HLP_SAMBA_TRANSACTION_RECOVERY_FAILED_DETAIL.format(
+                    error=transaction_error,
+                    recovery_error=recovery_error,
+                )
             return False, TXT_SFTP_HLP_SAMBA_TRANSACTION_FAILED_DETAIL.format(
                 error=transaction_error
             )
@@ -1105,6 +1112,27 @@ def apply_changes(cfg: Optional[Dict] = None, save: bool = False) -> Tuple[bool,
     if not restart_sshd():
         return False, TXT_SFTP_HLP_SSHD_RESTART_FAILED
     touch_runtime_operation()
+
+    # Last safety boundary before persistence/success: user cleanup and sshd
+    # restart happen after the Samba batch, so re-check the complete final
+    # managed CIFS set and install the independent post-boot reconcile path.
+    try:
+        log.info("Verifying the complete managed CIFS availability invariant...")
+        smbHelp.reconcileAllManagedCIFS(
+            allow_samba_restart=True,
+            settle_timeout=0.0,
+        )
+        touch_runtime_operation()
+
+        log.info("Synchronizing the SFTP CIFS post-boot reconcile service...")
+        sync_cifs_reconcile_service()
+        touch_runtime_operation()
+
+        # systemctl daemon-reload during unit synchronization must not change the
+        # final availability contract either.
+        smbHelp.assertManagedCIFSInvariant()
+    except Exception as e:
+        return False, TXT_SFTP_HLP_CIFS_FINAL_INVARIANT_FAILED.format(error=e)
 
     if save:
         try:

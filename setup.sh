@@ -257,6 +257,12 @@ EOF
     echo "$RUN_WRAPPER byl vytvořen."
 fi
 
+# Existing SFTP SambaVault hosts need boot recovery immediately after Update,
+# not až po příštím ručním SFTP Apply. Installer only enables/disables the
+# managed oneshot; it never starts it during setup.
+echo "Synchronizuji SFTP CIFS boot-reconcile službu..."
+"$VENV_DIR/bin/python" -m libs.app.menus.app_33_sftpmanagr.cifs_reconcile_service --sync-install
+
 if [ "$RUN_APP" = true ]; then
     echo "Spouštím $RUN_WRAPPER..."
     ./"$RUN_WRAPPER"
