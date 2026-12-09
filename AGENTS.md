@@ -92,6 +92,7 @@ Aktuální podaplikace zahrnují mimo jiné UART tester, SSH manager, SFTP manag
   - libs/JBLibs/jbjh.py je knihovna s pomocnými funkcemi pro různé účely, převážně pro validaci a normalizaci hodnot, např. is_int, is_float, is_bool, atd. víc viz libs/JBLibs/jbjh.md
   - libs/JBLibs/git.py je knihovna pro práci s git repozitářem, zjištění stavu, update z gitu atp
   - libs/JBLibs/sftp je knihovna pro práci s SFTP konfigurací v systému, jako uživatelé přístup, certifikáty userů, mountpointy přes sambu (sandboxy) atd.
+  - SFTP SambaVault dostupnost má dvě rovnocenné cesty nad jedním JBLibs invariantem: runtime Apply a managed post-boot reconcile service. Úspěch vyžaduje přesnou shodu app-owned managed CIFS ve finálním `/etc/fstab` s live mount tabulkou; žádná cesta nesmí považovat samotný `smbd=active`, úspěšný návrat `mount` ani pouze batch-affected subset za důkaz kompletní dostupnosti.
   - libs/JBLibs/sftp/ssh.py je knihovna pro práci se SSHD démonem a pomocné funkce jako generování certifikátů a jiná správa SSHD
 - `libs/app/cfg.py` je runtime konfigurace celé aplikace načtená z `config.ini`; je to jiný kontext než `libs/app/c_cfg.py`, které patří k dynamické konfiguraci node-red instancí.
 - Aplikační nastavení patří do hlavního `menuBoss.py` a ukládá se do globálního `config.ini`; zahrnuje `SERVER_URL` i mailing a malé související submenu klidně nech v jednom `menu.py`, pokud není rozsáhlé.

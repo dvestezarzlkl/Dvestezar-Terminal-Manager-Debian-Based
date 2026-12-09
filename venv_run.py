@@ -14,6 +14,16 @@ if "--hub-sync" in sys.argv[1:]:
         sys.exit(2)
     from libs.app.hub.headless import main as hub_headless_main
     sys.exit(hub_headless_main())
+
+# Post-boot SFTP/CIFS availability recovery must bypass terminal/menu imports
+# and the interactive session lock, just like Hub headless synchronization.
+if "--sftp-cifs-reconcile" in sys.argv[1:]:
+    if sys.argv[1:] != ["--sftp-cifs-reconcile"]:
+        print("Usage: sys_apps --sftp-cifs-reconcile", file=sys.stderr)
+        sys.exit(2)
+    from libs.app.menus.app_33_sftpmanagr.cifs_reconcile import main as cifs_reconcile_main
+    sys.exit(cifs_reconcile_main())
+
 from time import perf_counter
 
 from libs.app.runtime_flags import (

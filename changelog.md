@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.25.5
+
+- SAFE SFTP Manager 1.3.9 + JBLibs 1.2.52 zavádějí hard availability invariant všech SysApps-managed loopback CIFS: finální app-owned `/etc/fstab` musí přesně odpovídat živým managed mountům před návratem Apply=OK. Mount/umount se ověřují read-backem a global reconcile opravuje i původně nezměněné pointy shozené Samba reload/restartem.
+- FIX produkční incident na new21 při přidání `zavodsky_l`: SFTP/Samba konfigurace zůstala funkční, ale existující loopback CIFS mounty byly dole a uživatelé viděli prázdné jail adresáře; ruční `mount -av -t cifs` provoz obnovil. Nový invariant tento stav nesmí propustit jako úspěšný Apply.
+- ADD post-boot `jb-sftp-cifs-reconcile.service` používá stejný JBLibs reconcile jako runtime Apply, čeká za `remote-fs.target`/network/smbd a při transientním failure má bounded systemd retry. Update službu idempotentně enable/disable podle skutečných managed CIFS z `/etc/fstab`.
+- SAFE závěrečná app-level kontrola běží i po restartu SSHD a po instalaci systemd unit; konfigurace se nepersistuje, dokud invariant není znovu potvrzen.
+
 ## v2.25.4
 
 - FIX SSH security profile detection is source-aware for verified managed CIDR policies. The raw `AUTH` columns still show the explicit localhost probe, but PASSWORD+TOTP/public-key path detection probes a representative allowed address for each managed axis instead of treating intentionally denied localhost as the whole profile.

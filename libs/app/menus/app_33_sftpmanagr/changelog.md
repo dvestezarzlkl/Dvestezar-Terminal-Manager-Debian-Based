@@ -1,5 +1,12 @@
 # SFTP Manager Changelog
 
+## 1.3.9
+
+- SAFE Apply má tvrdý globální invariant: před úspěchem musí přesná množina SysApps-managed CIFS z finálního `/etc/fstab` odpovídat živým mountům. JBLibs 1.2.52 obnoví i původně nezměněné pointy, které mohly spadnout při Samba reload/restartu; dnešní produkční incident při přidání `zavodsky_l` je krytý regresním testem.
+- SAFE po restartu SSHD proběhne znovu globální CIFS reconcile, instalace post-boot recovery služby a poslední read-back invariant. Apply nesmí vrátit OK ani uložit konfiguraci, pokud jediný finální managed point chybí.
+- ADD `jb-sftp-cifs-reconcile.service` je nezávislá boot/reboot cesta nad stejným JBLibs reconcile kontraktem. Běží po `network-online`, `smbd` a `remote-fs.target`, při transientním selhání se omezeně opakuje a nikdy se neinstaluje jako druhý mount backend.
+- INSTALL běžný SysApps Update synchronizuje boot service i bez následného ručního SFTP Apply, pokud už host má managed CIFS ve `/etc/fstab`.
+
 ## 1.3.8
 
 - COMPAT JBLibs 1.2.44 přesouvá SFTP SSHD konfiguraci na společný capability-driven backend. Aktivní `sshd_config.d Include` používá per-user drop-in; bez Include se použije pouze jasně označený managed blok v hlavním `sshd_config`. Při pozdějším přechodu na Include se blok z main configu odstraní.
