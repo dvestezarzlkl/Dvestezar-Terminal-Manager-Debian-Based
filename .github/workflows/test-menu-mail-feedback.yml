@@ -133,13 +133,7 @@ jobs:
               cp /tmp/jb-sftp-cifs-reconcile.service /tmp/units/
               printf "#!/bin/sh\nexit 0\n" > /tmp/sys_apps-unit/run.sh
               chmod +x /tmp/sys_apps-unit/run.sh
-              cat > /tmp/units/smbd.service <<EOF
-[Unit]
-Description=Test smbd
-[Service]
-Type=oneshot
-ExecStart=/bin/true
-EOF
+              printf "[Unit]\nDescription=Test smbd\n[Service]\nType=oneshot\nExecStart=/bin/true\n" > /tmp/units/smbd.service
               SYSTEMD_UNIT_PATH=/tmp/units:/lib/systemd/system:/usr/lib/systemd/system \
                 systemd-analyze verify /tmp/units/jb-sftp-cifs-reconcile.service
               systemd-analyze --version | head -1 | grep "systemd 237"
