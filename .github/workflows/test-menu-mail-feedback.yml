@@ -120,14 +120,19 @@ jobs:
               encoding="utf-8",
           )
           PY
+          sudo mkdir -p /tmp/sysapps-cgroup-systemd
+          sudo mount -t cgroup -o none,name=systemd none /tmp/sysapps-cgroup-systemd
+          cleanup_cgroup() {
+            sudo umount /tmp/sysapps-cgroup-systemd || true
+            sudo rmdir /tmp/sysapps-cgroup-systemd || true
+          }
+          trap cleanup_cgroup EXIT
           docker run --rm --privileged \
-            --tmpfs /sys/fs/cgroup:rw,exec,nosuid,nodev,size=16m \
+            -v /tmp/sysapps-cgroup-systemd:/sys/fs/cgroup/systemd:rw \
             -v /tmp/sysapps-systemd237.service:/tmp/jb-sftp-cifs-reconcile.service:ro \
             ubuntu:18.04 bash -ec '
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd >/dev/null
-              mkdir -p /sys/fs/cgroup/systemd
-              mount -t cgroup -o none,name=systemd none /sys/fs/cgroup/systemd
               mkdir -p /tmp/units /tmp/sys_apps-unit
               cp /tmp/jb-sftp-cifs-reconcile.service /tmp/units/
               printf "#!/bin/sh\nexit 0\n" > /tmp/sys_apps-unit/run.sh
