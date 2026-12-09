@@ -112,8 +112,8 @@
     },
     {
       "path": "AGENTS.md",
-      "old": "- SFTP mountpoint šablony/profily jsou centrální definice v lokální konfiguraci manageru, ale fyzický Samba/CIFS mount zůstává per-user; nově přiřazený template mount začíná bezpečně jako Disabled + RO a do live systému se promítne až explicitním SFTP Apply.",
-      "new": "- SFTP mountpoint šablony/profily jsou centrální definice v lokální konfiguraci manageru, ale fyzický Samba/CIFS mount zůstává per-user; nově přiřazený template mount začíná bezpečně jako Disabled + RO a do live systému se promítne až explicitním SFTP Apply.\n- SFTP SambaVault dostupnost má dvě rovnocenné cesty nad jedním JBLibs invariantem: runtime Apply a managed post-boot reconcile service. Úspěch vyžaduje přesnou shodu app-owned managed CIFS ve finálním `/etc/fstab` s live mount tabulkou; žádná cesta nesmí považovat samotný `smbd=active`, úspěšný `mount` návrat nebo pouze batch-affected subset za důkaz kompletní dostupnosti.",
+      "old": "  - libs/JBLibs/sftp je knihovna pro práci s SFTP konfigurací v systému, jako uživatelé přístup, certifikáty userů, mountpointy přes sambu (sandboxy) atd.\n  - libs/JBLibs/sftp/ssh.py je knihovna pro práci se SSHD démonem a pomocné funkce jako generování certifikátů a jiná správa SSHD",
+      "new": "  - libs/JBLibs/sftp je knihovna pro práci s SFTP konfigurací v systému, jako uživatelé přístup, certifikáty userů, mountpointy přes sambu (sandboxy) atd.\n  - SFTP SambaVault dostupnost má dvě rovnocenné cesty nad jedním JBLibs invariantem: runtime Apply a managed post-boot reconcile service. Úspěch vyžaduje přesnou shodu app-owned managed CIFS ve finálním `/etc/fstab` s live mount tabulkou; žádná cesta nesmí považovat samotný `smbd=active`, úspěšný návrat `mount` ani pouze batch-affected subset za důkaz kompletní dostupnosti.\n  - libs/JBLibs/sftp/ssh.py je knihovna pro práci se SSHD démonem a pomocné funkce jako generování certifikátů a jiná správa SSHD",
       "expected": 1
     }
   ]
