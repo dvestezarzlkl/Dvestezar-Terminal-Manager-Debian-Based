@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "commit_message": "SysApps 2.25.5: enforce SFTP CIFS invariant on Apply and boot",
+  "replacements": [
+    {
+      "path": "venv_run.py",
+      "old": "if \"--hub-sync\" in sys.argv[1:]:\n    if sys.argv[1:] != [\"--hub-sync\"]:\n        print(\"Usage: sys_apps --hub-sync\", file=sys.stderr)\n        sys.exit(2)\n    from libs.app.hub.headless import main as hub_headless_main\n    sys.exit(hub_headless_main())\nfrom time import perf_counter",
+      "new": "if \"--hub-sync\" in sys.argv[1:]:\n    if sys.argv[1:] != [\"--hub-sync\"]:\n        print(\"Usage: sys_apps --hub-sync\", file=sys.stderr)\n        sys.exit(2)\n    from libs.app.hub.headless import main as hub_headless_main\n    sys.exit(hub_headless_main())\n\n# Post-boot SFTP/CIFS availability recovery must bypass terminal/menu imports\n# and the interactive session lock, just like Hub headless synchronization.\nif \"--sftp-cifs-reconcile\" in sys.argv[1:]:\n    if sys.argv[1:] != [\"--sftp-cifs-reconcile\"]:\n        print(\"Usage: sys_apps --sftp-cifs-reconcile\", file=sys.stderr)\n        sys.exit(2)\n    from libs.app.menus.app_33_sftpmanagr.cifs_reconcile import main as cifs_reconcile_main\n    sys.exit(cifs_reconcile_main())\n\nfrom time import perf_counter",
+      "expected": 1
+    },
+    {
+      "path": "setup.sh",
+      "old": "if [ ! -x \"$RUN_WRAPPER\" ]; then\n    echo \"Soubor $RUN_WRAPPER neexistuje. Vytvářím...\"\n    cat > \"$RUN_WRAPPER\" <<EOF\n#!/bin/bash\nsource \"\\$(dirname \"\\$0\")/$VENV_DIR/bin/activate\"\nexec \"\\$(dirname \"\\$0\")/$VENV_DIR/bin/python\" \"\\$(dirname \"\\$0\")/$PY_ENTRY\" \"\\$@\"\nEOF\n    chmod +x \"$RUN_WRAPPER\"\n    echo \"$RUN_WRAPPER byl vytvořen.\"\nfi\n\nif [ \"$RUN_APP\" = true ]; then",
+      "new": "if [ ! -x \"$RUN_WRAPPER\" ]; then\n    echo \"Soubor $RUN_WRAPPER neexistuje. Vytvářím...\"\n    cat > \"$RUN_WRAPPER\" <<EOF\n#!/bin/bash\nsource \"\\$(dirname \"\\$0\")/$VENV_DIR/bin/activate\"\nexec \"\\$(dirname \"\\$0\")/$VENV_DIR/bin/python\" \"\\$(dirname \"\\$0\")/$PY_ENTRY\" \"\\$@\"\nEOF\n    chmod +x \"$RUN_WRAPPER\"\n    echo \"$RUN_WRAPPER byl vytvořen.\"\nfi\n\n# Existing SFTP SambaVault hosts need boot recovery immediately after Update,\n# not až po příštím ručním SFTP Apply. Installer only enables/disables the\n# managed oneshot; it never starts it during setup.\necho \"Synchronizuji SFTP CIFS boot-reconcile službu...\"\n\"$VENV_DIR/bin/python\" -m libs.app.menus.app_33_sftpmanagr.cifs_reconcile_service --sync-install\n\nif [ \"$RUN_APP\" = true ]; then",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/sftp_manager_hlp.py",
+      "old": "from libs.JBLibs.sftp.sambaPoint import smbHelp, ManagedCIFSTargetNotEmptyError\nfrom libs.JBLibs.sftp.ssh import restart_sshd\nfrom libs.JBLibs.term import text_color, en_color",
+      "new": "from libs.JBLibs.sftp.sambaPoint import smbHelp, ManagedCIFSTargetNotEmptyError\nfrom libs.JBLibs.sftp.ssh import restart_sshd\nfrom libs.JBLibs.term import text_color, en_color\nfrom .cifs_reconcile_service import sync_install as sync_cifs_reconcile_service",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/sftp_manager_hlp.py",
+      "old": "        if transaction_error is not None:\n            return False, TXT_SFTP_HLP_SAMBA_TRANSACTION_FAILED_DETAIL.format(\n                error=transaction_error\n            )\n        return False, TXT_SFTP_HLP_SAMBA_TRANSACTION_FAILED",
+      "new": "        if transaction_error is not None:\n            recovery_error = getattr(smbHelp, \"lastRecoveryError\", None)\n            if recovery_error is not None:\n                return False, TXT_SFTP_HLP_SAMBA_TRANSACTION_RECOVERY_FAILED_DETAIL.format(\n                    error=transaction_error,\n                    recovery_error=recovery_error,\n                )\n            return False, TXT_SFTP_HLP_SAMBA_TRANSACTION_FAILED_DETAIL.format(\n                error=transaction_error\n            )\n        return False, TXT_SFTP_HLP_SAMBA_TRANSACTION_FAILED",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/sftp_manager_hlp.py",
+      "old": "    touch_runtime_operation()\n    log.info(\"Restarting sshd after SFTP configuration changes...\")\n    if not restart_sshd():\n        return False, TXT_SFTP_HLP_SSHD_RESTART_FAILED\n    touch_runtime_operation()\n\n    if save:",
+      "new": "    touch_runtime_operation()\n    log.info(\"Restarting sshd after SFTP configuration changes...\")\n    if not restart_sshd():\n        return False, TXT_SFTP_HLP_SSHD_RESTART_FAILED\n    touch_runtime_operation()\n\n    # Last safety boundary before persistence/success: user cleanup and sshd\n    # restart happen after the Samba batch, so re-check the complete final\n    # managed CIFS set and install the independent post-boot reconcile path.\n    try:\n        log.info(\"Verifying the complete managed CIFS availability invariant...\")\n        smbHelp.reconcileAllManagedCIFS(\n            allow_samba_restart=True,\n            settle_timeout=0.0,\n        )\n        touch_runtime_operation()\n\n        log.info(\"Synchronizing the SFTP CIFS post-boot reconcile service...\")\n        sync_cifs_reconcile_service()\n        touch_runtime_operation()\n\n        # systemctl daemon-reload during unit synchronization must not change the\n        # final availability contract either.\n        smbHelp.assertManagedCIFSInvariant()\n    except Exception as e:\n        return False, TXT_SFTP_HLP_CIFS_FINAL_INVARIANT_FAILED.format(error=e)\n\n    if save:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/helper_lng/lng/default.py",
+      "old": "TXT_SFTP_HLP_SAMBA_TRANSACTION_FAILED_DETAIL = \"Failed to finalize Samba/CIFS mountpoint changes. Reason: {error}\"\nTXT_SFTP_HLP_SAMBA_TARGET_NOT_EMPTY",
+      "new": "TXT_SFTP_HLP_SAMBA_TRANSACTION_FAILED_DETAIL = \"Failed to finalize Samba/CIFS mountpoint changes. Reason: {error}\"\nTXT_SFTP_HLP_SAMBA_TRANSACTION_RECOVERY_FAILED_DETAIL = \"Failed to finalize Samba/CIFS mountpoint changes. Reason: {error}. Availability recovery also failed: {recovery_error}\"\nTXT_SFTP_HLP_CIFS_FINAL_INVARIANT_FAILED = \"SFTP Apply cannot finish safely because the final managed CIFS availability check failed: {error}\"\nTXT_SFTP_HLP_SAMBA_TARGET_NOT_EMPTY",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/helper_lng/lng/cs-CZ.py",
+      "old": "TXT_SFTP_HLP_SAMBA_TRANSACTION_FAILED_DETAIL = \"Nepodařilo se dokončit změny Samba/CIFS mountpointů. Důvod: {error}\"\nTXT_SFTP_HLP_SAMBA_TARGET_NOT_EMPTY",
+      "new": "TXT_SFTP_HLP_SAMBA_TRANSACTION_FAILED_DETAIL = \"Nepodařilo se dokončit změny Samba/CIFS mountpointů. Důvod: {error}\"\nTXT_SFTP_HLP_SAMBA_TRANSACTION_RECOVERY_FAILED_DETAIL = \"Nepodařilo se dokončit změny Samba/CIFS mountpointů. Důvod: {error}. Následná obnova dostupnosti také selhala: {recovery_error}\"\nTXT_SFTP_HLP_CIFS_FINAL_INVARIANT_FAILED = \"SFTP Apply nelze bezpečně dokončit, protože závěrečná kontrola dostupnosti všech spravovaných CIFS selhala: {error}\"\nTXT_SFTP_HLP_SAMBA_TARGET_NOT_EMPTY",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/menu.py",
+      "old": "    _VERSION_: str = \"1.3.8\"",
+      "new": "    _VERSION_: str = \"1.3.9\"",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_menu_mail_feedback.py",
+      "old": "        self.assertEqual(sftp_menu.menu._VERSION_, \"1.3.8\")",
+      "new": "        self.assertEqual(sftp_menu.menu._VERSION_, \"1.3.9\")",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_menu_mail_feedback.py",
+      "old": "        ), patch.object(\n            sftp_hlp, \"restart_sshd\", return_value=True\n        ) as restart_mock, patch.object(\n            sftp_hlp, \"save_config\"\n        ) as save_mock:\n            ok, error = sftp_hlp.apply_changes(cfg=cfg, save=True)\n\n        self.assertTrue(ok, error)\n        uninstall_mock.assert_called_once_with(\n            cfg=cfg, backup_root=\"/var/backups/sftpusers\"\n        )\n        restart_mock.assert_called_once_with()\n        save_mock.assert_called_once_with(cfg, sftp_hlp.getDefaultEtcConfigPath())",
+      "new": "        ), patch.object(\n            sftp_hlp, \"restart_sshd\", return_value=True\n        ) as restart_mock, patch.object(\n            sftp_hlp.smbHelp, \"reconcileAllManagedCIFS\", return_value=0\n        ) as reconcile_mock, patch.object(\n            sftp_hlp, \"sync_cifs_reconcile_service\", return_value=False\n        ) as service_mock, patch.object(\n            sftp_hlp.smbHelp, \"assertManagedCIFSInvariant\", return_value=0\n        ) as invariant_mock, patch.object(\n            sftp_hlp, \"save_config\"\n        ) as save_mock:\n            ok, error = sftp_hlp.apply_changes(cfg=cfg, save=True)\n\n        self.assertTrue(ok, error)\n        uninstall_mock.assert_called_once_with(\n            cfg=cfg, backup_root=\"/var/backups/sftpusers\"\n        )\n        restart_mock.assert_called_once_with()\n        reconcile_mock.assert_called_once_with(\n            allow_samba_restart=True,\n            settle_timeout=0.0,\n        )\n        service_mock.assert_called_once_with()\n        invariant_mock.assert_called_once_with()\n        save_mock.assert_called_once_with(cfg, sftp_hlp.getDefaultEtcConfigPath())",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_menu_mail_feedback.py",
+      "old": "    def test_sftp_uninstall_all_uses_secure_backup_root(self):",
+      "new": "    def test_sftp_helper_final_cifs_invariant_failure_prevents_persist(self):\n        cfg = {\n            \"users\": [{\n                \"sftpuser\": \"alice\",\n                \"sambaVault\": True,\n                \"sftpmounts\": {},\n            }]\n        }\n        with (\n            patch.object(sftp_hlp, \"check_config_valid\", return_value=(True, None)),\n            patch.object(sftp_hlp, \"config_requires_cifs\", return_value=False),\n            patch.object(sftp_hlp.smbHelp, \"beginBatch\"),\n            patch.object(sftp_hlp.smbHelp, \"endBatch\", return_value=True),\n            patch.object(\n                sftp_hlp,\n                \"createUserFromJson\",\n                return_value=[SimpleNamespace()],\n            ),\n            patch.object(\n                sftp_hlp,\n                \"_get_sftp_backup_root\",\n                return_value=\"/var/backups/sftpusers\",\n            ),\n            patch.object(sftp_hlp, \"uninstallUnwantedUsers\", return_value=True),\n            patch.object(sftp_hlp, \"restart_sshd\", return_value=True),\n            patch.object(\n                sftp_hlp.smbHelp,\n                \"reconcileAllManagedCIFS\",\n                side_effect=RuntimeError(\"missing existing user mount\"),\n            ),\n            patch.object(sftp_hlp, \"sync_cifs_reconcile_service\") as service,\n            patch.object(sftp_hlp, \"save_config\") as save,\n        ):\n            ok, error = sftp_hlp.apply_changes(cfg=cfg, save=True)\n\n        self.assertFalse(ok)\n        self.assertIn(\"missing existing user mount\", error)\n        service.assert_not_called()\n        save.assert_not_called()\n\n    def test_sftp_uninstall_all_uses_secure_backup_root(self):",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/changelog.md",
+      "old": "# SFTP Manager Changelog\n\n## 1.3.8",
+      "new": "# SFTP Manager Changelog\n\n## 1.3.9\n\n- SAFE Apply má tvrdý globální invariant: před úspěchem musí přesná množina SysApps-managed CIFS z finálního `/etc/fstab` odpovídat živým mountům. JBLibs 1.2.52 obnoví i původně nezměněné pointy, které mohly spadnout při Samba reload/restartu; dnešní produkční incident při přidání `zavodsky_l` je krytý regresním testem.\n- SAFE po restartu SSHD proběhne znovu globální CIFS reconcile, instalace post-boot recovery služby a poslední read-back invariant. Apply nesmí vrátit OK ani uložit konfiguraci, pokud jediný finální managed point chybí.\n- ADD `jb-sftp-cifs-reconcile.service` je nezávislá boot/reboot cesta nad stejným JBLibs reconcile kontraktem. Běží po `network-online`, `smbd` a `remote-fs.target`, při transientním selhání se omezeně opakuje a nikdy se neinstaluje jako druhý mount backend.\n- INSTALL běžný SysApps Update synchronizuje boot service i bez následného ručního SFTP Apply, pokud už host má managed CIFS ve `/etc/fstab`.\n\n## 1.3.8",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "# Changelog\n\n## v2.25.4",
+      "new": "# Changelog\n\n## v2.25.5\n\n- SAFE SFTP Manager 1.3.9 + JBLibs 1.2.52 zavádějí hard availability invariant všech SysApps-managed loopback CIFS: finální app-owned `/etc/fstab` musí přesně odpovídat živým managed mountům před návratem Apply=OK. Mount/umount se ověřují read-backem a global reconcile opravuje i původně nezměněné pointy shozené Samba reload/restartem.\n- FIX produkční incident na new21 při přidání `zavodsky_l`: SFTP/Samba konfigurace zůstala funkční, ale existující loopback CIFS mounty byly dole a uživatelé viděli prázdné jail adresáře; ruční `mount -av -t cifs` provoz obnovil. Nový invariant tento stav nesmí propustit jako úspěšný Apply.\n- ADD post-boot `jb-sftp-cifs-reconcile.service` používá stejný JBLibs reconcile jako runtime Apply, čeká za `remote-fs.target`/network/smbd a při transientním failure má bounded systemd retry. Update službu idempotentně enable/disable podle skutečných managed CIFS z `/etc/fstab`.\n- SAFE závěrečná app-level kontrola běží i po restartu SSHD a po instalaci systemd unit; konfigurace se nepersistuje, dokud invariant není znovu potvrzen.\n\n## v2.25.4",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/cfg.py",
+      "old": "VERSION = \"2.25.4\"",
+      "new": "VERSION = \"2.25.5\"",
+      "expected": 1
+    },
+    {
+      "path": "release.json",
+      "old": "\"version\": \"2.25.4\"",
+      "new": "\"version\": \"2.25.5\"",
+      "expected": 1
+    },
+    {
+      "path": "readme.md",
+      "old": "v2.25.4",
+      "new": "v2.25.5",
+      "expected": 1
+    },
+    {
+      "path": "readme_en.md",
+      "old": "v2.25.4",
+      "new": "v2.25.5",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_33_sftpmanagr/AGENTS.md",
+      "old": "- The top-level `Services / diagnostics` submenu is a thin UI over JBLibs service primitives: show read-only `smbd`, `ssh/sshd`, Samba/SSHD validation and managed CIFS counts; explicit restart actions require confirmation. Samba restart must use the JBLibs `testparm`-validated helper, SSH restart the `sshd -t`-validated helper, and combined restart must validate both configs before touching either service.",
+      "new": "- The top-level `Services / diagnostics` submenu is a thin UI over JBLibs service primitives: show read-only `smbd`, `ssh/sshd`, Samba/SSHD validation and managed CIFS counts; explicit restart actions require confirmation. Samba restart must use the JBLibs `testparm`-validated helper, SSH restart the `sshd -t`-validated helper, and combined restart must validate both configs before touching either service.\n- SFTP Apply and boot/reboot share one JBLibs global managed-CIFS availability invariant. Before Apply returns success, exact app-owned `(source,target)` pairs in final `/etc/fstab` must equal live managed CIFS; re-check after sshd restart and after systemd service synchronization. The managed `jb-sftp-cifs-reconcile.service` is an independent post-boot recovery trigger over that same helper, not a second mount implementation. Standard SysApps Update must synchronize this unit for existing hosts even before another SFTP Apply.",
+      "expected": 1
+    },
+    {
+      "path": "AGENTS.md",
+      "old": "- SFTP mountpoint šablony/profily jsou centrální definice v lokální konfiguraci manageru, ale fyzický Samba/CIFS mount zůstává per-user; nově přiřazený template mount začíná bezpečně jako Disabled + RO a do live systému se promítne až explicitním SFTP Apply.",
+      "new": "- SFTP mountpoint šablony/profily jsou centrální definice v lokální konfiguraci manageru, ale fyzický Samba/CIFS mount zůstává per-user; nově přiřazený template mount začíná bezpečně jako Disabled + RO a do live systému se promítne až explicitním SFTP Apply.\n- SFTP SambaVault dostupnost má dvě rovnocenné cesty nad jedním JBLibs invariantem: runtime Apply a managed post-boot reconcile service. Úspěch vyžaduje přesnou shodu app-owned managed CIFS ve finálním `/etc/fstab` s live mount tabulkou; žádná cesta nesmí považovat samotný `smbd=active`, úspěšný `mount` návrat nebo pouze batch-affected subset za důkaz kompletní dostupnosti.",
+      "expected": 1
+    }
+  ]
+}
