@@ -324,7 +324,7 @@ TXT_ADMIN_LEGEND_TOTP_VALUE = "OFF=modul není, NONE=bez secretu, PAMOFF=SSH PAM
 TXT_ADMIN_LEGEND_AUTH = "AUTH"
 TXT_ADMIN_LEGEND_AUTH_VALUE = "K=PubKey, P=Password, I=KeyboardInteractive, M=AuthenticationMethods, R=PermitRootLogin"
 TXT_ADMIN_LEGEND_RISK = "Risk"
-TXT_ADMIN_LEGEND_RISK_VALUE = "CRIT=nebezpečná login cesta, WARN=drift/nejasnost/provozní varování, OK=bezpečný profil, OK+=bezpečný profil + CIDR omezení, UNK=neověřeno"
+TXT_ADMIN_LEGEND_RISK_VALUE = "CRIT=nebezpečná login cesta, WARN=drift/nejasnost/provozní varování, OK=bezpečný profil nebo bez aktivních SSH credentials, OK+=bezpečný profil + CIDR omezení, UNK=neověřeno"
 TXT_ADMIN_PROBE = "Efektivní sshd probe"
 
 TXT_USER_PWD_STATE = "Unix heslo"

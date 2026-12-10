@@ -121,6 +121,52 @@ class SshSecuritySummaryTests(unittest.TestCase):
         self.assertEqual(summary.risk, "CRIT")
         self.assertIn("password-only", summary.risk_reason)
 
+    def test_locked_sudo_without_keys_or_interactive_login_is_ok(self):
+        state = _state(
+            "modbus_client_test",
+            keys=0,
+            password=PasswordState("L", True, True),
+            ssh=SshEffectiveConfig(
+                permit_root_login="",
+                password_authentication="yes",
+                pubkey_authentication="yes",
+                kbd_interactive_authentication="no",
+                authentication_methods="any",
+            ),
+        )
+        summary = summarize_account(state)
+        self.assertEqual(summary.password_state, "LOCK")
+        self.assertEqual(summary.authorized_keys, 0)
+        self.assertEqual(summary.auth_compact, "K:Y P:Y I:N M:any")
+        self.assertEqual(summary.risk, "OK")
+        self.assertIn("no active supported credentials", summary.risk_reason)
+
+    def test_secure_cidr_profile_with_managed_nopasswd_remains_warning(self):
+        state = _state(
+            "dvestezar",
+            keys=1,
+            password=PasswordState("P", True, False),
+            totp=TotpState(True, True, True, True, True, True),
+            nopasswd=True,
+            ssh=SshEffectiveConfig(
+                permit_root_login="",
+                password_authentication="no",
+                pubkey_authentication="no",
+                kbd_interactive_authentication="no",
+                authentication_methods="any",
+                use_pam="yes",
+            ),
+        )
+        summary = summarize_account(
+            state,
+            totp_required=True,
+            source_restricted=True,
+            profile_secure=True,
+        )
+        self.assertEqual(summary.totp_state, "ON")
+        self.assertEqual(summary.risk, "WARN")
+        self.assertIn("NOPASSWD", summary.risk_reason)
+
     def test_enforced_totp_is_on_and_satisfies_keyboard_interactive(self):
         state = _state(
             "admin",

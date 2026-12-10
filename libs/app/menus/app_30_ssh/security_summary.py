@@ -223,6 +223,21 @@ def _risk(
         if not key_path and not key_totp_path:
             return "CRIT", "sudo account is effectively password-only over SSH"
         return "WARN", "sudo account has an SSH password path without required TOTP"
+    if is_sudo and state.sudo_nopasswd_managed:
+        return "WARN", "sudo NOPASSWD is enabled"
+
+    password_credential_unavailable = (
+        state.password.locked is True
+        or state.password.has_password is False
+    )
+    if (
+        is_sudo
+        and state.authorized_keys == 0
+        and password_credential_unavailable
+        and interactive == "no"
+    ):
+        return "OK", "SSH login unavailable: no active supported credentials"
+
     if (
         is_sudo
         and not key_path
@@ -230,8 +245,6 @@ def _risk(
         and not key_totp_path
     ):
         return "WARN", "sudo account has no verified secure SSH login path"
-    if is_sudo and state.sudo_nopasswd_managed:
-        return "WARN", "sudo NOPASSWD is enabled"
     if pubkey != "yes" and state.authorized_keys > 0 and not password_totp_path:
         return "WARN", "authorized key exists but PubkeyAuthentication is not effective"
     if source_restricted and (
