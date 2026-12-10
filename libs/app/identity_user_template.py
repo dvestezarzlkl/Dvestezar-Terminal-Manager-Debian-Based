@@ -11,7 +11,11 @@ from datetime import datetime
 import grp
 import hashlib
 import json
+import os
+from pathlib import Path
 import pwd
+import stat
+import tempfile
 from typing import Any, Mapping
 
 from libs.JBLibs.desired_state import parse_document
@@ -35,6 +39,7 @@ from libs.app.menus.app_30_ssh.user_access_policy import (
     MODE_OFF,
     AccessAxisPolicy,
     UserAccessPolicyError,
+    live_status as user_access_live_status,
     load_policy as load_user_access_policy,
     resolve_axis_sources,
 )
@@ -45,6 +50,8 @@ TEMPLATE_VERSION = 1
 TEMPLATE_TARGET_PREFIX = "__template__:identity.user:"
 SECRET_KEEP_LOCAL = "keep-local"
 KEY_MODE_ENSURE = "ensure"
+DEFAULT_TEMPLATE_DIR = Path("/etc/jb_sys_apps/identity_templates")
+MAX_TEMPLATE_BYTES = 8 * 1024 * 1024
 
 
 class IdentityUserTemplateError(RuntimeError):
@@ -189,6 +196,11 @@ def export_user_template(
         raise IdentityUserTemplateError(
             f"Cannot load SSH access policy for {name}: {type(exc).__name__}"
         ) from exc
+    live = user_access_live_status(name, access)
+    if live != "effective":
+        raise IdentityUserTemplateError(
+            f"SSH access policy is not effective for {name}: {live}"
+        )
 
     password_axis = _axis_dict(
         access.password,
@@ -346,3 +358,248 @@ def export_user_template(
         warnings=tuple(warnings),
         portable=portable,
     )
+
+
+def _validate_template_raw(
+    raw: Mapping[str, Any],
+    *,
+    require_portable: bool = True,
+) -> tuple[str, Mapping[str, Any]]:
+    try:
+        document = parse_document(raw, source="identity-template")
+    except Exception as exc:
+        raise IdentityUserTemplateError(
+            f"Invalid Desired-State template: {type(exc).__name__}"
+        ) from exc
+
+    metadata = raw.get("metadata")
+    if not isinstance(metadata, Mapping):
+        raise IdentityUserTemplateError("Identity template metadata is missing.")
+    if metadata.get("kind") != "identity.user-template":
+        raise IdentityUserTemplateError("Unexpected identity template kind.")
+    if metadata.get("template_version") != TEMPLATE_VERSION:
+        raise IdentityUserTemplateError("Unsupported identity template version.")
+    if require_portable and metadata.get("portable") is not True:
+        raise IdentityUserTemplateError(
+            "Identity template is not portable and cannot be imported."
+        )
+    if len(document.targets) != 1:
+        raise IdentityUserTemplateError(
+            "Identity template must contain exactly one target block."
+        )
+    block = document.targets[0]
+    if len(block.selectors) != 1:
+        raise IdentityUserTemplateError(
+            "Identity template must contain exactly one target selector."
+        )
+    selector = block.selectors[0]
+    if selector.kind.value != "device" or not selector.value.startswith(
+        TEMPLATE_TARGET_PREFIX
+    ):
+        raise IdentityUserTemplateError(
+            "Identity template is already bound or has an invalid target."
+        )
+    if len(block.operations) != 1:
+        raise IdentityUserTemplateError(
+            "Identity template must contain exactly one identity operation."
+        )
+    operation = block.operations[0]
+    if operation.capability != CAPABILITY or operation.action != "ensure":
+        raise IdentityUserTemplateError(
+            "Identity template contains an unsupported operation."
+        )
+    username = operation.subject.strip()
+    if not username or username == "root":
+        raise IdentityUserTemplateError(
+            "Root/empty identity is not supported by generic user templates."
+        )
+    if metadata.get("name") != username:
+        raise IdentityUserTemplateError(
+            "Identity template metadata name does not match the operation subject."
+        )
+    expected_selector = f"{TEMPLATE_TARGET_PREFIX}{username}"
+    if selector.value != expected_selector:
+        raise IdentityUserTemplateError(
+            "Identity template selector does not match the operation subject."
+        )
+    return username, raw
+
+
+def bind_template_document(
+    raw: Mapping[str, Any],
+    device_id: str,
+    *,
+    require_portable: bool = True,
+) -> dict[str, Any]:
+    """Bind one inert user template to one exact host identity.
+
+    Binding is explicit and returns a deep JSON copy. The source template is
+    never modified in-place.
+    """
+    username, _ = _validate_template_raw(
+        raw,
+        require_portable=require_portable,
+    )
+    target = str(device_id or "").strip()
+    if not target or target.startswith(TEMPLATE_TARGET_PREFIX):
+        raise IdentityUserTemplateError("A real device identity is required.")
+
+    try:
+        bound = json.loads(json.dumps(raw, ensure_ascii=False))
+    except (TypeError, ValueError) as exc:
+        raise IdentityUserTemplateError(
+            "Identity template is not JSON serializable."
+        ) from exc
+
+    bound["targets"][0]["selectors"] = [
+        {"kind": "device", "value": target}
+    ]
+    metadata = dict(bound.get("metadata") or {})
+    metadata["binding"] = "bound"
+    metadata["bound_device_id"] = target
+    metadata["bound_username"] = username
+    bound["metadata"] = metadata
+    parse_document(bound, source=f"identity-bound:{username}@{target}")
+    return bound
+
+
+def template_path(
+    username: str,
+    *,
+    directory: Path = DEFAULT_TEMPLATE_DIR,
+) -> Path:
+    name = str(username or "").strip()
+    if (
+        not name
+        or name in {".", ".."}
+        or "/" in name
+        or "\\" in name
+        or "\x00" in name
+    ):
+        raise IdentityUserTemplateError("Invalid template username.")
+    return directory / f"{name}.json"
+
+
+def save_user_template(
+    exported: UserTemplateExport,
+    *,
+    path: Path | None = None,
+) -> Path:
+    """Persist an inert template atomically as root-owned local state."""
+    _validate_template_raw(exported.document, require_portable=False)
+    target = path or template_path(exported.username)
+    parent = target.parent
+    try:
+        parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        parent_stat = parent.lstat()
+    except OSError as exc:
+        raise IdentityUserTemplateError(
+            f"Cannot prepare identity template directory: {type(exc).__name__}"
+        ) from exc
+    if stat.S_ISLNK(parent_stat.st_mode) or not stat.S_ISDIR(parent_stat.st_mode):
+        raise IdentityUserTemplateError("Unsafe identity template directory.")
+    try:
+        if target.is_symlink():
+            raise IdentityUserTemplateError("Refusing symlink template target.")
+    except OSError as exc:
+        raise IdentityUserTemplateError(
+            f"Cannot inspect identity template target: {type(exc).__name__}"
+        ) from exc
+
+    payload = exported.to_json().encode("utf-8")
+    if len(payload) > MAX_TEMPLATE_BYTES:
+        raise IdentityUserTemplateError("Identity template is too large.")
+
+    fd = -1
+    temp_name = ""
+    try:
+        fd, temp_name = tempfile.mkstemp(
+            prefix=f".{target.name}.",
+            dir=parent,
+        )
+        os.fchmod(fd, 0o600)
+        view = memoryview(payload)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise IdentityUserTemplateError(
+                    "Short write while saving identity template."
+                )
+            view = view[written:]
+        os.fsync(fd)
+        os.close(fd)
+        fd = -1
+        os.replace(temp_name, target)
+        temp_name = ""
+        dir_fd = os.open(
+            parent,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0),
+        )
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except OSError as exc:
+        raise IdentityUserTemplateError(
+            f"Cannot save identity template: {type(exc).__name__}"
+        ) from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        if temp_name:
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
+    return target
+
+
+def load_user_template(
+    path: Path,
+    *,
+    require_portable: bool = True,
+) -> dict[str, Any]:
+    """Load one inert template from a bounded regular file without following links."""
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise IdentityUserTemplateError(
+            f"Cannot open identity template: {type(exc).__name__}"
+        ) from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise IdentityUserTemplateError(
+                "Identity template source is not a regular file."
+            )
+        if st.st_size > MAX_TEMPLATE_BYTES:
+            raise IdentityUserTemplateError("Identity template is too large.")
+        data = bytearray()
+        while len(data) <= MAX_TEMPLATE_BYTES:
+            chunk = os.read(
+                fd,
+                min(65536, MAX_TEMPLATE_BYTES + 1 - len(data)),
+            )
+            if not chunk:
+                break
+            data.extend(chunk)
+        if len(data) > MAX_TEMPLATE_BYTES:
+            raise IdentityUserTemplateError("Identity template is too large.")
+    finally:
+        os.close(fd)
+
+    try:
+        raw = json.loads(bytes(data).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise IdentityUserTemplateError(
+            f"Invalid identity template JSON: {type(exc).__name__}"
+        ) from exc
+    if not isinstance(raw, Mapping):
+        raise IdentityUserTemplateError("Identity template root must be an object.")
+    _validate_template_raw(raw, require_portable=require_portable)
+    return dict(raw)
