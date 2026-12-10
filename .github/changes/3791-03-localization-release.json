@@ -39,12 +39,6 @@
       "expected": 1
     },
     {
-      "path": ".github/workflows/test-ssh-admin-security.yml",
-      "old": "assert re.search(r'^VERSION = \"2.25.6\"$', cfg, re.M)",
-      "new": "assert re.search(r'^VERSION = \"2.25.7\"$', cfg, re.M)",
-      "expected": 1
-    },
-    {
       "path": "changelog.md",
       "old": "## v2.25.6\n",
       "new": "## v2.25.7\n\n- ADD SFTP Manager 1.3.11: přejmenování šablony zachovává stabilní mountpoint ID, individuální oprávnění a aktualizuje všechny uživatelské reference.\n- SAFE používanou šablonu nelze smazat ani přes helper; uživatel ji musí nejprve explicitně odebrat.\n- UX přehled šablon ukazuje počet mountpointů a přiřazených uživatelů; z detailu šablony lze přes existující c_menu přejít do správy konkrétního uživatele a zpět bez ztráty pending konfigurace.\n\n## v2.25.6\n",
