@@ -1,0 +1,67 @@
+name: Test Desired-State executor
+
+on:
+  pull_request:
+    paths:
+      - "libs/JBLibs"
+      - "libs/app/desired_state_executor.py"
+      - "libs/app/desired_state_headless.py"
+      - "tests/test_desired_state_executor.py"
+      - "tests/test_desired_state_headless.py"
+      - "venv_run.py"
+      - "docs/desired-state.md"
+      - ".github/workflows/test-desired-state-executor.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "libs/JBLibs"
+      - "libs/app/desired_state_executor.py"
+      - "libs/app/desired_state_headless.py"
+      - "tests/test_desired_state_executor.py"
+      - "tests/test_desired_state_headless.py"
+      - "venv_run.py"
+      - "docs/desired-state.md"
+      - ".github/workflows/test-desired-state-executor.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Initialize JBLibs
+        run: git submodule update --init --checkout -- libs/JBLibs
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+
+      - name: Compile
+        run: |
+          python -m py_compile \
+            libs/app/desired_state_executor.py \
+            libs/app/desired_state_headless.py \
+            tests/test_desired_state_executor.py \
+            tests/test_desired_state_headless.py
+
+      - name: Run executor tests
+        run: PYTHONPATH=. python -m unittest -v tests.test_desired_state_executor tests.test_desired_state_headless
+
+      - name: Verify development/release boundary
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          release = json.loads(Path("release.json").read_text(encoding="utf-8"))
+          assert release == {"format": 1, "version": "2.25.9"}
+          jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
+          assert '__version__ = "1.2.55"' in jblibs
+          PY
