@@ -249,7 +249,8 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
 
         # The real c_menu.run and real getKey see both arrows back-to-back.
         # Enter must open the first template, not select another command.
-        stream = list("\x1b[B\x1b[B\r\x1b") + [False]
+        # Also ignore an unsupported CSI key arriving between navigation and Enter.
+        stream = list("\x1b[B\x1b[B\x1b[99~\r\x1b") + [False]
         with (
             patch.object(overview, "run_refresh", side_effect=refresh),
             patch.object(term_module, "getK", side_effect=stream),
