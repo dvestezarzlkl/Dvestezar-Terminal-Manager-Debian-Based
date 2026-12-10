@@ -22,7 +22,7 @@ SysApps desired_state_executor
   inspect / redacted preview
   risk gate
   dedicated Apply lock
-  snapshot -> apply -> verify
+  snapshot -> precondition -> apply -> verify
   reverse rollback on failure
   redacted JSONL audit
             |
@@ -72,9 +72,10 @@ Before the first mutation:
 2. all `guarded` / `destructive` changes must be explicitly permitted;
 3. a dedicated headless Apply lock must be acquired;
 4. snapshots for all changed operations are captured;
-5. the `APPLYING` audit event must be persisted.
+5. each capability confirms its optimistic precondition against that snapshot;
+6. the `APPLYING` audit event must be persisted.
 
-After each mutation the handler must verify the result. Any exception, failed
+Only after all preconditions pass may mutation start. After each mutation the handler must verify the result. Any exception, failed
 verification, or failure to persist the final `APPLIED` audit event triggers
 reverse-order rollback of every Change whose Apply was attempted. The outcome is
 persisted as `ROLLED_BACK` or `ROLLBACK_FAILED`.
