@@ -514,6 +514,16 @@ def save_user_template_document(
         ) from exc
     if stat.S_ISLNK(parent_stat.st_mode) or not stat.S_ISDIR(parent_stat.st_mode):
         raise IdentityUserTemplateError("Unsafe identity template directory.")
+    if parent_stat.st_uid != os.geteuid():
+        raise IdentityUserTemplateError(
+            "Identity template directory has an unexpected owner."
+        )
+    try:
+        os.chmod(parent, 0o700)
+    except OSError as exc:
+        raise IdentityUserTemplateError(
+            f"Cannot secure identity template directory: {type(exc).__name__}"
+        ) from exc
     try:
         target_stat = target.lstat()
     except FileNotFoundError:
@@ -527,6 +537,10 @@ def save_user_template_document(
         or not stat.S_ISREG(target_stat.st_mode)
     ):
         raise IdentityUserTemplateError("Refusing unsafe template target.")
+    if target_stat is not None and target_stat.st_uid != os.geteuid():
+        raise IdentityUserTemplateError(
+            "Identity template target has an unexpected owner."
+        )
 
     try:
         payload = (
