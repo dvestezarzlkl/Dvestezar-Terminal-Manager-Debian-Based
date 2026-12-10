@@ -1,5 +1,12 @@
 # SFTP Manager Changelog
 
+## 1.3.11
+
+- ADD přejmenování šablony bez změny stabilních mountpoint ID, cest nebo per-user Enabled/RO/RW.
+- SAFE zákaz smazání při existující uživatelské referenci, i když jsou všechny mountpointy vypnuté; guard v menu i helperu.
+- UX počty mountpointů a přiřazených uživatelů, proklik z detailu šablony na existující správu uživatele, návrat přes standardní c_menu a dynamické přepočítání.
+- TEST rename, kolize, rollback, ochrana delete, pending změny a návrat z uživatelského submenu.
+
 ## 1.3.10
 
 - FIX Ubuntu 18.04/systemd 237 kompatibilita post-boot CIFS recovery: managed unit zůstává čistý `Type=oneshot` bez `Restart=`/`RestartSec=` a bounded retry (4 pokusy, 5 s mezi pokusy) běží uvnitř headless `--sftp-cifs-reconcile` nad stejným JBLibs reconcile kontraktem.

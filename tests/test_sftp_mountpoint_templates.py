@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import unittest
+from copy import deepcopy
+from dataclasses import replace
 from unittest.mock import patch
 
 from libs.app.menus.app_33_sftpmanagr import sftp_template_hlp as hlp
@@ -29,6 +31,97 @@ class SftpMountpointTemplateHelperTests(unittest.TestCase):
                 },
             ]
         }
+
+    def test_rename_preserves_two_users_local_mounts_ids_and_access(self):
+        cfg = self._cfg()
+        cfg["users"].append({"sftpuser": "reviewer", "sftpmounts": {"special": "/srv/reviewer"}})
+        cfg["users"][1]["sftpmounts"] = {"special": "/srv/developer"}
+        self.assertTrue(hlp.create_template(cfg, "webdev"))
+        ids = [hlp.add_template_mountpoint(cfg, "webdev", f"shared{i}", f"/srv/shared{i}") for i in range(4)]
+        self.assertTrue(all(ids))
+        self.assertTrue(hlp.create_template(cfg, "other"))
+        for username in ("developer", "reviewer"):
+            self.assertTrue(hlp.assign_template(cfg, username, "webdev"))
+            self.assertTrue(hlp.assign_template(cfg, username, "other"))
+            for mount_id in ids:
+                self.assertTrue(hlp.set_template_mountpoint_enabled(cfg, username, mount_id, True))
+        self.assertTrue(hlp.set_template_mountpoint_readonly(cfg, "developer", ids[0], False))
+        self.assertTrue(hlp.set_template_mountpoint_enabled(cfg, "reviewer", ids[1], False))
+        before = deepcopy(cfg)
+        effective_before = {
+            username: hlp.list_user_mountpoint_records(cfg, username)
+            for username in ("source", "developer", "reviewer")
+        }
+
+        self.assertTrue(hlp.rename_template(cfg, "webdev", "renamed"))
+        self.assertEqual(hlp.template_users(cfg, "renamed"), ["developer", "reviewer"])
+        self.assertEqual(hlp.template_users(cfg, "webdev"), [])
+        self.assertNotIn("webdev", cfg["mountpointTemplates"])
+        self.assertEqual(cfg["mountpointTemplates"]["renamed"], before["mountpointTemplates"]["webdev"])
+        self.assertEqual(cfg["mountpointTemplates"]["other"], before["mountpointTemplates"]["other"])
+        self.assertEqual(cfg["users"][0], before["users"][0])
+        for old_user, new_user in zip(before["users"][1:], cfg["users"][1:]):
+            self.assertEqual(new_user, dict(old_user, mountTemplates=["renamed", "other"]))
+        for username, (old_records, old_errors) in effective_before.items():
+            records, errors = hlp.list_user_mountpoint_records(cfg, username)
+            self.assertEqual(old_errors, [])
+            self.assertEqual(errors, [])
+            self.assertEqual(records, [
+                replace(record, template="renamed") if record.template == "webdev" else record
+                for record in old_records
+            ])
+
+    def test_rename_rejects_conflict_invalid_or_dangling_reference_without_mutation(self):
+        cfg = self._cfg()
+        hlp.create_template(cfg, "webdev")
+        hlp.create_template(cfg, "existing")
+        hlp.assign_template(cfg, "developer", "webdev")
+        before = deepcopy(cfg)
+        for name in ("existing", "bad name", "bad\n", "", "a" * 65):
+            self.assertFalse(hlp.rename_template(cfg, "webdev", name))
+            self.assertEqual(cfg, before)
+        self.assertTrue(hlp.rename_template(cfg, "webdev", "webdev"))
+        self.assertEqual(cfg, before)
+        cfg["users"][0]["mountTemplates"] = ["dangling"]
+        before = deepcopy(cfg)
+        self.assertFalse(hlp.rename_template(cfg, "webdev", "dangling"))
+        self.assertEqual(cfg, before)
+
+    def test_rename_rolls_back_if_affected_user_cannot_resolve(self):
+        cfg = self._cfg()
+        hlp.create_template(cfg, "webdev")
+        hlp.add_template_mountpoint(cfg, "webdev", "shared", "/srv/shared")
+        hlp.assign_template(cfg, "developer", "webdev")
+        cfg["users"][1]["sftpmounts"] = {"shared": "/srv/conflict"}
+        before = deepcopy(cfg)
+        self.assertFalse(hlp.rename_template(cfg, "webdev", "renamed"))
+        self.assertEqual(cfg, before)
+
+    def test_delete_assigned_template_is_rejected_even_when_all_mounts_disabled(self):
+        cfg = self._cfg()
+        hlp.create_template(cfg, "webdev")
+        mount_id = hlp.add_template_mountpoint(cfg, "webdev", "shared", "/srv/shared")
+        hlp.assign_template(cfg, "developer", "webdev")
+        hlp.set_template_mountpoint_enabled(cfg, "developer", mount_id, False)
+        before = deepcopy(cfg)
+        self.assertTrue(hlp.template_in_use(cfg, "webdev"))
+        self.assertEqual(hlp.template_users(cfg, "webdev"), ["developer"])
+        self.assertFalse(hlp.delete_template(cfg, "webdev"))
+        self.assertEqual(cfg, before)
+        self.assertTrue(hlp.unassign_template(cfg, "developer", "webdev"))
+        self.assertFalse(hlp.template_in_use(cfg, "webdev"))
+        self.assertTrue(hlp.delete_template(cfg, "webdev"))
+        self.assertNotIn("webdev", cfg["mountpointTemplates"])
+
+    def test_malformed_assignments_fail_closed(self):
+        cfg = self._cfg()
+        hlp.create_template(cfg, "webdev")
+        cfg["users"][1]["mountTemplates"] = "webdev"
+        before = deepcopy(cfg)
+        self.assertTrue(hlp.template_in_use(cfg, "webdev"))
+        self.assertFalse(hlp.delete_template(cfg, "webdev"))
+        self.assertFalse(hlp.rename_template(cfg, "webdev", "renamed"))
+        self.assertEqual(cfg, before)
 
     def test_create_template_from_user_does_not_change_source_user(self):
         cfg = self._cfg()

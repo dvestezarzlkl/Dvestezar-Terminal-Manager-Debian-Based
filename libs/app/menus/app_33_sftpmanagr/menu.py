@@ -77,8 +77,12 @@ class menu(c_menu):
     # aktuální konfigurace
     cfg:Dict
 
-    _VERSION_: str = "1.3.10"
+    _VERSION_: str = "1.3.11"
     __VERSION__ = _VERSION_
+
+    def user_menu(self, username: str) -> "m_user":
+        """Build the same user submenu for root and template navigation."""
+        return m_user(username, self)
 
     def basicTitle(self, add:str|list=None, username:str|None=TXT_SFTP_MENU_NOT_SELECTED) -> c_menu_block_items:
         """Vytvoří základní titulní blok pro menu.
@@ -188,7 +192,7 @@ class menu(c_menu):
             # Create a submenu instance carrying the username.  The
             # c_menu framework will detect it as a submenu.
             self.menu.append(
-                c_menu_item(label, str(idx), m_user(name, self),atRight=atR)
+                c_menu_item(label, str(idx), self.user_menu(name),atRight=atR)
             )
             
         self.menu.append(None)
