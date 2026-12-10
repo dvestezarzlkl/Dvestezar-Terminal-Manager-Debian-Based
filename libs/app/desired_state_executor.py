@@ -151,6 +151,17 @@ class ExecutionHandler(Protocol):
     ) -> Any:
         ...
 
+    def precondition(
+        self,
+        operation: Operation,
+        change: Change,
+        snapshot: Any,
+        *,
+        context: ExecutionContext,
+        resources: ResourceStore,
+    ) -> bool:
+        ...
+
     def apply(
         self,
         operation: Operation,
@@ -366,7 +377,7 @@ def _execution_handler(
     except DesiredStateHandlerError as exc:
         raise DesiredStateRunError(str(exc)) from exc
 
-    required = ("snapshot", "apply", "verify", "rollback")
+    required = ("snapshot", "precondition", "apply", "verify", "rollback")
     missing = [name for name in required if not callable(getattr(handler, name, None))]
     if missing:
         raise DesiredStateRunError(
@@ -469,8 +480,8 @@ def _audit_record(
     *,
     run_id: str,
     status: str,
-    error: str = "",
-    rollback_errors: tuple[str, ...] = (),
+    error_type: str = "",
+    rollback_error_types: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     return {
         "audit_version": AUDIT_VERSION,
@@ -481,8 +492,10 @@ def _audit_record(
         "source": report.loaded.source,
         "document_sha256": report.loaded.sha256,
         "device_id": report.plan.device_id,
-        "error": error,
-        "rollback_errors": list(rollback_errors),
+        # Never persist arbitrary handler exception text: it may accidentally
+        # contain a secret inspected by a capability.
+        "error_type": error_type,
+        "rollback_error_types": list(rollback_error_types),
         "plan": plan_public_dict(report),
     }
 
@@ -545,6 +558,23 @@ def apply_plan(
                 resources=report.loaded.document.resources,
             )
 
+        # Capability-specific optimistic guard: the snapshot is captured while
+        # the executor lock is held and must still satisfy the planned Change.
+        # This prevents applying a preview against state that changed in between.
+        for index, change in enumerate(changed):
+            operation = operation_by_id[change.operation_id]
+            handler = handlers[index]
+            if not handler.precondition(
+                operation,
+                change,
+                snapshots[index],
+                context=context,
+                resources=report.loaded.document.resources,
+            ):
+                raise DesiredStatePolicyError(
+                    f"Desired-state precondition changed: {change.operation_id}"
+                )
+
         writer.write(
             _audit_record(
                 report,
@@ -595,6 +625,7 @@ def apply_plan(
                 rollback_indices.append(active_index)
 
             rollback_errors: list[str] = []
+            rollback_error_types: list[str] = []
             for index in reversed(rollback_indices):
                 change = changed[index]
                 operation = operation_by_id[change.operation_id]
@@ -612,6 +643,9 @@ def apply_plan(
                     rollback_errors.append(
                         f"{change.operation_id}: {rollback_exc}"
                     )
+                    rollback_error_types.append(
+                        f"{change.operation_id}:{type(rollback_exc).__name__}"
+                    )
 
             status = "ROLLED_BACK" if not rollback_errors else "ROLLBACK_FAILED"
             try:
@@ -620,8 +654,8 @@ def apply_plan(
                         report,
                         run_id=run_id,
                         status=status,
-                        error=str(exc),
-                        rollback_errors=tuple(rollback_errors),
+                        error_type=type(exc).__name__,
+                        rollback_error_types=tuple(rollback_error_types),
                     )
                 )
             except DesiredStateAuditError as audit_exc:
