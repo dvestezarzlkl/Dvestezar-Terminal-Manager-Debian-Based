@@ -22,6 +22,7 @@ from libs.app.desired_state_executor import (
     build_plan_report,
     inspect_document,
     load_document_file,
+    loaded_document_from_mapping,
     plan_public_dict,
 )
 
@@ -419,6 +420,20 @@ class DesiredStateExecutorTests(unittest.TestCase):
                     audit=JsonlAuditWriter(Path(tmp) / "audit.jsonl"),
                     lock_path=Path(tmp) / "lock",
                 )
+
+    def test_in_memory_mapping_has_deterministic_hash(self):
+        raw = self._raw()
+        first = loaded_document_from_mapping(
+            raw,
+            source="identity-template:test",
+        )
+        second = loaded_document_from_mapping(
+            dict(reversed(list(raw.items()))),
+            source="identity-template:test",
+        )
+        self.assertEqual(first.sha256, second.sha256)
+        self.assertEqual(first.size_bytes, second.size_bytes)
+        self.assertEqual(first.document.version, 1)
 
     def test_source_symlink_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
