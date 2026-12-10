@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "commit_message": "Wire Identity template preview in user detail",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "from .menu_user_login_history import (\n    LOGIN_HISTORY_LIMIT,\n    menu_user_login_history,\n)\nfrom .menu_user_totp import menu_user_totp",
+      "new": "from .menu_user_login_history import (\n    LOGIN_HISTORY_LIMIT,\n    menu_user_login_history,\n)\nfrom .menu_user_template_preview import menu_user_template_preview\nfrom .menu_user_totp import menu_user_totp",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "        self.menu.append(c_menu_item(\n            TXT_TOTP_MENU,\n            \"totp\",\n            menu_user_totp(),\n            data=self._mData,\n        ))",
+      "new": "        if username != \"root\":\n            self.menu.append(c_menu_item(\n                TXT_IDENTITY_TEMPLATE_MENU,\n                \"template\",\n                menu_user_template_preview(),\n                data=self._mData,\n                atRight=TXT_IDENTITY_TEMPLATE_READ_ONLY,\n            ))\n        self.menu.append(c_menu_item(\n            TXT_TOTP_MENU,\n            \"totp\",\n            menu_user_totp(),\n            data=self._mData,\n        ))",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/default.py",
+      "old": "TXT_LOGIN_HISTORY_METHOD_GSSAPI = \"GSSAPI\"\n",
+      "new": "TXT_LOGIN_HISTORY_METHOD_GSSAPI = \"GSSAPI\"\nTXT_IDENTITY_TEMPLATE_MENU = \"Identity/User template preview\"\nTXT_IDENTITY_TEMPLATE_READ_ONLY = \"read only\"\nTXT_IDENTITY_TEMPLATE_TITLE = \"IDENTITY / USER TEMPLATE\"\nTXT_IDENTITY_TEMPLATE_USER = \"User\"\nTXT_IDENTITY_TEMPLATE_STATE = \"Template state\"\nTXT_IDENTITY_TEMPLATE_PORTABLE = \"PORTABLE\"\nTXT_IDENTITY_TEMPLATE_NOT_PORTABLE = \"NOT PORTABLE\"\nTXT_IDENTITY_TEMPLATE_UNAVAILABLE = \"UNAVAILABLE\"\nTXT_IDENTITY_TEMPLATE_WARNINGS = \"Warnings\"\nTXT_IDENTITY_TEMPLATE_BINDING = \"Target binding\"\nTXT_IDENTITY_TEMPLATE_BINDING_REQUIRED = \"required before import\"\nTXT_IDENTITY_TEMPLATE_SECTION = \"Exported desired state\"\nTXT_IDENTITY_TEMPLATE_SUDO = \"Sudo\"\nTXT_IDENTITY_TEMPLATE_NOPASSWD = \"Managed sudo NOPASSWD\"\nTXT_IDENTITY_TEMPLATE_DIALOUT = \"Dialout\"\nTXT_IDENTITY_TEMPLATE_PASSWORD = \"Unix password\"\nTXT_IDENTITY_TEMPLATE_PASSWORD_STATE = \"hash: {has_hash}, lock: {locked}\"\nTXT_IDENTITY_TEMPLATE_TOTP = \"TOTP policy\"\nTXT_IDENTITY_TEMPLATE_PASSWORD_ACCESS = \"SSH password access\"\nTXT_IDENTITY_TEMPLATE_KEY_ACCESS = \"SSH key access\"\nTXT_IDENTITY_TEMPLATE_KEYS = \"Active public keys\"\nTXT_IDENTITY_TEMPLATE_WARNING_SECTION = \"Export warnings\"\nTXT_IDENTITY_TEMPLATE_ACTIONS = \"Read-only actions\"\nTXT_IDENTITY_TEMPLATE_SHOW_JSON = \"Show desired-state JSON\"\nTXT_IDENTITY_TEMPLATE_JSON_TITLE = \"IDENTITY / USER DESIRED-STATE JSON\"\nTXT_IDENTITY_TEMPLATE_EXPORT_ERROR = \"Template export failed ({error}).\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/cs-CZ.py",
+      "old": "TXT_LOGIN_HISTORY_METHOD_GSSAPI = \"GSSAPI\"\n",
+      "new": "TXT_LOGIN_HISTORY_METHOD_GSSAPI = \"GSSAPI\"\nTXT_IDENTITY_TEMPLATE_MENU = \"Náhled Identity/User šablony\"\nTXT_IDENTITY_TEMPLATE_READ_ONLY = \"jen čtení\"\nTXT_IDENTITY_TEMPLATE_TITLE = \"IDENTITY / USER ŠABLONA\"\nTXT_IDENTITY_TEMPLATE_USER = \"Uživatel\"\nTXT_IDENTITY_TEMPLATE_STATE = \"Stav šablony\"\nTXT_IDENTITY_TEMPLATE_PORTABLE = \"PŘENOSITELNÁ\"\nTXT_IDENTITY_TEMPLATE_NOT_PORTABLE = \"NEPŘENOSITELNÁ\"\nTXT_IDENTITY_TEMPLATE_UNAVAILABLE = \"NEDOSTUPNÁ\"\nTXT_IDENTITY_TEMPLATE_WARNINGS = \"Varování\"\nTXT_IDENTITY_TEMPLATE_BINDING = \"Vazba na cíl\"\nTXT_IDENTITY_TEMPLATE_BINDING_REQUIRED = \"povinná před importem\"\nTXT_IDENTITY_TEMPLATE_SECTION = \"Exportovaný desired state\"\nTXT_IDENTITY_TEMPLATE_SUDO = \"Sudo\"\nTXT_IDENTITY_TEMPLATE_NOPASSWD = \"Spravované sudo NOPASSWD\"\nTXT_IDENTITY_TEMPLATE_DIALOUT = \"Dialout\"\nTXT_IDENTITY_TEMPLATE_PASSWORD = \"Unix heslo\"\nTXT_IDENTITY_TEMPLATE_PASSWORD_STATE = \"hash: {has_hash}, lock: {locked}\"\nTXT_IDENTITY_TEMPLATE_TOTP = \"TOTP politika\"\nTXT_IDENTITY_TEMPLATE_PASSWORD_ACCESS = \"SSH přístup heslem\"\nTXT_IDENTITY_TEMPLATE_KEY_ACCESS = \"SSH přístup klíčem\"\nTXT_IDENTITY_TEMPLATE_KEYS = \"Aktivní veřejné klíče\"\nTXT_IDENTITY_TEMPLATE_WARNING_SECTION = \"Varování exportu\"\nTXT_IDENTITY_TEMPLATE_ACTIONS = \"Akce jen pro čtení\"\nTXT_IDENTITY_TEMPLATE_SHOW_JSON = \"Zobrazit desired-state JSON\"\nTXT_IDENTITY_TEMPLATE_JSON_TITLE = \"IDENTITY / USER DESIRED-STATE JSON\"\nTXT_IDENTITY_TEMPLATE_EXPORT_ERROR = \"Export šablony selhal ({error}).\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "- User SSH login history must use the shared read-only `JBLibs.ssh_login_history` API;",
+      "new": "- Identity/User template export is read-only and owned by `libs.app.identity_user_template`; root is excluded and remains under dedicated guarded root policy. Exported templates are inert until explicitly bound to a real target, active public keys are exportable resources, and password hashes/private SSH keys/TOTP secrets must never enter ordinary Desired-State or Hub inventory. Password/TOTP secret policy defaults to `KEEP_LOCAL`; key/group export is additive by default. The user-detail preview may render the exported template but must not persist it or enable Apply.\n- User SSH login history must use the shared read-only `JBLibs.ssh_login_history` API;",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "- DEV SSH user detail now includes a read-only recent-login view backed by JBLibs 1.2.56. It shows normalized successful login time, source IP/port and authentication method without exposing raw auth/journal lines or key fingerprints; collection runs only when opening the history submenu.\n",
+      "new": "- DEV SSH user detail now includes a read-only recent-login view backed by JBLibs 1.2.56. It shows normalized successful login time, source IP/port and authentication method without exposing raw auth/journal lines or key fingerprints; collection runs only when opening the history submenu.\n- DEV Identity/User template export serializes the current non-root account into an inert typed `identity.user` Desired-State document. It exports groups/privilege policy, password state without hash, TOTP mode with `KEEP_LOCAL` secret policy, active public keys as public resources and SSH/CIDR policy. The user menu exposes a read-only preview/JSON; no DB persistence or Apply is enabled yet.\n",
+      "expected": 1
+    }
+  ]
+}
