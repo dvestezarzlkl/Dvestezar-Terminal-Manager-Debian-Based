@@ -1,17 +1,37 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from .lng.default import *
 from libs.JBLibs.helper import loadLng
 loadLng()
 
 from libs.JBLibs.c_menu import c_menu_block_items, c_menu_item, c_menu_title_label
-from libs.JBLibs.input import anyKey
+from libs.JBLibs.input import anyKey, confirm, selectFile
 from libs.JBLibs.term import cls, en_color, text_color
 
+from libs.app import cfg
+from libs.app.desired_state_executor import (
+    ApplyPolicy,
+    DesiredStateRunError,
+    apply_plan,
+    build_plan_report,
+    loaded_document_from_mapping,
+    render_plan_text,
+)
+from libs.app.desired_state_registry import build_registry
 from libs.app.identity_user_template import (
     IdentityUserTemplateError,
+    bind_template_document,
     export_user_template,
+    load_user_template,
+    save_user_template,
+    save_user_template_document,
+    template_path,
+    template_username,
 )
+from libs.app.runtime_lock import runtime_operation
+from .menu_user_access_policy import wait_user_access_ack
 from .ssh_menu import ssh_menu
 
 
@@ -28,36 +48,142 @@ class menu_user_template_preview(ssh_menu):
     choiceQuit = None
     ESC_is_quit = True
 
+    def _user(self) -> str:
+        return self._mData.selectedUser.userName
+
     def _export(self):
-        username = self._mData.selectedUser.userName
         try:
-            return export_user_template(username)
+            return export_user_template(self._user())
         except IdentityUserTemplateError as exc:
             self._export_error = type(exc).__name__
             return None
 
+    def _stored_path(self) -> Path:
+        return template_path(self._user())
+
+    def _stored(self):
+        path = self._stored_path()
+        try:
+            raw = load_user_template(path)
+        except IdentityUserTemplateError as exc:
+            try:
+                exists = path.lstat() is not None
+            except FileNotFoundError:
+                exists = False
+            except OSError:
+                exists = True
+            return None, (type(exc).__name__ if exists else "")
+        if template_username(raw) != self._user():
+            return None, "username mismatch"
+        return raw, ""
+
+    def _machine_id(self) -> str:
+        machine_id = str(getattr(cfg.machineInfo, "machine_id", "") or "").strip()
+        if not machine_id:
+            raise IdentityUserTemplateError(
+                TXT_IDENTITY_TEMPLATE_MACHINE_ID_MISSING
+            )
+        return machine_id
+
+    def _plan_stored(self):
+        raw, error = self._stored()
+        if raw is None:
+            if error:
+                raise IdentityUserTemplateError(
+                    TXT_IDENTITY_TEMPLATE_STORED_INVALID.format(error=error)
+                )
+            raise IdentityUserTemplateError(
+                TXT_IDENTITY_TEMPLATE_STORED_MISSING
+            )
+        username = template_username(raw)
+        if username != self._user():
+            raise IdentityUserTemplateError(
+                TXT_IDENTITY_TEMPLATE_USER_MISMATCH.format(
+                    template=username,
+                    selected=self._user(),
+                )
+            )
+        machine_id = self._machine_id()
+        bound = bind_template_document(raw, machine_id)
+        loaded = loaded_document_from_mapping(
+            bound,
+            source=f"identity-template:{self._stored_path()}",
+        )
+        registry = build_registry(
+            identity_acknowledge=lambda token, expires_at: wait_user_access_ack(
+                self._user(),
+                token,
+                expires_at,
+            )
+        )
+        report = build_plan_report(
+            loaded,
+            registry=registry,
+            device_id=machine_id,
+        )
+        return report, registry
+
     def onShowMenu(self):
-        username = self._mData.selectedUser.userName
+        username = self._user()
         exported = self._export()
+        stored, stored_error = self._stored()
+        path = self._stored_path()
+        machine_id = str(getattr(cfg.machineInfo, "machine_id", "") or "").strip()
 
         if exported is None:
-            self._setAppHeader(
-                TXT_IDENTITY_TEMPLATE_TITLE,
-                "",
-                c_menu_block_items([
-                    (TXT_IDENTITY_TEMPLATE_USER, username),
-                    (
-                        TXT_IDENTITY_TEMPLATE_STATE,
-                        text_color(
-                            TXT_IDENTITY_TEMPLATE_UNAVAILABLE,
-                            color=en_color.BRIGHT_RED,
-                        ),
-                    ),
-                ]),
-                username,
+            portable_text = TXT_IDENTITY_TEMPLATE_UNAVAILABLE
+            portable_color = en_color.BRIGHT_RED
+            warning_count = "-"
+        else:
+            portable_text = (
+                TXT_IDENTITY_TEMPLATE_PORTABLE
+                if exported.portable
+                else TXT_IDENTITY_TEMPLATE_NOT_PORTABLE
             )
-            self.menu = [
-                c_menu_title_label(TXT_IDENTITY_TEMPLATE_SECTION),
+            portable_color = (
+                en_color.GREEN if exported.portable else en_color.YELLOW
+            )
+            warning_count = str(len(exported.warnings))
+
+        if stored is not None:
+            stored_text = TXT_IDENTITY_TEMPLATE_STORED_READY
+            stored_color = en_color.GREEN
+        elif stored_error:
+            stored_text = TXT_IDENTITY_TEMPLATE_STORED_INVALID_SHORT
+            stored_color = en_color.BRIGHT_RED
+        else:
+            stored_text = TXT_IDENTITY_TEMPLATE_STORED_NONE
+            stored_color = en_color.BRIGHT_BLACK
+
+        self._setAppHeader(
+            TXT_IDENTITY_TEMPLATE_TITLE,
+            "",
+            c_menu_block_items([
+                (TXT_IDENTITY_TEMPLATE_USER, username),
+                (
+                    TXT_IDENTITY_TEMPLATE_STATE,
+                    text_color(portable_text, color=portable_color),
+                ),
+                (TXT_IDENTITY_TEMPLATE_WARNINGS, warning_count),
+                (
+                    TXT_IDENTITY_TEMPLATE_STORED,
+                    text_color(stored_text, color=stored_color),
+                ),
+                (TXT_IDENTITY_TEMPLATE_PATH, str(path)),
+                (
+                    TXT_IDENTITY_TEMPLATE_BINDING,
+                    machine_id or TXT_IDENTITY_TEMPLATE_MACHINE_ID_UNKNOWN,
+                ),
+            ]),
+            username,
+        )
+
+        self.menu = [
+            c_menu_title_label(TXT_IDENTITY_TEMPLATE_SECTION),
+        ]
+
+        if exported is None:
+            self.menu.append(
                 c_menu_item(
                     text_color(
                         TXT_IDENTITY_TEMPLATE_EXPORT_ERROR.format(
@@ -70,117 +196,130 @@ class menu_user_template_preview(ssh_menu):
                         color=en_color.BRIGHT_RED,
                     ),
                     enabled=False,
+                )
+            )
+        else:
+            operation = exported.document["targets"][0]["operations"][0]
+            params = operation["params"]
+            keys = params["ssh"]["authorized_keys"]["keys"]
+            access = params["ssh"]["access"]
+            self.menu.extend([
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_SUDO,
+                    enabled=False,
+                    atRight=_yes_no(params["privilege"]["sudo"]),
                 ),
-            ]
-            return
-
-        operation = exported.document["targets"][0]["operations"][0]
-        params = operation["params"]
-        keys = params["ssh"]["authorized_keys"]["keys"]
-        access = params["ssh"]["access"]
-        portable_text = (
-            TXT_IDENTITY_TEMPLATE_PORTABLE
-            if exported.portable
-            else TXT_IDENTITY_TEMPLATE_NOT_PORTABLE
-        )
-        portable_color = (
-            en_color.GREEN if exported.portable else en_color.YELLOW
-        )
-
-        self._setAppHeader(
-            TXT_IDENTITY_TEMPLATE_TITLE,
-            "",
-            c_menu_block_items([
-                (TXT_IDENTITY_TEMPLATE_USER, username),
-                (
-                    TXT_IDENTITY_TEMPLATE_STATE,
-                    text_color(
-                        portable_text,
-                        color=portable_color,
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_NOPASSWD,
+                    enabled=False,
+                    atRight=_yes_no(
+                        params["privilege"]["sudo_nopasswd_managed"]
                     ),
                 ),
-                (
-                    TXT_IDENTITY_TEMPLATE_WARNINGS,
-                    str(len(exported.warnings)),
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_DIALOUT,
+                    enabled=False,
+                    atRight=_yes_no(params["privilege"]["dialout"]),
                 ),
-                (
-                    TXT_IDENTITY_TEMPLATE_BINDING,
-                    TXT_IDENTITY_TEMPLATE_BINDING_REQUIRED,
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_PASSWORD,
+                    enabled=False,
+                    atRight=TXT_IDENTITY_TEMPLATE_PASSWORD_STATE.format(
+                        has_hash=_yes_no(params["password"]["has_password"]),
+                        locked=_yes_no(params["password"]["locked"]),
+                    ),
                 ),
-            ]),
-            username,
-        )
-
-        self.menu = [
-            c_menu_title_label(TXT_IDENTITY_TEMPLATE_SECTION),
-            c_menu_item(
-                TXT_IDENTITY_TEMPLATE_SUDO,
-                enabled=False,
-                atRight=_yes_no(params["privilege"]["sudo"]),
-            ),
-            c_menu_item(
-                TXT_IDENTITY_TEMPLATE_NOPASSWD,
-                enabled=False,
-                atRight=_yes_no(
-                    params["privilege"]["sudo_nopasswd_managed"]
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_TOTP,
+                    enabled=False,
+                    atRight=params["totp"]["mode"],
                 ),
-            ),
-            c_menu_item(
-                TXT_IDENTITY_TEMPLATE_DIALOUT,
-                enabled=False,
-                atRight=_yes_no(params["privilege"]["dialout"]),
-            ),
-            c_menu_item(
-                TXT_IDENTITY_TEMPLATE_PASSWORD,
-                enabled=False,
-                atRight=TXT_IDENTITY_TEMPLATE_PASSWORD_STATE.format(
-                    has_hash=_yes_no(params["password"]["has_password"]),
-                    locked=_yes_no(params["password"]["locked"]),
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_PASSWORD_ACCESS,
+                    enabled=False,
+                    atRight=access["password"]["mode"],
                 ),
-            ),
-            c_menu_item(
-                TXT_IDENTITY_TEMPLATE_TOTP,
-                enabled=False,
-                atRight=params["totp"]["mode"],
-            ),
-            c_menu_item(
-                TXT_IDENTITY_TEMPLATE_PASSWORD_ACCESS,
-                enabled=False,
-                atRight=access["password"]["mode"],
-            ),
-            c_menu_item(
-                TXT_IDENTITY_TEMPLATE_KEY_ACCESS,
-                enabled=False,
-                atRight=access["public_key"]["mode"],
-            ),
-            c_menu_item(
-                TXT_IDENTITY_TEMPLATE_KEYS,
-                enabled=False,
-                atRight=str(len(keys)),
-            ),
-        ]
-
-        if exported.warnings:
-            self.menu.append(
-                c_menu_title_label(TXT_IDENTITY_TEMPLATE_WARNING_SECTION)
-            )
-            for warning in exported.warnings:
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_KEY_ACCESS,
+                    enabled=False,
+                    atRight=access["public_key"]["mode"],
+                ),
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_KEYS,
+                    enabled=False,
+                    atRight=str(len(keys)),
+                ),
+            ])
+            if exported.warnings:
                 self.menu.append(
-                    c_menu_item(
-                        text_color(warning, color=en_color.YELLOW),
-                        enabled=False,
-                    )
+                    c_menu_title_label(TXT_IDENTITY_TEMPLATE_WARNING_SECTION)
                 )
+                for warning in exported.warnings:
+                    self.menu.append(
+                        c_menu_item(
+                            text_color(warning, color=en_color.YELLOW),
+                            enabled=False,
+                        )
+                    )
 
-        self.menu.extend([
-            c_menu_title_label(TXT_IDENTITY_TEMPLATE_ACTIONS),
+        self.menu.append(c_menu_title_label(TXT_IDENTITY_TEMPLATE_ACTIONS))
+        if exported is not None:
+            self.menu.extend([
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_SHOW_JSON,
+                    "json",
+                    self.showJson,
+                    data=exported,
+                ),
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_EXPORT_SAVE,
+                    "save",
+                    self.saveCurrent,
+                    data=exported,
+                ),
+            ])
+
+        self.menu.append(
             c_menu_item(
-                TXT_IDENTITY_TEMPLATE_SHOW_JSON,
-                "json",
-                self.showJson,
-                data=exported,
-            ),
-        ])
+                TXT_IDENTITY_TEMPLATE_IMPORT_FILE,
+                "import",
+                self.importFile,
+            )
+        )
+        if stored is not None:
+            self.menu.extend([
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_SHOW_STORED,
+                    "stored-json",
+                    self.showStored,
+                    data=stored,
+                ),
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_PREVIEW_STORED,
+                    "plan",
+                    self.previewStored,
+                ),
+                c_menu_item(
+                    text_color(
+                        TXT_IDENTITY_TEMPLATE_APPLY_STORED,
+                        color=en_color.YELLOW,
+                    ),
+                    "apply",
+                    self.applyStored,
+                ),
+            ])
+        elif stored_error:
+            self.menu.append(
+                c_menu_item(
+                    text_color(
+                        TXT_IDENTITY_TEMPLATE_STORED_INVALID.format(
+                            error=stored_error
+                        ),
+                        color=en_color.BRIGHT_RED,
+                    ),
+                    enabled=False,
+                )
+            )
 
     def showJson(self, selItem: c_menu_item):
         exported = getattr(selItem, "data", None)
@@ -192,3 +331,134 @@ class menu_user_template_preview(ssh_menu):
         print(exported.to_json(), end="")
         anyKey()
         return None
+
+    def showStored(self, selItem: c_menu_item):
+        raw = getattr(selItem, "data", None)
+        if raw is None:
+            return TXT_IDENTITY_TEMPLATE_STORED_MISSING
+        import json
+        cls()
+        print(TXT_IDENTITY_TEMPLATE_STORED_JSON_TITLE)
+        print()
+        print(json.dumps(raw, indent=2, sort_keys=True, ensure_ascii=False))
+        anyKey()
+        return None
+
+    def saveCurrent(self, selItem: c_menu_item):
+        exported = getattr(selItem, "data", None)
+        if exported is None:
+            return TXT_IDENTITY_TEMPLATE_UNAVAILABLE
+        path = self._stored_path()
+        if path.exists() and not confirm(
+            TXT_IDENTITY_TEMPLATE_OVERWRITE_CONFIRM.format(path=path)
+        ):
+            return None
+        try:
+            saved = save_user_template(exported, path=path)
+        except IdentityUserTemplateError as exc:
+            return TXT_IDENTITY_TEMPLATE_SAVE_ERROR.format(
+                error=type(exc).__name__
+            )
+        return TXT_IDENTITY_TEMPLATE_SAVED.format(path=saved)
+
+    def importFile(self, selItem: c_menu_item):
+        del selItem
+        start = self._stored_path().parent
+        if not start.is_dir():
+            start = Path("/etc") if Path("/etc").is_dir() else Path("/")
+        selected = selectFile(
+            str(start),
+            message=TXT_IDENTITY_TEMPLATE_IMPORT_PICK,
+            minMenuWidth=self.minMenuWidth,
+            filterList=r"\.json$",
+        )
+        if selected is None:
+            return None
+        try:
+            raw = load_user_template(Path(selected))
+            imported_user = template_username(raw)
+        except IdentityUserTemplateError as exc:
+            return TXT_IDENTITY_TEMPLATE_IMPORT_ERROR.format(
+                error=type(exc).__name__
+            )
+        if imported_user != self._user():
+            return TXT_IDENTITY_TEMPLATE_USER_MISMATCH.format(
+                template=imported_user,
+                selected=self._user(),
+            )
+
+        target = self._stored_path()
+        if target.exists() and not confirm(
+            TXT_IDENTITY_TEMPLATE_OVERWRITE_CONFIRM.format(path=target)
+        ):
+            return None
+        try:
+            saved = save_user_template_document(raw, path=target)
+        except IdentityUserTemplateError as exc:
+            return TXT_IDENTITY_TEMPLATE_IMPORT_ERROR.format(
+                error=type(exc).__name__
+            )
+        return TXT_IDENTITY_TEMPLATE_IMPORTED.format(path=saved)
+
+    def previewStored(self, selItem: c_menu_item):
+        del selItem
+        try:
+            report, _ = self._plan_stored()
+        except (IdentityUserTemplateError, DesiredStateRunError) as exc:
+            return TXT_IDENTITY_TEMPLATE_PLAN_ERROR.format(
+                error=str(exc)
+            )
+        cls()
+        print(TXT_IDENTITY_TEMPLATE_PLAN_TITLE)
+        print()
+        print(render_plan_text(report))
+        anyKey()
+        return None
+
+    def applyStored(self, selItem: c_menu_item):
+        del selItem
+        try:
+            report, registry = self._plan_stored()
+        except (IdentityUserTemplateError, DesiredStateRunError) as exc:
+            return TXT_IDENTITY_TEMPLATE_PLAN_ERROR.format(
+                error=str(exc)
+            )
+
+        if not report.plan.has_changes:
+            return TXT_IDENTITY_TEMPLATE_NO_CHANGE
+
+        cls()
+        print(TXT_IDENTITY_TEMPLATE_PLAN_TITLE)
+        print()
+        print(render_plan_text(report))
+        print()
+        if not confirm(
+            TXT_IDENTITY_TEMPLATE_APPLY_CONFIRM.format(
+                user=self._user(),
+                count=report.changed_count,
+            )
+        ):
+            return None
+
+        try:
+            with runtime_operation("ssh.identity-template.apply"):
+                result = apply_plan(
+                    report,
+                    registry=registry,
+                    policy=ApplyPolicy(
+                        allow_guarded=True,
+                        allow_destructive=False,
+                    ),
+                )
+        except DesiredStateRunError as exc:
+            return TXT_IDENTITY_TEMPLATE_APPLY_ERROR.format(
+                error=str(exc)
+            )
+
+        try:
+            self._mData.selectedUser.refresh()
+        except Exception:
+            pass
+        return TXT_IDENTITY_TEMPLATE_APPLIED.format(
+            run_id=result.run_id,
+        )
