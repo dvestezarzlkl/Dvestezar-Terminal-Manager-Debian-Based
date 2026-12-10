@@ -130,13 +130,18 @@ class IdentityUserTemplateTests(unittest.TestCase):
                 "list_authorized_keys",
                 return_value=(self._key(),),
             ),
+            patch.object(
+                identity,
+                "user_access_live_status",
+                return_value="effective",
+            ),
         )
 
     def test_export_is_valid_inert_desired_state_without_secrets(self):
         patches = self._patches()
         with patches[0], patches[1], patches[2], patches[3], \
              patches[4], patches[5], patches[6], patches[7], \
-             patches[8], patches[9], patches[10], patches[11]:
+             patches[8], patches[9], patches[10], patches[11], patches[12]:
             exported = identity.export_user_template(
                 "dvestezar",
                 now=datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc),
@@ -211,7 +216,7 @@ class IdentityUserTemplateTests(unittest.TestCase):
         )
         with patches[0], patches[1], patches[2], patches[3], \
              patches[4], patches[5], patches[6], patches[7], \
-             patches[8], patches[9], patches[10], patches[11]:
+             patches[8], patches[9], patches[10], patches[11], patches[12]:
             exported = identity.export_user_template("dvestezar")
 
         self.assertFalse(exported.portable)
@@ -222,19 +227,87 @@ class IdentityUserTemplateTests(unittest.TestCase):
             any("could not be parsed" in warning for warning in exported.warnings)
         )
 
+    def test_pending_access_policy_refuses_export(self):
+        patches = list(self._patches())
+        patches[12] = patch.object(
+            identity,
+            "user_access_live_status",
+            return_value="pending",
+        )
+        with patches[0], patches[1], patches[2], patches[3], \
+             patches[4], patches[5], patches[6], patches[7], \
+             patches[8], patches[9], patches[10], patches[11], patches[12]:
+            with self.assertRaises(identity.IdentityUserTemplateError) as ctx:
+                identity.export_user_template("dvestezar")
+        self.assertIn("not effective", str(ctx.exception))
+
+    def test_bind_template_requires_portable_and_does_not_mutate_source(self):
+        patches = self._patches()
+        with patches[0], patches[1], patches[2], patches[3], \
+             patches[4], patches[5], patches[6], patches[7], \
+             patches[8], patches[9], patches[10], patches[11], patches[12]:
+            exported = identity.export_user_template("dvestezar")
+
+        source = json.loads(exported.to_json())
+        bound = identity.bind_template_document(
+            source,
+            "machine-123",
+        )
+        self.assertEqual(
+            source["targets"][0]["selectors"][0]["value"],
+            "__template__:identity.user:dvestezar",
+        )
+        self.assertEqual(
+            bound["targets"][0]["selectors"],
+            [{"kind": "device", "value": "machine-123"}],
+        )
+        self.assertEqual(bound["metadata"]["binding"], "bound")
+        self.assertEqual(bound["metadata"]["bound_device_id"], "machine-123")
+
+    def test_bind_refuses_nonportable_template_by_default(self):
+        patches = self._patches()
+        with patches[0], patches[1], patches[2], patches[3], \
+             patches[4], patches[5], patches[6], patches[7], \
+             patches[8], patches[9], patches[10], patches[11], patches[12]:
+            exported = identity.export_user_template("dvestezar")
+        raw = json.loads(exported.to_json())
+        raw["metadata"]["portable"] = False
+        raw["metadata"]["warnings"] = ["drift"]
+        with self.assertRaises(identity.IdentityUserTemplateError):
+            identity.bind_template_document(raw, "machine-123")
+
+    def test_save_load_roundtrip_is_atomic_local_template(self):
+        from pathlib import Path
+        import tempfile
+
+        patches = self._patches()
+        with patches[0], patches[1], patches[2], patches[3], \
+             patches[4], patches[5], patches[6], patches[7], \
+             patches[8], patches[9], patches[10], patches[11], patches[12]:
+            exported = identity.export_user_template("dvestezar")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "dvestezar.json"
+            saved = identity.save_user_template(exported, path=path)
+            loaded = identity.load_user_template(saved)
+        self.assertEqual(
+            loaded["targets"][0]["operations"][0]["subject"],
+            "dvestezar",
+        )
+
     def test_root_export_is_refused(self):
         with self.assertRaises(identity.IdentityUserTemplateError):
             identity.export_user_template("root")
 
     def test_json_export_is_deterministic_for_same_snapshot_and_time(self):
         patches = self._patches()
-        with patches[0], patches[1], patches[2], patches[3],              patches[4], patches[5], patches[6], patches[7],              patches[8], patches[9], patches[10], patches[11]:
+        with patches[0], patches[1], patches[2], patches[3],              patches[4], patches[5], patches[6], patches[7],              patches[8], patches[9], patches[10], patches[11], patches[12]:
             one = identity.export_user_template(
                 "dvestezar",
                 now=datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc),
             )
         patches = self._patches()
-        with patches[0], patches[1], patches[2], patches[3],              patches[4], patches[5], patches[6], patches[7],              patches[8], patches[9], patches[10], patches[11]:
+        with patches[0], patches[1], patches[2], patches[3],              patches[4], patches[5], patches[6], patches[7],              patches[8], patches[9], patches[10], patches[11], patches[12]:
             two = identity.export_user_template(
                 "dvestezar",
                 now=datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc),
