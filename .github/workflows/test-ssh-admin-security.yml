@@ -15,6 +15,7 @@ on:
       - "tests/test_ssh_admin_security.py"
       - "tests/test_ssh_security_hub.py"
       - "tests/test_ssh_security_wizard.py"
+      - "tests/test_ssh_login_history_menu.py"
       - "tests/test_hub_firewall_ack.py"
       - ".github/workflows/test-ssh-admin-security.yml"
   push:
@@ -78,6 +79,7 @@ jobs:
             libs/app/menus/app_30_ssh/menu_network_lists.py \
             libs/app/menus/app_30_ssh/menu_root_security.py \
             libs/app/menus/app_30_ssh/menu_user_totp.py \
+            libs/app/menus/app_30_ssh/menu_user_login_history.py \
             libs/app/menus/app_30_ssh/user_access_policy.py \
             libs/app/menus/app_30_ssh/menu_user_access_policy.py \
             libs/app/menus/app_30_ssh/menu_admin_security.py \
@@ -88,6 +90,7 @@ jobs:
             tests/test_ssh_admin_security.py \
             tests/test_ssh_security_hub.py \
             tests/test_ssh_security_wizard.py \
+            tests/test_ssh_login_history_menu.py \
             tests/test_hub_firewall_ack.py \
             tests/test_runtime_lock.py \
             tests/test_user_access_policy.py
@@ -97,6 +100,7 @@ jobs:
             tests.test_ssh_admin_security \
             tests.test_ssh_security_hub \
             tests.test_ssh_security_wizard \
+            tests.test_ssh_login_history_menu \
             tests.test_hub_firewall_ack \
             tests.test_runtime_lock \
             tests.test_user_access_policy
