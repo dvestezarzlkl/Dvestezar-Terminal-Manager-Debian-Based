@@ -229,6 +229,41 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         self.assertTrue(sftp_hlp.get_mountpointReadOnlyStatus(cfg, "alice", "docs"))
         self.assertTrue(main_menu.changed)
 
+    def test_sftp_template_overview_rapid_arrows_enter_existing_detail(self):
+        from libs.JBLibs import c_menu as c_menu_module, term as term_module
+
+        main = sftp_menu.menu()
+        main.cfg = {
+            "users": [],
+            "mountpointTemplates": {"webdev": {"mounts": {}}},
+        }
+        main.changed = False
+        overview = sftp_template_menu.m_mountpoint_templates(main)
+
+        def refresh(*args):
+            if overview.menuRecycle:
+                overview.onShowMenu()
+            if overview._selectedItem is None:
+                overview.nextItem()
+            return True
+
+        # The real c_menu.run and real getKey see both arrows back-to-back.
+        # Enter must open the first template, not select another command.
+        stream = list("\x1b[B\x1b[B\r\x1b") + [False]
+        with (
+            patch.object(overview, "run_refresh", side_effect=refresh),
+            patch.object(term_module, "getK", side_effect=stream),
+            patch.object(term_module, "set_nonBlocking_terminal_input"),
+            patch.object(term_module, "reset_and_restore_terminal"),
+            patch.object(c_menu_module, "sleep"),
+            patch.object(c_menu_module, "cls"),
+            patch.object(sftp_template_menu.m_mountpoint_template, "run", autospec=True, return_value=None) as detail,
+        ):
+            overview.run()
+        detail.assert_called_once()
+        self.assertEqual(detail.call_args.args[0].template_name, "webdev")
+        self.assertFalse(main.changed)
+
     def test_sftp_template_user_navigation_and_delete_guard_refresh(self):
         main = sftp_menu.menu()
         main.cfg = {
