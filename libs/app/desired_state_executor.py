@@ -509,13 +509,13 @@ def apply_plan(
         for operation in report.plan.operations
     }
 
-    handlers: dict[str, ExecutionHandler] = {}
-    for change in changed:
+    handlers: dict[int, ExecutionHandler] = {}
+    for index, change in enumerate(changed):
         if change.operation_id not in operation_by_id:
             raise DesiredStateRunError(
                 f"Plan change references unknown operation: {change.operation_id}"
             )
-        handlers[change.operation_id] = _execution_handler(
+        handlers[index] = _execution_handler(
             registry,
             change.capability,
         )
@@ -530,15 +530,15 @@ def apply_plan(
     )
     writer = audit or JsonlAuditWriter()
 
-    applied: list[str] = []
+    applied_indices: list[int] = []
     rollback_attempts: list[str] = []
-    snapshots: dict[str, Any] = {}
+    snapshots: dict[int, Any] = {}
 
     with exclusive_apply_lock(lock_path):
-        for change in changed:
+        for index, change in enumerate(changed):
             operation = operation_by_id[change.operation_id]
-            handler = handlers[change.operation_id]
-            snapshots[change.operation_id] = handler.snapshot(
+            handler = handlers[index]
+            snapshots[index] = handler.snapshot(
                 operation,
                 change,
                 context=context,
@@ -553,19 +553,19 @@ def apply_plan(
             )
         )
 
-        active_change: Change | None = None
+        active_index: int | None = None
         try:
-            for change in changed:
-                active_change = change
+            for index, change in enumerate(changed):
+                active_index = index
                 operation = operation_by_id[change.operation_id]
-                handler = handlers[change.operation_id]
+                handler = handlers[index]
                 handler.apply(
                     operation,
                     change,
                     context=context,
                     resources=report.loaded.document.resources,
                 )
-                applied.append(change.operation_id)
+                applied_indices.append(index)
                 if not handler.verify(
                     operation,
                     change,
@@ -575,36 +575,42 @@ def apply_plan(
                     raise DesiredStateApplyError(
                         f"Verification failed for {change.operation_id}"
                     )
+
+            # Audit completion is part of the transaction boundary. If the
+            # final durable event cannot be written, reverse the mutations.
+            writer.write(
+                _audit_record(
+                    report,
+                    run_id=run_id,
+                    status="APPLIED",
+                )
+            )
         except Exception as exc:
-            rollback_ids = list(applied)
+            rollback_indices = list(applied_indices)
             if (
-                active_change is not None
-                and active_change.operation_id not in rollback_ids
-                and active_change.operation_id in snapshots
+                active_index is not None
+                and active_index not in rollback_indices
+                and active_index in snapshots
             ):
-                rollback_ids.append(active_change.operation_id)
+                rollback_indices.append(active_index)
 
             rollback_errors: list[str] = []
-            for operation_id in reversed(rollback_ids):
-                change = next(
-                    item
-                    for item in changed
-                    if item.operation_id == operation_id
-                )
-                operation = operation_by_id[operation_id]
-                handler = handlers[operation_id]
+            for index in reversed(rollback_indices):
+                change = changed[index]
+                operation = operation_by_id[change.operation_id]
+                handler = handlers[index]
                 try:
                     handler.rollback(
                         operation,
                         change,
-                        snapshots[operation_id],
+                        snapshots[index],
                         context=context,
                         resources=report.loaded.document.resources,
                     )
-                    rollback_attempts.append(operation_id)
+                    rollback_attempts.append(change.operation_id)
                 except Exception as rollback_exc:
                     rollback_errors.append(
-                        f"{operation_id}: {rollback_exc}"
+                        f"{change.operation_id}: {rollback_exc}"
                     )
 
             status = "ROLLED_BACK" if not rollback_errors else "ROLLBACK_FAILED"
@@ -626,17 +632,11 @@ def apply_plan(
                 rollback_errors=tuple(rollback_errors),
             ) from exc
 
-        writer.write(
-            _audit_record(
-                report,
-                run_id=run_id,
-                status="APPLIED",
-            )
-        )
-
     return ApplyResult(
         run_id=run_id,
         status="APPLIED",
-        applied_operation_ids=tuple(applied),
+        applied_operation_ids=tuple(
+            changed[index].operation_id for index in applied_indices
+        ),
         rolled_back_operation_ids=tuple(rollback_attempts),
     )
