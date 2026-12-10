@@ -416,12 +416,19 @@ def _snapshot_file(path: Path) -> _FileSnapshot:
 def _restore_file(snapshot: _FileSnapshot) -> None:
     path = snapshot.path
     if not snapshot.existed:
-        if path.exists():
-            if path.is_symlink() or not path.is_file():
-                raise IdentityUserHandlerError(
-                    f"Unsafe desired policy rollback path: {path}"
-                )
-            path.unlink()
+        try:
+            current = path.lstat()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            raise IdentityUserHandlerError(
+                f"Cannot inspect desired policy rollback path: {type(exc).__name__}"
+            ) from exc
+        if stat.S_ISLNK(current.st_mode) or not stat.S_ISREG(current.st_mode):
+            raise IdentityUserHandlerError(
+                f"Unsafe desired policy rollback path: {path}"
+            )
+        path.unlink()
         return
 
     path.parent.mkdir(parents=True, mode=0o755, exist_ok=True)
@@ -429,7 +436,18 @@ def _restore_file(snapshot: _FileSnapshot) -> None:
         raise IdentityUserHandlerError(
             f"Unsafe desired policy directory: {path.parent}"
         )
-    if path.exists() and (path.is_symlink() or not path.is_file()):
+    try:
+        current = path.lstat()
+    except FileNotFoundError:
+        current = None
+    except OSError as exc:
+        raise IdentityUserHandlerError(
+            f"Cannot inspect desired policy rollback target: {type(exc).__name__}"
+        ) from exc
+    if current is not None and (
+        stat.S_ISLNK(current.st_mode)
+        or not stat.S_ISREG(current.st_mode)
+    ):
         raise IdentityUserHandlerError(
             f"Unsafe desired policy rollback target: {path}"
         )
