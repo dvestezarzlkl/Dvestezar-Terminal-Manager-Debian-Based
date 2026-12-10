@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "commit_message": "Wire read-only Desired-State headless executor",
+  "replacements": [
+    {
+      "path": "venv_run.py",
+      "old": "if \"--sftp-cifs-reconcile\" in sys.argv[1:]:\n    if sys.argv[1:] != [\"--sftp-cifs-reconcile\"]:\n        print(\"Usage: sys_apps --sftp-cifs-reconcile\", file=sys.stderr)\n        sys.exit(2)\n    from libs.app.menus.app_33_sftpmanagr.cifs_reconcile import main as cifs_reconcile_main\n    sys.exit(cifs_reconcile_main())\n\nfrom time import perf_counter",
+      "new": "if \"--sftp-cifs-reconcile\" in sys.argv[1:]:\n    if sys.argv[1:] != [\"--sftp-cifs-reconcile\"]:\n        print(\"Usage: sys_apps --sftp-cifs-reconcile\", file=sys.stderr)\n        sys.exit(2)\n    from libs.app.menus.app_33_sftpmanagr.cifs_reconcile import main as cifs_reconcile_main\n    sys.exit(cifs_reconcile_main())\n\n# Desired-State validation/inspection/planning is headless and must not\n# initialize the interactive terminal/menu stack. Apply is intentionally\n# not exposed here until concrete capability handlers own guarded mutation.\nif sys.argv[1:2] == [\"desired-state\"]:\n    from libs.app.desired_state_headless import main as desired_state_headless_main\n    sys.exit(desired_state_headless_main(sys.argv[2:]))\n\nfrom time import perf_counter",
+      "expected": 1
+    },
+    {
+      "path": "AGENTS.md",
+      "old": "- Desired-State architektura má pevnou hranici: reusable parser/typed model/target matching/resources/handler registry/Plan-diff core patří do `JBLibs-python/desired_state`; `sys_apps` vlastní host orchestration, guarded Apply/verify/rollback/audit, Hub distribuci a konkrétní capability handlery. Hub nesmí Desired-State degradovat na vzdálený shell. Historický `cfg_agent_executor` je pouze legacy vstup/reference a jeho opcodes se překládají explicitně do typed modelu.\n",
+      "new": "- Desired-State architektura má pevnou hranici: reusable parser/typed model/target matching/resources/handler registry/Plan-diff core patří do `JBLibs-python/desired_state`; `sys_apps` vlastní host orchestration, guarded Apply/verify/rollback/audit, Hub distribuci a konkrétní capability handlery. Hub nesmí Desired-State degradovat na vzdálený shell. Historický `cfg_agent_executor` je pouze legacy vstup/reference a jeho opcodes se překládají explicitně do typed modelu.\n- SysApps Desired-State executor nesmí mít univerzální shell/command handler. Každá mutující capability musí být explicitně registrovaný typed handler se snapshot/apply/verify/rollback kontraktem. Veřejný plan/audit nesmí serializovat operation params ani Change before/after; secrets patří za external resource reference. Guarded/destructive změny vyžadují explicitní policy gate, Apply používá vlastní headless flock a selhání verify nebo finálního auditního zápisu musí vyvolat reverse rollback. Dokud není první production capability hotová, CLI vystavuje pouze validate/inspect/plan a žádný Apply.\n",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "# Changelog\n\n## v2.25.9\n",
+      "new": "# Changelog\n\n## Unreleased\n\n- DEV Desired-State host executor navazuje na JBLibs 1.2.55: bezpečné načtení dokumentu + SHA-256, redacted inspect/plan, risk gate, dedikovaný headless flock, snapshot/apply/verify/reverse-rollback kontrakt a JSONL audit bez params/before/after. Produkční registry zatím neobsahuje mutující capability a CLI záměrně vystavuje jen `validate`, `inspect` a `plan`.\n- SAFETY žádný generic shell/command handler; neznámé capability failují. Guarded/destructive Change vyžaduje explicitní povolení a selhání verify nebo finálního auditního zápisu vrací aplikované změny reverse rollbackem.\n\n## v2.25.9\n",
+      "expected": 1
+    }
+  ]
+}
