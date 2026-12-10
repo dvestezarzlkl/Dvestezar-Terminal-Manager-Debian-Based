@@ -10,6 +10,7 @@ from .menu_user_login_history import (
     LOGIN_HISTORY_LIMIT,
     menu_user_login_history,
 )
+from .menu_user_template_preview import menu_user_template_preview
 from .menu_user_totp import menu_user_totp
 from .menu_user_access_policy import menu_user_access_policy
 from libs.JBLibs.input import confirm,anyKey,get_input
@@ -148,6 +149,14 @@ class menu_user_edit (ssh_menu):
                 count=LOGIN_HISTORY_LIMIT,
             ),
         ))
+        if username != "root":
+            self.menu.append(c_menu_item(
+                TXT_IDENTITY_TEMPLATE_MENU,
+                "template",
+                menu_user_template_preview(),
+                data=self._mData,
+                atRight=TXT_IDENTITY_TEMPLATE_READ_ONLY,
+            ))
         self.menu.append(c_menu_item(
             TXT_TOTP_MENU,
             "totp",
