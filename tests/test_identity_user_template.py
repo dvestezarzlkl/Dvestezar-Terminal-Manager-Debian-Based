@@ -133,7 +133,10 @@ class IdentityUserTemplateTests(unittest.TestCase):
         )
 
     def test_export_is_valid_inert_desired_state_without_secrets(self):
-        with self._patches()[0], self._patches()[1], self._patches()[2],              self._patches()[3], self._patches()[4], self._patches()[5],              self._patches()[6], self._patches()[7], self._patches()[8],              self._patches()[9], self._patches()[10], self._patches()[11]:
+        patches = self._patches()
+        with patches[0], patches[1], patches[2], patches[3], \
+             patches[4], patches[5], patches[6], patches[7], \
+             patches[8], patches[9], patches[10], patches[11]:
             exported = identity.export_user_template(
                 "dvestezar",
                 now=datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc),
@@ -191,7 +194,7 @@ class IdentityUserTemplateTests(unittest.TestCase):
             valid=False,
         )
         patches = list(self._patches())
-        patches[7] = patch.object(
+        patches[8] = patch.object(
             identity,
             "password_user_enabled",
             return_value=False,
@@ -206,7 +209,9 @@ class IdentityUserTemplateTests(unittest.TestCase):
             "list_authorized_keys",
             return_value=(invalid,),
         )
-        with patches[0], patches[1], patches[2], patches[3],              patches[4], patches[5], patches[6], patches[7],              patches[8], patches[9], patches[10], patches[11]:
+        with patches[0], patches[1], patches[2], patches[3], \
+             patches[4], patches[5], patches[6], patches[7], \
+             patches[8], patches[9], patches[10], patches[11]:
             exported = identity.export_user_template("dvestezar")
 
         self.assertFalse(exported.portable)
