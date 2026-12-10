@@ -248,6 +248,52 @@ class IdentityUserHandlerTests(unittest.TestCase):
         lock_pwd.assert_not_called()
         unlock_pwd.assert_not_called()
 
+    def test_template_that_removes_all_login_paths_is_refused(self):
+        operation = self._operation(
+            password={
+                "has_password": True,
+                "locked": True,
+                "secret_policy": "keep-local",
+            },
+            ssh={
+                "authorized_keys": {"mode": "ensure", "keys": []},
+                "access": {
+                    "password": {
+                        "mode": "off",
+                        "source_lists": [],
+                        "sources": [],
+                        "resolved_sources": [],
+                    },
+                    "public_key": {
+                        "mode": "off",
+                        "source_lists": [],
+                        "sources": [],
+                        "resolved_sources": [],
+                    },
+                    "password_totp": False,
+                },
+            },
+        )
+        with patch.object(handler.pwd, "getpwnam", return_value=SimpleNamespace()):
+            desired = handler._desired_identity(operation, ResourceStore())
+        with self.assertRaises(handler.IdentityUserHandlerError) as ctx:
+            handler._differences(self._state(), desired)
+        self.assertIn("no supported SSH login path", str(ctx.exception))
+
+    def test_restore_absent_desired_file_rejects_broken_symlink(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "desired.json"
+            target.symlink_to(root / "missing-target")
+            snapshot = handler._FileSnapshot(
+                path=target,
+                existed=False,
+            )
+            with self.assertRaises(handler.IdentityUserHandlerError):
+                handler._restore_file(snapshot)
+
     def test_precondition_requires_exact_planned_state(self):
         operation = self._operation()
         current = self._state()
