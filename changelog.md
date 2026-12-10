@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.25.9
+
+- AUDIT non-root sudo účet bez aktivního `authorized_keys`, se zamčeným/neexistujícím Unix heslem a vypnutým keyboard-interactive se už nehlásí jako `WARN` jen proto, že nemá ověřenou SSH cestu. V SSH auditu jde o záměrně nedostupný účet, takže je `OK` s důvodem `SSH login unavailable: no active supported credentials`.
+- SAFE nejasné nebo rozbité přístupové cesty zůstávají `WARN`; existující klíč blokovaný sshd se tímto neschová. SysApps-managed `sudo NOPASSWD` zůstává `WARN` i u jinak bezpečného `OK/OK+` SSH profilu.
+- TEST regrese pokrývá reálný stav `modbus_client_test` (SUDO, Keys=0, Pwd=LOCK, K:Y P:Y I:N M:any) i zachování WARN pro bezpečný CIDR+TOTP profil se sudo NOPASSWD.
+
 ## v2.25.8
 
 - FIX JBLibs 1.2.54: rychlé opakované šipky přes SSH se dekódují jako samostatné ANSI CSI/SS3 klávesy; neznámé nebo nedokončené escape sekvence neresetují výběr ani neopouštějí menu. Samostatný ESC má omezené rozlišovací okno 350 ms, kompletní šipka nečeká.
