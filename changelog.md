@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.25.8
+
+- FIX JBLibs 1.2.54: rychlé opakované šipky přes SSH se dekódují jako samostatné ANSI CSI/SS3 klávesy; neznámé nebo nedokončené escape sekvence neresetují výběr ani neopouštějí menu. Samostatný ESC má omezené rozlišovací okno 350 ms, kompletní šipka nečeká.
+- TEST reálný pseudo-terminál a rychlý výběr v existujícím SFTP menu; změna je společná pro všechny c_menu nabídky.
+
 ## v2.25.7
 
 - ADD SFTP Manager 1.3.11: přejmenování šablony zachovává stabilní mountpoint ID, individuální oprávnění a aktualizuje všechny uživatelské reference.
