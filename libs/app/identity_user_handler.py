@@ -7,6 +7,7 @@ applied through the existing guarded user_access_policy backend.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import grp
 import json
 import os
 from pathlib import Path
@@ -48,6 +49,8 @@ from libs.app.identity_user_template import (
     SECRET_KEEP_LOCAL,
 )
 from libs.app.menus.app_30_ssh.totp_manager import (
+    PASSWORD_TOTP_GROUP,
+    TOTP_GROUP,
     legacy_password_totp_required,
     password_user_enabled,
     user_enabled as key_totp_user_enabled,
@@ -82,6 +85,8 @@ class IdentityUserHandlerError(RuntimeError):
 @dataclass(frozen=True)
 class _DesiredIdentity:
     username: str
+    home: str
+    primary_group: str
     shell: str
     groups: tuple[str, ...]
     sudo: bool
@@ -97,6 +102,8 @@ class _DesiredIdentity:
 @dataclass(frozen=True)
 class _PlanState:
     username: str
+    home: str
+    primary_group: str
     shell: str
     groups: tuple[str, ...]
     sudo_group: bool
@@ -144,6 +151,18 @@ def _mapping(value: Any, label: str) -> Mapping[str, Any]:
     return value
 
 
+def _reject_extra(
+    item: Mapping[str, Any],
+    allowed: set[str],
+    label: str,
+) -> None:
+    extra = set(item) - allowed
+    if extra:
+        raise IdentityUserHandlerError(
+            f"Unsupported {label} fields: " + ", ".join(sorted(extra))
+        )
+
+
 def _bool(value: Any, label: str) -> bool:
     if not isinstance(value, bool):
         raise IdentityUserHandlerError(f"{label} must be boolean.")
@@ -158,6 +177,19 @@ def _text(value: Any, label: str) -> str:
 
 def _axis_from_template(raw: Any, label: str) -> AccessAxisPolicy:
     item = _mapping(raw, label)
+    _reject_extra(
+        item,
+        {"mode", "source_lists", "sources", "resolved_sources"},
+        label,
+    )
+    for field_name in ("source_lists", "sources", "resolved_sources"):
+        value = item.get(field_name, [])
+        if not isinstance(value, list) or not all(
+            isinstance(entry, str) for entry in value
+        ):
+            raise IdentityUserHandlerError(
+                f"{label}.{field_name} must be a string array."
+            )
     mode = _text(item.get("mode"), f"{label}.mode").lower()
     if mode == MODE_INHERIT or mode not in _ALLOWED_AXIS_MODES:
         raise IdentityUserHandlerError(
@@ -188,6 +220,7 @@ def _public_keys(
     resources: ResourceStore,
 ) -> tuple[str, ...]:
     item = _mapping(raw, "ssh.authorized_keys")
+    _reject_extra(item, {"mode", "keys"}, "ssh.authorized_keys")
     if item.get("mode") != KEY_MODE_ENSURE:
         raise IdentityUserHandlerError(
             "Only additive authorized_keys mode is supported."
@@ -201,6 +234,11 @@ def _public_keys(
     seen: set[str] = set()
     for ref_raw in refs:
         ref = _mapping(ref_raw, "authorized key reference")
+        _reject_extra(
+            ref,
+            {"resource", "fingerprint"},
+            "authorized key reference",
+        )
         name = _text(ref.get("resource"), "authorized key resource")
         resource = resources.get(name)
         if resource.encoding.value == "reference":
@@ -241,10 +279,11 @@ def _desired_identity(
             "Root is not managed by identity.user templates."
         )
     try:
-        pwd.getpwnam(username)
+        user_entry = pwd.getpwnam(username)
+        destination_primary_group = grp.getgrgid(user_entry.pw_gid).gr_name
     except KeyError as exc:
         raise IdentityUserHandlerError(
-            f"Destination system user does not exist: {username}"
+            f"Destination system user/group does not exist: {username}"
         ) from exc
 
     params = _mapping(operation.params, "identity params")
@@ -256,10 +295,23 @@ def _desired_identity(
         )
 
     account = _mapping(params.get("account"), "account")
+    _reject_extra(
+        account,
+        {"home", "shell", "primary_group", "groups"},
+        "account",
+    )
+    home = _text(account.get("home"), "account.home")
+    primary_group = _text(
+        account.get("primary_group"),
+        "account.primary_group",
+    )
     shell = _text(account.get("shell"), "account.shell")
-    if not os.path.isabs(shell):
-        raise IdentityUserHandlerError("account.shell must be absolute.")
+    if not os.path.isabs(home) or not os.path.isabs(shell):
+        raise IdentityUserHandlerError(
+            "account.home and account.shell must be absolute."
+        )
     groups_cfg = _mapping(account.get("groups"), "account.groups")
+    _reject_extra(groups_cfg, {"mode", "ensure"}, "account.groups")
     if groups_cfg.get("mode") != "ensure":
         raise IdentityUserHandlerError(
             "Only additive account.groups mode is supported."
@@ -272,8 +324,26 @@ def _desired_identity(
             "account.groups.ensure must be a string array."
         )
     groups = tuple(sorted({value.strip() for value in groups_raw if value.strip()}))
+    reserved_groups = {
+        destination_primary_group,
+        "sudo",
+        "dialout",
+        TOTP_GROUP,
+        PASSWORD_TOTP_GROUP,
+    }
+    blocked_groups = sorted(set(groups) & reserved_groups)
+    if blocked_groups:
+        raise IdentityUserHandlerError(
+            "account.groups.ensure contains policy-owned group(s): "
+            + ", ".join(blocked_groups)
+        )
 
     privilege = _mapping(params.get("privilege"), "privilege")
+    _reject_extra(
+        privilege,
+        {"sudo", "sudo_nopasswd_managed", "dialout"},
+        "privilege",
+    )
     sudo = _bool(privilege.get("sudo"), "privilege.sudo")
     sudo_nopasswd = _bool(
         privilege.get("sudo_nopasswd_managed"),
@@ -286,6 +356,11 @@ def _desired_identity(
         )
 
     password = _mapping(params.get("password"), "password")
+    _reject_extra(
+        password,
+        {"has_password", "locked", "secret_policy"},
+        "password",
+    )
     if password.get("secret_policy") != SECRET_KEEP_LOCAL:
         raise IdentityUserHandlerError(
             "Password secret policy must be keep-local."
@@ -300,6 +375,16 @@ def _desired_identity(
     password_locked = locked_raw
 
     totp = _mapping(params.get("totp"), "totp")
+    _reject_extra(
+        totp,
+        {"mode", "secret_policy", "secret_initialized", "secret_safe"},
+        "totp",
+    )
+    for field_name in ("secret_initialized", "secret_safe"):
+        if not isinstance(totp.get(field_name), bool):
+            raise IdentityUserHandlerError(
+                f"totp.{field_name} must be boolean."
+            )
     if totp.get("secret_policy") != SECRET_KEEP_LOCAL:
         raise IdentityUserHandlerError("TOTP secret policy must be keep-local.")
     totp_mode = _text(totp.get("mode"), "totp.mode").lower()
@@ -309,8 +394,14 @@ def _desired_identity(
         )
 
     ssh = _mapping(params.get("ssh"), "ssh")
+    _reject_extra(ssh, {"authorized_keys", "access"}, "ssh")
     keys = _public_keys(ssh.get("authorized_keys"), resources)
     access_raw = _mapping(ssh.get("access"), "ssh.access")
+    _reject_extra(
+        access_raw,
+        {"password", "public_key", "password_totp"},
+        "ssh.access",
+    )
     password_axis = _axis_from_template(
         access_raw.get("password"),
         "ssh.access.password",
@@ -330,6 +421,8 @@ def _desired_identity(
 
     return _DesiredIdentity(
         username=username,
+        home=home,
+        primary_group=primary_group,
         shell=shell,
         groups=groups,
         sudo=sudo,
@@ -356,11 +449,20 @@ def _fingerprints(username: str) -> tuple[str, ...]:
 
 
 def _plan_state(username: str) -> _PlanState:
+    try:
+        user_entry = pwd.getpwnam(username)
+        primary_group = grp.getgrgid(user_entry.pw_gid).gr_name
+    except KeyError as exc:
+        raise IdentityUserHandlerError(
+            f"Cannot inspect destination account identity: {username}"
+        ) from exc
     pwd_state = password_state(username)
     totp = totp_state(username)
     policy = load_access_policy(username)
     return _PlanState(
         username=username,
+        home=user_entry.pw_dir,
+        primary_group=primary_group,
         shell=sshMng.getUserShell(username) or "",
         groups=get_user_groups(username),
         sudo_group=bool(sshMng.is_sudoer(username)),
@@ -497,6 +599,30 @@ def _differences(
     desired: _DesiredIdentity,
 ) -> tuple[str, ...]:
     differences: list[str] = []
+    if current.home != desired.home:
+        raise IdentityUserHandlerError(
+            f"Destination home {current.home!r} does not match template "
+            f"{desired.home!r}; home migration is not supported."
+        )
+    if current.primary_group != desired.primary_group:
+        raise IdentityUserHandlerError(
+            f"Destination primary group {current.primary_group!r} does not "
+            f"match template {desired.primary_group!r}; primary-group migration "
+            "is not supported."
+        )
+    if current.sudo_effective is None:
+        raise IdentityUserHandlerError(
+            "Cannot determine effective sudo state for destination user."
+        )
+    if (
+        desired.sudo is False
+        and current.sudo_effective is True
+        and not current.sudo_group
+    ):
+        raise IdentityUserHandlerError(
+            "Destination has external/effective sudo outside the managed sudo "
+            "group; remove it manually before applying a non-sudo template."
+        )
     if current.shell != desired.shell:
         differences.append("shell")
     missing_groups = sorted(set(desired.groups) - set(current.groups))
@@ -687,12 +813,16 @@ class IdentityUserHandler:
                 "dialout",
             )
 
-        if desired.sudo and not before.sudo_group:
+        if desired.sudo and before.sudo_effective is False:
             error = sshMng.add_sudo_privileges(desired.username)
             if error:
                 raise IdentityUserHandlerError("Cannot add sudo privilege.")
             runtime.sudo_added = True
-        elif not desired.sudo and before.sudo_group:
+        elif (
+            not desired.sudo
+            and before.sudo_effective is True
+            and before.sudo_group
+        ):
             error = sshMng.remove_sudo_privileges(desired.username)
             if error:
                 raise IdentityUserHandlerError("Cannot remove sudo privilege.")
