@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "commit_message": "Fix SSH risk for login-disabled sudo accounts",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/security_summary.py",
+      "old": "    if is_sudo and password_only_path and not totp_on:\n        if not key_path and not key_totp_path:\n            return \"CRIT\", \"sudo account is effectively password-only over SSH\"\n        return \"WARN\", \"sudo account has an SSH password path without required TOTP\"\n    if (\n        is_sudo\n        and not key_path\n        and not password_totp_path\n        and not key_totp_path\n    ):\n        return \"WARN\", \"sudo account has no verified secure SSH login path\"\n    if is_sudo and state.sudo_nopasswd_managed:\n        return \"WARN\", \"sudo NOPASSWD is enabled\"\n",
+      "new": "    if is_sudo and password_only_path and not totp_on:\n        if not key_path and not key_totp_path:\n            return \"CRIT\", \"sudo account is effectively password-only over SSH\"\n        return \"WARN\", \"sudo account has an SSH password path without required TOTP\"\n    if is_sudo and state.sudo_nopasswd_managed:\n        return \"WARN\", \"sudo NOPASSWD is enabled\"\n\n    password_credential_unavailable = (\n        state.password.locked is True\n        or state.password.has_password is False\n    )\n    if (\n        is_sudo\n        and state.authorized_keys == 0\n        and password_credential_unavailable\n        and interactive == \"no\"\n    ):\n        return \"OK\", \"SSH login unavailable: no active supported credentials\"\n\n    if (\n        is_sudo\n        and not key_path\n        and not password_totp_path\n        and not key_totp_path\n    ):\n        return \"WARN\", \"sudo account has no verified secure SSH login path\"\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security_hub.py",
+      "old": "    def test_enforced_totp_is_on_and_satisfies_keyboard_interactive(self):\n",
+      "new": "    def test_locked_sudo_without_keys_or_interactive_login_is_ok(self):\n        state = _state(\n            \"modbus_client_test\",\n            keys=0,\n            password=PasswordState(\"L\", True, True),\n            ssh=SshEffectiveConfig(\n                permit_root_login=\"\",\n                password_authentication=\"yes\",\n                pubkey_authentication=\"yes\",\n                kbd_interactive_authentication=\"no\",\n                authentication_methods=\"any\",\n            ),\n        )\n        summary = summarize_account(state)\n        self.assertEqual(summary.password_state, \"LOCK\")\n        self.assertEqual(summary.authorized_keys, 0)\n        self.assertEqual(summary.auth_compact, \"K:Y P:Y I:N M:any\")\n        self.assertEqual(summary.risk, \"OK\")\n        self.assertIn(\"no active supported credentials\", summary.risk_reason)\n\n    def test_secure_cidr_profile_with_managed_nopasswd_remains_warning(self):\n        state = _state(\n            \"dvestezar\",\n            keys=1,\n            password=PasswordState(\"P\", True, False),\n            totp=TotpState(True, True, True, True, True, True),\n            nopasswd=True,\n            ssh=SshEffectiveConfig(\n                permit_root_login=\"\",\n                password_authentication=\"no\",\n                pubkey_authentication=\"no\",\n                kbd_interactive_authentication=\"no\",\n                authentication_methods=\"any\",\n                use_pam=\"yes\",\n            ),\n        )\n        summary = summarize_account(\n            state,\n            totp_required=True,\n            source_restricted=True,\n            profile_secure=True,\n        )\n        self.assertEqual(summary.totp_state, \"ON\")\n        self.assertEqual(summary.risk, \"WARN\")\n        self.assertIn(\"NOPASSWD\", summary.risk_reason)\n\n    def test_enforced_totp_is_on_and_satisfies_keyboard_interactive(self):\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "`CRIT` means an actually unsafe login path, `WARN` means drift/unclear/operational state, `OK` means a verified secure profile, and `OK+` means every active login path of that secure profile is source/CIDR restricted.",
+      "new": "`CRIT` means an actually unsafe login path, `WARN` means drift/unclear/operational state, `OK` means a verified secure profile or a non-root admin with no active supported SSH credential path, and `OK+` means every active login path of that secure profile is source/CIDR restricted.",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/cs-CZ.py",
+      "old": "TXT_ADMIN_LEGEND_RISK_VALUE = \"CRIT=nebezpečná login cesta, WARN=drift/nejasnost/provozní varování, OK=bezpečný profil, OK+=bezpečný profil + CIDR omezení, UNK=neověřeno\"",
+      "new": "TXT_ADMIN_LEGEND_RISK_VALUE = \"CRIT=nebezpečná login cesta, WARN=drift/nejasnost/provozní varování, OK=bezpečný profil nebo bez aktivních SSH credentials, OK+=bezpečný profil + CIDR omezení, UNK=neověřeno\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/default.py",
+      "old": "TXT_ADMIN_LEGEND_RISK_VALUE = \"CRIT=unsafe login path, WARN=drift/unclear/operational warning, OK=secure profile, OK+=secure profile + CIDR restriction, UNK=not verified\"",
+      "new": "TXT_ADMIN_LEGEND_RISK_VALUE = \"CRIT=unsafe login path, WARN=drift/unclear/operational warning, OK=secure profile or no active SSH credentials, OK+=secure profile + CIDR restriction, UNK=not verified\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/cfg.py",
+      "old": "VERSION = \"2.25.8\"",
+      "new": "VERSION = \"2.25.9\"",
+      "expected": 1
+    },
+    {
+      "path": "release.json",
+      "old": "\"version\": \"2.25.8\"",
+      "new": "\"version\": \"2.25.9\"",
+      "expected": 1
+    },
+    {
+      "path": "readme.md",
+      "old": "v2.25.8",
+      "new": "v2.25.9",
+      "expected": 1
+    },
+    {
+      "path": "readme_en.md",
+      "old": "v2.25.8",
+      "new": "v2.25.9",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "# Changelog\n\n## v2.25.8\n",
+      "new": "# Changelog\n\n## v2.25.9\n\n- AUDIT non-root sudo účet bez aktivního `authorized_keys`, se zamčeným/neexistujícím Unix heslem a vypnutým keyboard-interactive se už nehlásí jako `WARN` jen proto, že nemá ověřenou SSH cestu. V SSH auditu jde o záměrně nedostupný účet, takže je `OK` s důvodem `SSH login unavailable: no active supported credentials`.\n- SAFE nejasné nebo rozbité přístupové cesty zůstávají `WARN`; existující klíč blokovaný sshd se tímto neschová. SysApps-managed `sudo NOPASSWD` zůstává `WARN` i u jinak bezpečného `OK/OK+` SSH profilu.\n- TEST regrese pokrývá reálný stav `modbus_client_test` (SUDO, Keys=0, Pwd=LOCK, K:Y P:Y I:N M:any) i zachování WARN pro bezpečný CIDR+TOTP profil se sudo NOPASSWD.\n\n## v2.25.8\n",
+      "expected": 1
+    }
+  ]
+}
