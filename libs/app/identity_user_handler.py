@@ -279,11 +279,10 @@ def _desired_identity(
             "Root is not managed by identity.user templates."
         )
     try:
-        user_entry = pwd.getpwnam(username)
-        destination_primary_group = grp.getgrgid(user_entry.pw_gid).gr_name
+        pwd.getpwnam(username)
     except KeyError as exc:
         raise IdentityUserHandlerError(
-            f"Destination system user/group does not exist: {username}"
+            f"Destination system user does not exist: {username}"
         ) from exc
 
     params = _mapping(operation.params, "identity params")
@@ -325,7 +324,7 @@ def _desired_identity(
         )
     groups = tuple(sorted({value.strip() for value in groups_raw if value.strip()}))
     reserved_groups = {
-        destination_primary_group,
+        primary_group,
         "sudo",
         "dialout",
         TOTP_GROUP,
