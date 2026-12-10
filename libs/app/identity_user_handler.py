@@ -516,6 +516,12 @@ def _differences(
                 "secret and effective PASSWORD+TOTP PAM binding; initialize it "
                 "with the SSH security wizard first."
             )
+    else:
+        if current.key_totp_enabled or current.password_totp_required:
+            raise IdentityUserHandlerError(
+                "Template expects TOTP off, but destination still has an active "
+                "TOTP binding. Disable/detach TOTP through the SSH security wizard first."
+            )
     return tuple(differences)
 
 
@@ -766,10 +772,13 @@ class IdentityUserHandler:
         ):
             attempt(
                 "password-lock",
-                lambda: (
-                    sshMng.lockSystemUserPwd(operation.subject)
-                    if before.password_locked
-                    else sshMng.unlockSystemUserPwd(operation.subject)
+                lambda: _raise_error(
+                    (
+                        sshMng.lockSystemUserPwd(operation.subject)
+                        if before.password_locked
+                        else sshMng.unlockSystemUserPwd(operation.subject)
+                    ),
+                    "password-lock",
                 ),
             )
 
