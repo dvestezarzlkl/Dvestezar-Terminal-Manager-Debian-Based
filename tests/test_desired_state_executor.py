@@ -62,6 +62,10 @@ class _StateHandler:
         self.events.append(f"snapshot:{operation.operation_id}")
         return self.state.get(operation.subject)
 
+    def precondition(self, operation, change, snapshot, *, context, resources):
+        self.events.append(f"precondition:{operation.operation_id}")
+        return snapshot == change.before
+
     def apply(self, operation, change, *, context, resources):
         self.events.append(f"apply:{operation.operation_id}")
         self.state[operation.subject] = change.after
@@ -112,6 +116,10 @@ class _MultiChangeHandler:
     def snapshot(self, operation, change, *, context, resources):
         self.events.append(f"snapshot:{change.subject}")
         return self.state.get(change.subject)
+
+    def precondition(self, operation, change, snapshot, *, context, resources):
+        self.events.append(f"precondition:{change.subject}")
+        return snapshot == change.before
 
     def apply(self, operation, change, *, context, resources):
         self.events.append(f"apply:{change.subject}")
@@ -231,6 +239,34 @@ class DesiredStateExecutorTests(unittest.TestCase):
         self.assertEqual(state["a"], "old")
         self.assertEqual(handler.events, [])
 
+    def test_precondition_change_aborts_before_mutation(self):
+        state = {"a": "old"}
+        handler = _StateHandler(state)
+        registry = HandlerRegistry()
+        registry.register(handler)
+        with tempfile.TemporaryDirectory() as tmp:
+            loaded = self._loaded(tmp)
+            report = build_plan_report(
+                loaded,
+                registry=registry,
+                device_id="host-a",
+            )
+            state["a"] = "changed-outside-executor"
+            with self.assertRaises(DesiredStatePolicyError):
+                apply_plan(
+                    report,
+                    registry=registry,
+                    policy=ApplyPolicy(),
+                    audit=JsonlAuditWriter(Path(tmp) / "audit.jsonl"),
+                    lock_path=Path(tmp) / "lock",
+                )
+
+        self.assertEqual(state["a"], "changed-outside-executor")
+        self.assertEqual(
+            handler.events,
+            ["snapshot:first", "precondition:first"],
+        )
+
     def test_apply_and_verify_write_redacted_audit(self):
         state = {"a": "old"}
         handler = _StateHandler(state)
@@ -257,7 +293,12 @@ class DesiredStateExecutorTests(unittest.TestCase):
         self.assertEqual(state["a"], "new-a")
         self.assertEqual(
             handler.events,
-            ["snapshot:first", "apply:first", "verify:first"],
+            [
+                "snapshot:first",
+                "precondition:first",
+                "apply:first",
+                "verify:first",
+            ],
         )
         self.assertIn('"status":"APPLYING"', audit_text)
         self.assertIn('"status":"APPLIED"', audit_text)
