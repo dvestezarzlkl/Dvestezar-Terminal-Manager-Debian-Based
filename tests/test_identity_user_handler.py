@@ -94,6 +94,8 @@ class IdentityUserHandlerTests(unittest.TestCase):
     def _state(self, **changes):
         values = {
             "username": "alice",
+            "home": "/home/alice",
+            "primary_group": "users",
             "shell": "/bin/bash",
             "groups": ("users",),
             "sudo_group": False,
@@ -130,6 +132,59 @@ class IdentityUserHandlerTests(unittest.TestCase):
         self.assertEqual(changes[0].risk, ChangeRisk.GUARDED)
         self.assertIn("shell", changes[0].reason)
         self.assertIn("groups+1", changes[0].reason)
+
+    def test_home_and_primary_group_are_prerequisites_not_mutations(self):
+        operation = self._operation()
+        with patch.object(handler.pwd, "getpwnam", return_value=SimpleNamespace()):
+            desired = handler._desired_identity(operation, ResourceStore())
+
+        with self.assertRaises(handler.IdentityUserHandlerError) as home_ctx:
+            handler._differences(
+                self._state(home="/srv/alice"),
+                desired,
+            )
+        self.assertIn("home migration is not supported", str(home_ctx.exception))
+
+        with self.assertRaises(handler.IdentityUserHandlerError) as group_ctx:
+            handler._differences(
+                self._state(primary_group="staff"),
+                desired,
+            )
+        self.assertIn(
+            "primary-group migration is not supported",
+            str(group_ctx.exception),
+        )
+
+    def test_generic_groups_cannot_bypass_policy_owned_groups(self):
+        operation = self._operation(
+            account={
+                "home": "/home/alice",
+                "shell": "/bin/bash",
+                "primary_group": "users",
+                "groups": {
+                    "mode": "ensure",
+                    "ensure": ["sudo"],
+                },
+            }
+        )
+        with patch.object(handler.pwd, "getpwnam", return_value=SimpleNamespace()):
+            with self.assertRaises(handler.IdentityUserHandlerError) as ctx:
+                handler._desired_identity(operation, ResourceStore())
+        self.assertIn("policy-owned group", str(ctx.exception))
+
+    def test_external_sudo_cannot_be_removed_implicitly(self):
+        operation = self._operation()
+        with patch.object(handler.pwd, "getpwnam", return_value=SimpleNamespace()):
+            desired = handler._desired_identity(operation, ResourceStore())
+        with self.assertRaises(handler.IdentityUserHandlerError) as ctx:
+            handler._differences(
+                self._state(
+                    sudo_group=False,
+                    sudo_effective=True,
+                ),
+                desired,
+            )
+        self.assertIn("external/effective sudo", str(ctx.exception))
 
     def test_totp_off_refuses_active_destination_binding(self):
         operation = self._operation()
