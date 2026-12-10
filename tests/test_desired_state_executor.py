@@ -14,6 +14,7 @@ from libs.JBLibs.desired_state import (
 from libs.app.desired_state_executor import (
     ApplyPolicy,
     DesiredStateApplyError,
+    DesiredStateAuditError,
     DesiredStatePolicyError,
     DesiredStateRunError,
     JsonlAuditWriter,
@@ -77,6 +78,59 @@ class _StateHandler:
             self.state.pop(operation.subject, None)
         else:
             self.state[operation.subject] = snapshot
+
+
+class _MultiChangeHandler:
+    capability = "demo"
+
+    def __init__(self, state: dict[str, object]) -> None:
+        self.state = state
+        self.events: list[str] = []
+
+    def plan(self, operation, *, context, resources):
+        return (
+            Change(
+                operation_id=operation.operation_id,
+                capability=operation.capability,
+                action=operation.action,
+                subject="a",
+                before=self.state.get("a"),
+                after="new-a",
+                changed=True,
+            ),
+            Change(
+                operation_id=operation.operation_id,
+                capability=operation.capability,
+                action=operation.action,
+                subject="b",
+                before=self.state.get("b"),
+                after="new-b",
+                changed=True,
+            ),
+        )
+
+    def snapshot(self, operation, change, *, context, resources):
+        self.events.append(f"snapshot:{change.subject}")
+        return self.state.get(change.subject)
+
+    def apply(self, operation, change, *, context, resources):
+        self.events.append(f"apply:{change.subject}")
+        self.state[change.subject] = change.after
+
+    def verify(self, operation, change, *, context, resources):
+        self.events.append(f"verify:{change.subject}")
+        return change.subject != "b"
+
+    def rollback(self, operation, change, snapshot, *, context, resources):
+        self.events.append(f"rollback:{change.subject}")
+        self.state[change.subject] = snapshot
+
+
+class _FailFinalAudit(JsonlAuditWriter):
+    def write(self, record):
+        if record.get("status") == "APPLIED":
+            raise DesiredStateAuditError("simulated final audit failure")
+        super().write(record)
 
 
 class _PlanOnlyHandler:
@@ -250,6 +304,60 @@ class DesiredStateExecutorTests(unittest.TestCase):
             handler.events[-2:],
             ["rollback:second", "rollback:first"],
         )
+        self.assertIn('"status":"ROLLED_BACK"', audit_text)
+
+    def test_multiple_changes_from_one_operation_rollback_independently(self):
+        state = {"a": "old-a", "b": "old-b"}
+        handler = _MultiChangeHandler(state)
+        registry = HandlerRegistry()
+        registry.register(handler)
+        with tempfile.TemporaryDirectory() as tmp:
+            loaded = self._loaded(tmp)
+            report = build_plan_report(
+                loaded,
+                registry=registry,
+                device_id="host-a",
+            )
+            with self.assertRaises(DesiredStateApplyError):
+                apply_plan(
+                    report,
+                    registry=registry,
+                    policy=ApplyPolicy(),
+                    audit=JsonlAuditWriter(Path(tmp) / "audit.jsonl"),
+                    lock_path=Path(tmp) / "lock",
+                )
+
+        self.assertEqual(state, {"a": "old-a", "b": "old-b"})
+        self.assertEqual(
+            handler.events[-2:],
+            ["rollback:b", "rollback:a"],
+        )
+
+    def test_final_audit_failure_rolls_back_verified_mutation(self):
+        state = {"a": "old"}
+        handler = _StateHandler(state)
+        registry = HandlerRegistry()
+        registry.register(handler)
+        with tempfile.TemporaryDirectory() as tmp:
+            loaded = self._loaded(tmp)
+            report = build_plan_report(
+                loaded,
+                registry=registry,
+                device_id="host-a",
+            )
+            audit_path = Path(tmp) / "audit.jsonl"
+            with self.assertRaises(DesiredStateApplyError):
+                apply_plan(
+                    report,
+                    registry=registry,
+                    policy=ApplyPolicy(),
+                    audit=_FailFinalAudit(audit_path),
+                    lock_path=Path(tmp) / "lock",
+                )
+            audit_text = audit_path.read_text(encoding="utf-8")
+
+        self.assertEqual(state["a"], "old")
+        self.assertIn("rollback:first", handler.events)
         self.assertIn('"status":"ROLLED_BACK"', audit_text)
 
     def test_execution_contract_is_checked_before_mutation(self):
