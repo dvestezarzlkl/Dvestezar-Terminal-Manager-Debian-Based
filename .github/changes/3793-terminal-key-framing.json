@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "commit_message": "SysApps 2.25.8: shared terminal key framing and SFTP consumer regression (#3793)",
+  "replacements": [
+    {
+      "path": "libs/app/cfg.py",
+      "old": "VERSION = \"2.25.7\"",
+      "new": "VERSION = \"2.25.8\"",
+      "expected": 1
+    },
+    {
+      "path": "release.json",
+      "old": "\"version\": \"2.25.7\"",
+      "new": "\"version\": \"2.25.8\"",
+      "expected": 1
+    },
+    {
+      "path": "readme.md",
+      "old": "\nv2.25.7\n",
+      "new": "\nv2.25.8\n",
+      "expected": 1
+    },
+    {
+      "path": "readme_en.md",
+      "old": "\nv2.25.7\n",
+      "new": "\nv2.25.8\n",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "## v2.25.7\n",
+      "new": "## v2.25.8\n\n- FIX JBLibs 1.2.53: rychlé opakované šipky přes SSH se dekódují jako samostatné ANSI CSI/SS3 klávesy; neznámé nebo nedokončené escape sekvence neresetují výběr ani neopouštějí menu. Samostatný ESC má omezené rozlišovací okno 350 ms, kompletní šipka nečeká.\n- TEST reálný pseudo-terminál a rychlý výběr v existujícím SFTP menu; změna je společná pro všechny c_menu nabídky.\n\n## v2.25.7\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_menu_mail_feedback.py",
+      "old": "    def test_sftp_template_user_navigation_and_delete_guard_refresh(self):\n",
+      "new": "    def test_sftp_template_overview_rapid_arrows_enter_existing_detail(self):\n        from libs.JBLibs import c_menu as c_menu_module, term as term_module\n\n        main = sftp_menu.menu()\n        main.cfg = {\n            \"users\": [],\n            \"mountpointTemplates\": {\"webdev\": {\"mounts\": {}}},\n        }\n        main.changed = False\n        overview = sftp_template_menu.m_mountpoint_templates(main)\n\n        def refresh(*args):\n            if overview.menuRecycle:\n                overview.onShowMenu()\n            if overview._selectedItem is None:\n                overview.nextItem()\n            return True\n\n        # The real c_menu.run and real getKey see both arrows back-to-back.\n        # Enter must open the first template, not select another command.\n        stream = list(\"\\x1b[B\\x1b[B\\r\\x1b\") + [False]\n        with (\n            patch.object(overview, \"run_refresh\", side_effect=refresh),\n            patch.object(term_module, \"getK\", side_effect=stream),\n            patch.object(term_module, \"set_nonBlocking_terminal_input\"),\n            patch.object(term_module, \"reset_and_restore_terminal\"),\n            patch.object(c_menu_module, \"sleep\"),\n            patch.object(c_menu_module, \"cls\"),\n            patch.object(sftp_template_menu.m_mountpoint_template, \"run\", autospec=True, return_value=None) as detail,\n        ):\n            overview.run()\n        detail.assert_called_once()\n        self.assertEqual(detail.call_args.args[0].template_name, \"webdev\")\n        self.assertFalse(main.changed)\n\n    def test_sftp_template_user_navigation_and_delete_guard_refresh(self):\n",
+      "expected": 1
+    }
+  ]
+}
