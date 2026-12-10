@@ -78,7 +78,14 @@ class menu_user_template_preview(ssh_menu):
         return raw, ""
 
     def _machine_id(self) -> str:
-        machine_id = str(getattr(cfg.machineInfo, "machine_id", "") or "").strip()
+        machine_id = str(
+            getattr(
+                getattr(cfg, "machineInfo", None),
+                "machine_id",
+                "",
+            )
+            or ""
+        ).strip()
         if not machine_id:
             raise IdentityUserTemplateError(
                 TXT_IDENTITY_TEMPLATE_MACHINE_ID_MISSING
@@ -128,7 +135,14 @@ class menu_user_template_preview(ssh_menu):
         exported = self._export()
         stored, stored_error = self._stored()
         path = self._stored_path()
-        machine_id = str(getattr(cfg.machineInfo, "machine_id", "") or "").strip()
+        machine_id = str(
+            getattr(
+                getattr(cfg, "machineInfo", None),
+                "machine_id",
+                "",
+            )
+            or ""
+        ).strip()
 
         if exported is None:
             portable_text = TXT_IDENTITY_TEMPLATE_UNAVAILABLE
