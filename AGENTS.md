@@ -10,6 +10,7 @@
 - Hlavní repozitář a `dvestezarzlkl/JBLibs-python` používají pro společnou práci cílovou větev `main`.
 - Obecně použitelná funkčnost patří do `JBLibs-python`; následně aktualizuj odkaz submodulu `libs/JBLibs` v tomto repozitáři.
 - Desired-State architektura má pevnou hranici: reusable parser/typed model/target matching/resources/handler registry/Plan-diff core patří do `JBLibs-python/desired_state`; `sys_apps` vlastní host orchestration, guarded Apply/verify/rollback/audit, Hub distribuci a konkrétní capability handlery. Hub nesmí Desired-State degradovat na vzdálený shell. Historický `cfg_agent_executor` je pouze legacy vstup/reference a jeho opcodes se překládají explicitně do typed modelu.
+- SysApps Desired-State executor nesmí mít univerzální shell/command handler. Každá mutující capability musí být explicitně registrovaný typed handler se snapshot/apply/verify/rollback kontraktem. Veřejný plan/audit nesmí serializovat operation params ani Change before/after; secrets patří za external resource reference. Guarded/destructive změny vyžadují explicitní policy gate, Apply používá vlastní headless flock a selhání verify nebo finálního auditního zápisu musí vyvolat reverse rollback. Dokud není první production capability hotová, CLI vystavuje pouze validate/inspect/plan a žádný Apply.
 
 ## runtime prostředí, lokální data a testy
 

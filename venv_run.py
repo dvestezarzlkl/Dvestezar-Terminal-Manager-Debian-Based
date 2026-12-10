@@ -24,6 +24,13 @@ if "--sftp-cifs-reconcile" in sys.argv[1:]:
     from libs.app.menus.app_33_sftpmanagr.cifs_reconcile import main as cifs_reconcile_main
     sys.exit(cifs_reconcile_main())
 
+# Desired-State validation/inspection/planning is headless and must not
+# initialize the interactive terminal/menu stack. Apply is intentionally
+# not exposed here until concrete capability handlers own guarded mutation.
+if sys.argv[1:2] == ["desired-state"]:
+    from libs.app.desired_state_headless import main as desired_state_headless_main
+    sys.exit(desired_state_headless_main(sys.argv[2:]))
+
 from time import perf_counter
 
 from libs.app.runtime_flags import (

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- DEV Desired-State host executor navazuje na JBLibs 1.2.55: bezpečné načtení dokumentu + SHA-256, redacted inspect/plan, risk gate, dedikovaný headless flock, snapshot/apply/verify/reverse-rollback kontrakt a JSONL audit bez params/before/after. Produkční registry zatím neobsahuje mutující capability a CLI záměrně vystavuje jen `validate`, `inspect` a `plan`.
+- SAFETY žádný generic shell/command handler; neznámé capability failují. Guarded/destructive Change vyžaduje explicitní povolení a selhání verify nebo finálního auditního zápisu vrací aplikované změny reverse rollbackem.
+
 ## v2.25.9
 
 - AUDIT non-root sudo účet bez aktivního `authorized_keys`, se zamčeným/neexistujícím Unix heslem a vypnutým keyboard-interactive se už nehlásí jako `WARN` jen proto, že nemá ověřenou SSH cestu. V SSH auditu jde o záměrně nedostupný účet, takže je `OK` s důvodem `SSH login unavailable: no active supported credentials`.
