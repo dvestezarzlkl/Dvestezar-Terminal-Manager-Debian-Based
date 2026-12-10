@@ -110,5 +110,5 @@ jobs:
           jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
           assert re.search(r'^VERSION = "2.25.9"$', cfg, re.M)
           assert re.search(r'_VERSION_: str = "1.5.0"', menu)
-          assert re.search(r'^__version__ = "1.2.54"$', jblibs, re.M)
+          assert re.search(r'^__version__ = "1.2.55"$', jblibs, re.M)
           PY

@@ -9,6 +9,7 @@
 - Chat není jediná historie práce. Nové trvalé rozhodnutí nebo technický kontext zapisuj do AI Memory, aktuální rozpracovaný bod do Workstate/Cowork a změny task stavu do Redmine.
 - Hlavní repozitář a `dvestezarzlkl/JBLibs-python` používají pro společnou práci cílovou větev `main`.
 - Obecně použitelná funkčnost patří do `JBLibs-python`; následně aktualizuj odkaz submodulu `libs/JBLibs` v tomto repozitáři.
+- Desired-State architektura má pevnou hranici: reusable parser/typed model/target matching/resources/handler registry/Plan-diff core patří do `JBLibs-python/desired_state`; `sys_apps` vlastní host orchestration, guarded Apply/verify/rollback/audit, Hub distribuci a konkrétní capability handlery. Hub nesmí Desired-State degradovat na vzdálený shell. Historický `cfg_agent_executor` je pouze legacy vstup/reference a jeho opcodes se překládají explicitně do typed modelu.
 
 ## runtime prostředí, lokální data a testy
 
