@@ -523,6 +523,29 @@ def _differences(
         differences.append("authorized-keys")
     if current.access != desired.access or current.access_status != "effective":
         differences.append("ssh-access")
+
+    # Guard the effective post-apply login surface before any mutation. Password
+    # secrets are keep-local, so a template with no source password never
+    # deletes a destination password hash; otherwise the exported lock state is
+    # authoritative. Public keys are additive, so existing destination keys
+    # remain usable when the target policy permits them.
+    final_has_password = bool(current.password_has_hash)
+    final_locked = current.password_locked
+    if desired.password_has_hash and desired.password_locked is not None:
+        final_locked = desired.password_locked
+    password_path = (
+        desired.access.password.mode != MODE_OFF
+        and final_has_password
+        and final_locked is False
+    )
+    key_path = (
+        desired.access.public_key.mode != MODE_OFF
+        and bool(set(current.key_fingerprints) | desired_fps)
+    )
+    if not password_path and not key_path:
+        raise IdentityUserHandlerError(
+            "Identity template would leave no supported SSH login path."
+        )
     if desired.totp_mode == "password+totp":
         if current.key_totp_enabled:
             raise IdentityUserHandlerError(
