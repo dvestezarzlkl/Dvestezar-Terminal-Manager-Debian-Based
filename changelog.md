@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- DEV SSH user detail now includes a read-only recent-login view backed by JBLibs 1.2.56. It shows normalized successful login time, source IP/port and authentication method without exposing raw auth/journal lines or key fingerprints; collection runs only when opening the history submenu.
 - DEV Desired-State host executor navazuje na JBLibs 1.2.55: bezpečné načtení dokumentu + SHA-256, redacted inspect/plan, risk gate, dedikovaný headless flock, snapshot/precondition/apply/verify/reverse-rollback kontrakt a JSONL audit bez params/before/after. Produkční registry zatím neobsahuje mutující capability a CLI záměrně vystavuje jen `validate`, `inspect` a `plan`.
 - SAFETY žádný generic shell/command handler; neznámé capability failují. Guarded/destructive Change vyžaduje explicitní povolení, precondition pod lockem chrání proti stale preview/TOCTOU a selhání verify nebo finálního auditního zápisu vrací aplikované změny reverse rollbackem. Audit ukládá typ chyby, ne libovolný handler exception text.
 
