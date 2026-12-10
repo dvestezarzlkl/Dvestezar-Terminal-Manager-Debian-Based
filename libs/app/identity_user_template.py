@@ -480,14 +480,30 @@ def template_path(
     return directory / f"{name}.json"
 
 
-def save_user_template(
-    exported: UserTemplateExport,
+def template_username(
+    raw: Mapping[str, Any],
+    *,
+    require_portable: bool = True,
+) -> str:
+    username, _ = _validate_template_raw(
+        raw,
+        require_portable=require_portable,
+    )
+    return username
+
+
+def save_user_template_document(
+    raw: Mapping[str, Any],
     *,
     path: Path | None = None,
+    require_portable: bool = True,
 ) -> Path:
-    """Persist an inert template atomically as root-owned local state."""
-    _validate_template_raw(exported.document, require_portable=False)
-    target = path or template_path(exported.username)
+    """Persist one validated inert template atomically as root-owned local state."""
+    username, _ = _validate_template_raw(
+        raw,
+        require_portable=require_portable,
+    )
+    target = path or template_path(username)
     parent = target.parent
     try:
         parent.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -499,14 +515,33 @@ def save_user_template(
     if stat.S_ISLNK(parent_stat.st_mode) or not stat.S_ISDIR(parent_stat.st_mode):
         raise IdentityUserTemplateError("Unsafe identity template directory.")
     try:
-        if target.is_symlink():
-            raise IdentityUserTemplateError("Refusing symlink template target.")
+        target_stat = target.lstat()
+    except FileNotFoundError:
+        target_stat = None
     except OSError as exc:
         raise IdentityUserTemplateError(
             f"Cannot inspect identity template target: {type(exc).__name__}"
         ) from exc
+    if target_stat is not None and (
+        stat.S_ISLNK(target_stat.st_mode)
+        or not stat.S_ISREG(target_stat.st_mode)
+    ):
+        raise IdentityUserTemplateError("Refusing unsafe template target.")
 
-    payload = exported.to_json().encode("utf-8")
+    try:
+        payload = (
+            json.dumps(
+                raw,
+                indent=2,
+                sort_keys=True,
+                ensure_ascii=False,
+            )
+            + "\n"
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise IdentityUserTemplateError(
+            "Identity template is not JSON serializable."
+        ) from exc
     if len(payload) > MAX_TEMPLATE_BYTES:
         raise IdentityUserTemplateError("Identity template is too large.")
 
@@ -553,6 +588,18 @@ def save_user_template(
                 pass
     return target
 
+
+def save_user_template(
+    exported: UserTemplateExport,
+    *,
+    path: Path | None = None,
+) -> Path:
+    """Persist an exported template, including non-portable diagnostic exports."""
+    return save_user_template_document(
+        exported.document,
+        path=path,
+        require_portable=False,
+    )
 
 def load_user_template(
     path: Path,
