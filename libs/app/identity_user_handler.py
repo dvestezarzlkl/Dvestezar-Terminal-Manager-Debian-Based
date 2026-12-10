@@ -657,14 +657,15 @@ class IdentityUserHandler:
                 raise IdentityUserHandlerError("Cannot remove sudo privilege.")
             runtime.sudo_removed = True
 
-        error = sshMng.enforce_sudo_nopasswd(
-            desired.username,
-            desired.sudo_nopasswd,
-        )
-        if error:
-            raise IdentityUserHandlerError(
-                "Cannot update managed sudo NOPASSWD policy."
+        if before.sudo_nopasswd != desired.sudo_nopasswd:
+            error = sshMng.enforce_sudo_nopasswd(
+                desired.username,
+                desired.sudo_nopasswd,
             )
+            if error:
+                raise IdentityUserHandlerError(
+                    "Cannot update managed sudo NOPASSWD policy."
+                )
 
         if before.shell != desired.shell:
             error = sshMng.setUserShell(
@@ -679,7 +680,11 @@ class IdentityUserHandler:
             desired.public_keys,
         )
 
-        if desired.password_has_hash and desired.password_locked is not None:
+        if (
+            desired.password_has_hash
+            and desired.password_locked is not None
+            and before.password_locked != desired.password_locked
+        ):
             if desired.password_locked:
                 error = sshMng.lockSystemUserPwd(desired.username)
             else:
@@ -689,25 +694,26 @@ class IdentityUserHandler:
                     "Cannot update Unix password lock state."
                 )
 
-        result = apply_policy(
-            desired.username,
-            desired.access,
-            paths=self.access_paths,
-            acknowledge=self.acknowledge if access_change else None,
-        )
-        if result.status == "ROLLED_BACK":
-            raise IdentityUserHandlerError(
-                "SSH access policy acknowledgement timed out and was rolled back."
+        if access_change:
+            result = apply_policy(
+                desired.username,
+                desired.access,
+                paths=self.access_paths,
+                acknowledge=self.acknowledge,
             )
-        if result.status == "APPLIED":
-            runtime.access_backup = result.backup
+            if result.status == "ROLLED_BACK":
+                raise IdentityUserHandlerError(
+                    "SSH access policy acknowledgement timed out and was rolled back."
+                )
+            if result.status == "APPLIED":
+                runtime.access_backup = result.backup
 
-        # Persist desired policy only after the live backend has completed.
-        save_access_policy(
-            desired.username,
-            desired.access,
-            self.access_paths,
-        )
+            # Persist desired policy only after the live backend has completed.
+            save_access_policy(
+                desired.username,
+                desired.access,
+                self.access_paths,
+            )
 
     def verify(
         self,
