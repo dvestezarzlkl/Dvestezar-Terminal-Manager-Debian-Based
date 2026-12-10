@@ -123,7 +123,7 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
             self.assertEqual(menuBoss._get_menu_version(menu_cls), menu_cls._VERSION_)
         self.assertEqual(node_red_menu.menu._VERSION_, "1.1.0")
         self.assertEqual(ssh_menu.menu._VERSION_, "1.5.0")
-        self.assertEqual(sftp_menu.menu._VERSION_, "1.3.10")
+        self.assertEqual(sftp_menu.menu._VERSION_, "1.3.11")
 
     def test_global_host_context_uses_fqdn_and_home_avoids_duplicate(self):
         original = menuBoss.c_menu.globalTitle
@@ -228,6 +228,69 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         self.assertFalse(cfg["users"][0]["pointsSet"]["docs"]["rw"])
         self.assertTrue(sftp_hlp.get_mountpointReadOnlyStatus(cfg, "alice", "docs"))
         self.assertTrue(main_menu.changed)
+
+    def test_sftp_template_user_navigation_and_delete_guard_refresh(self):
+        main = sftp_menu.menu()
+        main.cfg = {
+            "users": [{"sftpuser": "developer", "mountTemplates": ["webdev"], "sftpmounts": {}, "sftpcerts": []}],
+            "mountpointTemplates": {"webdev": {"mounts": {}}},
+        }
+        main.changed = False
+        overview = sftp_template_menu.m_mountpoint_templates(main)
+        overview.onShowMenu()
+        entry = next(item for item in overview.menu if getattr(item, "choice", None) == "1")
+        self.assertEqual(entry.atRight, sftp_template_menu.TXT_SFTP_MENU_TEMPLATE_COUNTS.format(mounts=0, users=1))
+        detail = entry.onSelect
+        detail.onShowMenu()
+        delete_item = next(item for item in detail.menu if getattr(item, "choice", None) == "d")
+        self.assertFalse(delete_item.enabled)
+        with patch.object(sftp_template_menu, "confirm") as confirmation:
+            self.assertTrue(detail.delete_this_template(delete_item).err)
+            confirmation.assert_not_called()
+        self.assertFalse(main.changed)
+        users_item = next(item for item in detail.menu if getattr(item, "choice", None) == "u")
+        self.assertEqual(users_item.atRight, sftp_template_menu.TXT_SFTP_MENU_QTY.format(count=1))
+        users_menu = users_item.onSelect
+        users_menu.onShowMenu()
+        link = next(item for item in users_menu.menu if getattr(item, "choice", None) == "1")
+        self.assertIsInstance(link.onSelect, sftp_menu.m_user)
+        self.assertIs(link.onSelect.mainMenu, main)
+        self.assertEqual(link.onSelect.username, "developer")
+        user_menu = link.onSelect
+        user_menu.onEnterMenu()
+        user_menu.onShowMenu()
+        assigned = next(item for item in user_menu.menu if getattr(item, "choice", None) == "t").onSelect
+        assigned.onShowMenu()
+        toggle = next(item for item in assigned.menu if getattr(item, "choice", None) == "1")
+        with patch.object(sftp_template_menu, "confirm", return_value=True):
+            self.assertFalse(assigned.toggle_template(toggle).err)
+        users_menu.onShowMenu()
+        self.assertFalse(any(getattr(item, "choice", None) == "1" for item in users_menu.menu))
+        detail.onShowMenu()
+        self.assertTrue(next(item for item in detail.menu if getattr(item, "choice", None) == "d").enabled)
+        self.assertEqual(next(item for item in detail.menu if getattr(item, "choice", None) == "u").atRight,
+                         sftp_template_menu.TXT_SFTP_MENU_QTY.format(count=0))
+        overview.onShowMenu()
+        self.assertEqual(next(item for item in overview.menu if getattr(item, "choice", None) == "1").atRight,
+                         sftp_template_menu.TXT_SFTP_MENU_TEMPLATE_COUNTS.format(mounts=0, users=0))
+        self.assertTrue(main.changed)
+
+    def test_sftp_template_rename_menu_cancel_noop_and_success(self):
+        cfg = {"users": [], "mountpointTemplates": {"webdev": {"mounts": {}}, "existing": {"mounts": {}}}}
+        main = SimpleNamespace(cfg=cfg, changed=False, basicTitle=lambda **kwargs: None)
+        detail = sftp_template_menu.m_mountpoint_template("webdev", main)
+        for name in (None, "webdev", "existing"):
+            with patch.object(sftp_template_menu, "get_input", return_value=name):
+                detail.rename_this_template(SimpleNamespace())
+            self.assertFalse(main.changed)
+            self.assertEqual(detail.template_name, "webdev")
+        with patch.object(sftp_template_menu, "get_input", return_value="renamed"):
+            result = detail.rename_this_template(SimpleNamespace())
+        self.assertFalse(result.err)
+        self.assertTrue(main.changed)
+        self.assertEqual(detail.template_name, "renamed")
+        self.assertIn("renamed", cfg["mountpointTemplates"])
+        self.assertNotIn("webdev", cfg["mountpointTemplates"])
 
     def test_sftp_template_mountpoint_add_normalizes_selectdir_path(self):
         cfg = {"users": [], "mountpointTemplates": {"webs_dev": {"mounts": {}}}}

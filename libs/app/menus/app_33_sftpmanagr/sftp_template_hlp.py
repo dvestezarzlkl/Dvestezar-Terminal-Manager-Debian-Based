@@ -47,6 +47,71 @@ def create_template(cfg: Dict, template_name: str) -> bool:
     return True
 
 
+def _template_reference_rows(cfg: Dict, template_name: str) -> Optional[List[Dict]]:
+    """Find every assignment, or return None for malformed reference data."""
+    users = cfg.get("users", [])
+    if not isinstance(users, list):
+        return None
+    rows = []
+    for user in users:
+        if not isinstance(user, dict):
+            return None
+        assigned = user.get("mountTemplates")
+        if assigned is None:
+            continue
+        if not isinstance(assigned, list) or any(not isinstance(name, str) for name in assigned):
+            return None
+        if template_name in assigned:
+            rows.append(user)
+    return rows
+
+
+def template_users(cfg: Dict, template_name: str) -> List[str]:
+    """Unique usernames referencing a template, including disabled mounts."""
+    rows = _template_reference_rows(cfg, template_name) or []
+    return sorted(
+        {user["sftpuser"] for user in rows if isinstance(user.get("sftpuser"), str) and user["sftpuser"]},
+        key=lambda name: (name.lower(), name),
+    )
+
+
+def template_in_use(cfg: Dict, template_name: str) -> bool:
+    """Fail closed if references cannot be safely inspected."""
+    rows = _template_reference_rows(cfg, template_name)
+    return rows is None or bool(rows)
+
+
+def rename_template(cfg: Dict, template_name: str, new_name: str) -> bool:
+    """Rename only the template key and user references, preserving IDs and overrides."""
+    if not isinstance(new_name, str) or len(new_name) > 64 or not SAFE_NAME_RGX.fullmatch(new_name):
+        return False
+    templates = cfg.get("mountpointTemplates", {})
+    if not isinstance(templates, dict) or find_template(cfg, template_name) is None:
+        return False
+    rows = _template_reference_rows(cfg, template_name)
+    if rows is None:
+        return False
+    if new_name == template_name:
+        return True
+    # A dangling reference to the new name must not become an implicit assignment.
+    if new_name in templates or template_in_use(cfg, new_name):
+        return False
+    renamed = {new_name if name == template_name else name: row for name, row in templates.items()}
+    staged_cfg = dict(cfg, mountpointTemplates=renamed)
+    updates = []
+    for user in rows:
+        assigned = [new_name if name == template_name else name for name in user["mountTemplates"]]
+        _, errors = resolve_mountpoint_records(staged_cfg, dict(user, mountTemplates=assigned))
+        if errors:
+            return False
+        updates.append((user, assigned))
+    # No mutation before all affected users have passed resolution.
+    cfg["mountpointTemplates"] = renamed
+    for user, assigned in updates:
+        user["mountTemplates"] = assigned
+    return True
+
+
 def _template_mount_ids(template: Optional[Dict]) -> List[str]:
     if not isinstance(template, dict):
         return []
@@ -70,17 +135,16 @@ def delete_template(cfg: Dict, template_name: str) -> bool:
     templates = cfg.get("mountpointTemplates", {})
     if not isinstance(templates, dict) or template_name not in templates:
         return False
+    if template_in_use(cfg, template_name):
+        return False
     mount_ids = _template_mount_ids(templates.get(template_name))
     del templates[template_name]
+    # Only an unassigned template may be removed; prune orphan overrides without
+    # changing any user's assignments or access to remaining templates.
+    remaining_ids = _all_template_mount_ids(cfg)
+    removed_ids = [mount_id for mount_id in mount_ids if mount_id not in remaining_ids]
     for user in cfg.get("users", []):
-        if not isinstance(user, dict):
-            continue
-        assigned = user.get("mountTemplates")
-        if isinstance(assigned, list):
-            user["mountTemplates"] = [name for name in assigned if name != template_name]
-            if not user["mountTemplates"]:
-                user.pop("mountTemplates", None)
-        _prune_user_template_overrides(user, mount_ids)
+        _prune_user_template_overrides(user, removed_ids)
     return True
 
 

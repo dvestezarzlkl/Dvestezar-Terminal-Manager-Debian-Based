@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.25.7
+
+- ADD SFTP Manager 1.3.11: přejmenování šablony zachovává stabilní mountpoint ID, individuální oprávnění a aktualizuje všechny uživatelské reference.
+- SAFE používanou šablonu nelze smazat ani přes helper; uživatel ji musí nejprve explicitně odebrat.
+- UX přehled šablon ukazuje počet mountpointů a přiřazených uživatelů; z detailu šablony lze přes existující c_menu přejít do správy konkrétního uživatele a zpět bez ztráty pending konfigurace.
+
 ## v2.25.6
 
 - FIX Ubuntu 18.04/systemd 237: `jb-sftp-cifs-reconcile.service` je čistý `Type=oneshot` bez systemd `Restart=`; bounded retry se přesunul do headless boot příkazu nad stejným JBLibs 1.2.52 reconcile. Tím se zachovává jedna mount logika a service projde legacy parserem.

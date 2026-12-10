@@ -103,6 +103,8 @@ Doporučené je pole `users`.
 
 ### Mountpoint šablony
 
+Přehled šablon ukazuje počet definovaných mountpointů a počet jedinečných přiřazených uživatelů. V detailu šablony lze pomocí `r` změnit název: mění se klíč `mountpointTemplates` a reference `mountTemplates`, nikoliv stabilní ID, individuální `templatePoints`, cesty nebo efektivní přístupy. Volba `u` zobrazí uživatele, kteří šablonu používají, a otevře jejich běžný detail přes standardní submenu; ESC se vrátí na seznam. Používanou šablonu nelze smazat, ani když jsou všechny její mountpointy vypnuté. Nejprve je nutné explicitně odebrat přiřazení u každého uživatele. Všechny tyto změny zůstávají v pending konfiguraci až do standardního Apply.
+
 Root může obsahovat `mountpointTemplates`. Každá šablona drží mountpointy pod stabilním interním ID a je source-of-truth pro jejich label a cestu. Uživatel drží pouze přiřazení šablony a své `enabled`/`rw` overrides. Kolize výsledného labelu mezi lokálními nebo template mountpointy je chyba a Apply se bezpečně zastaví.
 
 ```jsonc

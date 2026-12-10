@@ -23,8 +23,11 @@ from .sftp_template_hlp import (
     find_template,
     list_template_mounts,
     list_templates,
+    rename_template,
     set_template_mountpoint_label,
     set_template_mountpoint_path,
+    template_in_use,
+    template_users,
     unassign_template,
 )
 
@@ -68,7 +71,9 @@ class m_mountpoint_templates(c_menu):
                     text_color(name, en_color.YELLOW),
                     str(idx),
                     m_mountpoint_template(name, self.mainMenu),
-                    atRight=TXT_SFTP_MENU_QTY.format(count=count),
+                    atRight=TXT_SFTP_MENU_TEMPLATE_COUNTS.format(
+                        mounts=count, users=len(template_users(self.cfg, name))
+                    ),
                 )
             )
 
@@ -146,6 +151,8 @@ class m_mountpoint_template(c_menu):
             add=TXT_SFTP_MENU_SECTION_TEMPLATE_DETAIL.format(name=self.template_name),
             username=None,
         )
+        users = template_users(self.cfg, self.template_name)
+        in_use = template_in_use(self.cfg, self.template_name)
         self.menu = [
             c_menu_title_label(
                 text_color(
@@ -159,9 +166,24 @@ class m_mountpoint_template(c_menu):
                 self.add_mountpoint,
             ),
             c_menu_item(
-                text_color(TXT_SFTP_MENU_TEMPLATE_DELETE, en_color.BRIGHT_RED),
+                text_color(TXT_SFTP_MENU_TEMPLATE_RENAME, en_color.BRIGHT_YELLOW),
+                "r",
+                self.rename_this_template,
+            ),
+            c_menu_item(
+                text_color(TXT_SFTP_MENU_TEMPLATE_USERS, en_color.BRIGHT_CYAN),
+                "u",
+                m_template_users(self.template_name, self.mainMenu),
+                atRight=TXT_SFTP_MENU_QTY.format(count=len(users)),
+            ),
+            c_menu_item(
+                text_color(
+                    TXT_SFTP_MENU_TEMPLATE_DELETE_BLOCKED if in_use else TXT_SFTP_MENU_TEMPLATE_DELETE,
+                    en_color.BRIGHT_RED,
+                ),
                 "d",
                 self.delete_this_template,
+                enabled=not in_use,
             ),
             None,
         ]
@@ -254,13 +276,67 @@ class m_mountpoint_template(c_menu):
         self.mainMenu.changed = True
         return onSelReturn(ok=TXT_SFTP_MENU_MOUNTPOINT_PATH_UPDATED.format(path=target))
 
+    def rename_this_template(self, selItem: c_menu_item) -> Optional[onSelReturn]:
+        old_name = self.template_name
+        name = get_input(
+            TXT_SFTP_MENU_TEMPLATE_ENTER_NEW_NAME.format(name=old_name),
+            rgx=r"^[a-zA-Z0-9._\-]+$",
+            maxLen=64,
+            errTx=TXT_SFTP_MENU_TEMPLATE_INVALID_NAME,
+        )
+        if not name:
+            return onSelReturn().errRet(TXT_SFTP_MENU_OPERATION_CANCELLED)
+        if name == old_name:
+            return onSelReturn(ok=TXT_SFTP_MENU_TEMPLATE_NAME_UNCHANGED)
+        if not rename_template(self.cfg, old_name, name):
+            return onSelReturn().errRet(TXT_SFTP_MENU_TEMPLATE_RENAME_FAILED.format(name=name))
+        self.template_name = name
+        self.mainMenu.changed = True
+        return onSelReturn(ok=TXT_SFTP_MENU_TEMPLATE_RENAMED.format(old=old_name, name=name))
+
     def delete_this_template(self, selItem: c_menu_item) -> Optional[onSelReturn]:
+        if template_in_use(self.cfg, self.template_name):
+            return onSelReturn().errRet(TXT_SFTP_MENU_TEMPLATE_DELETE_IN_USE)
         if not confirm(TXT_SFTP_MENU_TEMPLATE_DELETE_CONFIRM.format(name=self.template_name)):
             return onSelReturn().errRet(TXT_SFTP_MENU_CANCELLED)
         if not delete_template(self.cfg, self.template_name):
+            if template_in_use(self.cfg, self.template_name):
+                return onSelReturn().errRet(TXT_SFTP_MENU_TEMPLATE_DELETE_IN_USE)
             return onSelReturn().errRet(TXT_SFTP_MENU_TEMPLATE_NOT_FOUND)
         self.mainMenu.changed = True
         return onSelReturn(ok=TXT_SFTP_MENU_TEMPLATE_DELETED.format(name=self.template_name), endMenu=True)
+
+
+class m_template_users(c_menu):
+    """Navigate from a template to the existing SFTP user management menu."""
+
+    ESC_is_quit = True
+
+    def __init__(self, template_name: str, mainMenu) -> None:
+        super().__init__()
+        self.template_name = template_name
+        self.mainMenu = mainMenu
+
+    def onShowMenu(self) -> None:
+        cfg = self.mainMenu.cfg
+        self.title = self.mainMenu.basicTitle(
+            add=TXT_SFTP_MENU_TEMPLATE_USERS_TITLE.format(name=self.template_name),
+            username=None,
+        )
+        users = template_users(cfg, self.template_name)
+        self.menu = [
+            c_menu_title_label(text_color(
+                TXT_SFTP_MENU_TEMPLATE_USERS_TITLE.format(name=self.template_name), en_color.CYAN
+            )),
+        ]
+        if not users:
+            self.menu.append(c_menu_title_label(TXT_SFTP_MENU_TEMPLATE_USERS_NONE))
+        for idx, username in enumerate(users, start=1):
+            self.menu.append(c_menu_item(
+                text_color(username, en_color.YELLOW),
+                str(idx),
+                self.mainMenu.user_menu(username),
+            ))
 
 
 class m_user_templates(c_menu):
