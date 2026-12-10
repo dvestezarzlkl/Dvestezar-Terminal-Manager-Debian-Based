@@ -28,7 +28,7 @@ SysApps desired_state_executor
             |
             v
 concrete capability handlers
-  identity/user (planned)
+  identity/user (guarded local Apply)
   files/services/firewall/... (future)
 ```
 
@@ -48,9 +48,49 @@ sys_apps desired-state plan FILE --device-id DEVICE
 `plan` fails closed when no handler is registered for a matching capability.
 No generic shell/command capability exists.
 
-The transaction API is currently exercised with test handlers only. A production
-Apply CLI/UI is intentionally not exposed until the first concrete capability
-handler provides an explicit snapshot/apply/verify/rollback contract.
+The first production capability is `identity.user`. Headless `desired-state`
+remains read-only; Identity/User mutation is exposed only through the explicit
+local SSH Manager template menu, which previews the exact plan and invokes the
+same guarded transaction API with `allow_guarded=True` and
+`allow_destructive=False`.
+
+## Identity/User templates
+
+A non-root SSH account can be exported to one inert
+`identity.user-template` Desired-State JSON. The portable document contains
+policy/state, not secrets:
+
+- Unix groups and sudo/dialout intent;
+- password presence/lock state with `keep-local` secret policy, never a hash;
+- TOTP mode with `keep-local` secret policy, never the TOTP secret;
+- active public SSH keys only, never private keys;
+- resolved password/public-key SSH source CIDRs and TOTP requirement.
+
+Export refuses a user-access policy that is not currently effective. Templates
+remain inert under the `__template__:identity.user:<user>` target until import
+binds them explicitly to the current host `machine_id`. Local templates are
+stored atomically as mode 0600 under
+`/etc/jb_sys_apps/identity_templates/<user>.json`.
+
+The interactive user menu can export the current profile, import a validated
+JSON for the same selected username, preview the bound plan and perform an
+explicit guarded Apply. The imported source file is never executed directly:
+it is validated, copied into the local template slot, reloaded, bound and
+planned from there.
+
+The `identity.user` handler composes existing owners rather than duplicating
+them: JBLibs owns Unix groups and transactional `authorized_keys`; the
+existing SysApps SSH access backend owns live sshd placement, validation,
+fresh-session acknowledgement and live rollback. TOTP enrollment is not copied
+or created by template Apply. A password+TOTP template requires a safe local
+secret and effective local binding already prepared by the SSH security wizard;
+TOTP drift fails closed.
+
+Public keys and generic groups are additive. Sudo/dialout/shell/password-lock
+and managed SSH access are explicit guarded state. Before mutation the handler
+also proves that the resulting account retains at least one supported SSH login
+path. Any stale precondition, failed verification, fresh-session timeout or
+audit failure enters the generic reverse rollback.
 
 ## Audit safety
 
