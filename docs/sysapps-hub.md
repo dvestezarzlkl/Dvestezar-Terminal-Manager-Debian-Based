@@ -132,17 +132,21 @@ Pro ruční ověření lze použít `sudo /opt/sys_apps/run.sh --hub-sync` a `sy
 
 ## Managed User Profiles – schema 014 / první auditní vrstva
 
-Schema 014 připravuje centrální správu běžných (non-root) `identity.user` profilů bez AD-style slepého push. Profil má stabilní `profile_key` a append-only revision historii; každá revision obsahuje kanonický portable `identity.user-template` dokument a jeho SHA-256. Dokument smí obsahovat veřejné SSH klíče, ale password hash, privátní klíč ani TOTP secret do Hubu nepatří. Password/TOTP `secret_policy` musí zůstat `keep-local`.
+Schema 014 připravuje centrální správu běžných (non-root) `identity.user` profilů bez AD-style slepého push. Profil má stabilní `profile_key` a append-only revision historii. Každá revision ukládá portable `identity.user-template` dokument a dva rozdílné SHA-256: `document_sha256` chrání přesný kanonický dokument, zatímco `state_sha256` reprezentuje semantický stav účtu a záměrně ignoruje volatilní exportní metadata (např. `exported_at`, warnings/binding). Díky tomu opakovaný audit stejného účtu nevytváří falešný drift jen změnou času exportu.
+
+Dokument smí obsahovat veřejné SSH klíče, ale password hash, privátní klíč ani TOTP secret do Hubu nepatří. Password/TOTP `secret_policy` musí zůstat `keep-local`. Centrální zápis jde pouze přes typovaný `HubManagedUserProfileAdmin` s optimistic `expected_revision` a oprávněními `identity.profile.read/write`; přímé plugin SQL není součástí kontraktu.
 
 Per-host stav je oddělený od obsahu profilu a používá ownership režimy:
 
-- **LOCAL** – profil není autoritou; po Detach může zůstat poslední `profile_key`/revision jen jako auditní stopa.
-- **TEMPLATE-AUDIT** – host porovnává lokální efektivní profil s požadovanou revision a hlásí observed SHA; žádná změna účtu se neprovádí.
-- **TEMPLATE-SYNC** – rezervovaný datový režim pro další fázi. Samotné schema 014 ani jeho read-only storage helper nevytváří žádnou Apply cestu.
+- **LOCAL** – profil není autoritou; po Detach může zůstat poslední `profile_key`/revision jen jako auditní historie, ale lokální desired cache se odstraní.
+- **TEMPLATE-AUDIT** – Hub doručí požadovanou revision pouze do lokální 0600 auditní cache. Host read-only exportem aktuálního účtu vypočte semantic state SHA a hlásí observed SHA nebo bounded audit error. Žádná změna účtu se neprovádí.
+- **TEMPLATE-SYNC** – zatím pouze uložitelný ownership režim pro další fázi. `sync_enabled=true` centrální writer v této fázi explicitně odmítá.
 
-Drift se odvozuje z SHA požadované revision a hostem reportovaného observed SHA (`unknown` / `in_sync` / `drift`); `LOCAL` se vždy zobrazuje jako lokální ownership. `last_applied_revision` je pouze auditní údaj pro budoucí guarded sync, nikoli povolení k aplikaci.
+Provider `managed_user_profiles` vyžaduje schema >=014. Jeho `hub_apply_remote` je záměrně pouze **cache applier**: validuje celý desired set a atomicky nahradí lokální soubor `managed_user_profiles_hub_cache.json` s módem 0600. Až po úspěšném zápisu runtime ACKne do Hubu `cached_profile_key/revision/SHA`. Detach se proto doručí jako nový replacement set (klidně prázdný) a ACK odstraní starý cache stav.
 
-Důležitá hranice první fáze: **není registrovaný žádný Managed User Profile Hub provider/applier a hodinový Hub sync nemůže uživatele ani sshd měnit**. Nejdřív se ověřuje schema/model/read-only drift kontrakt; delivery, managed-field locking, Detach UI a případný safe auto-apply jsou samostatné další kroky.
+Drift se odvozuje z `state_sha256` požadované revision a hostem reportovaného observed SHA (`unknown` / `in_sync` / `drift`); `LOCAL` se vždy zobrazuje jako lokální ownership. `last_applied_revision` je pouze auditní pole rezervované pro budoucí guarded sync, nikoli povolení k aplikaci.
+
+Bezpečnostní hranice této vrstvy: hodinový/startup/manual Hub sync smí měnit pouze validovanou desired **cache** a centrální audit metadata. Provider ani cache applier nesmí volat `identity.user` plan/apply, `usermod/passwd`, měnit `authorized_keys`/TOTP ani reloadovat sshd. Managed-field locking, explicitní lokální preview/Apply a rozdělení safe versus lockout-sensitive změn jsou další samostatná část #3801.
 
 ## Headless provider a sběrné pluginy
 
