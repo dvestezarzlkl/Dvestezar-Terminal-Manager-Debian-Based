@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import unittest
@@ -193,28 +193,49 @@ class BreakGlassLocalLifecycleTests(unittest.TestCase):
             pw_shell="/bin/bash",
             pw_gecos=f"SysApps break-glass {pending.grant.grant_id}",
         )
-        with (
-            patch.object(local.os, "geteuid", return_value=0),
-            patch.object(local, "ensure_expiry_timer"),
-            patch.object(local, "break_glass_lock", return_value=nullcontext()),
-            patch.object(local, "get_record", return_value=pending),
-            patch.object(local, "begin_apply", return_value=applying),
-            patch.object(local.pwd, "getpwnam", side_effect=[KeyError, owned, owned]),
-            patch.object(local, "create_locked_system_user", return_value=True),
-            patch.object(local, "ensure_authorized_keys", return_value=(PUBLIC_KEY,)),
-            patch.object(local, "ensure_user_group", return_value=True),
-            patch.object(local, "_set_nopasswd"),
-            patch.object(local, "save_policy"),
-            patch.object(local, "apply_policy", return_value=SimpleNamespace(status="APPLIED")),
-            patch.object(local, "password_state", return_value=SimpleNamespace(locked=True)),
-            patch.object(local, "authorized_key_count", return_value=1),
-            patch.object(local.sshMng, "is_sudoer", return_value=True),
-            patch.object(local.sshMng, "has_sudo_nopasswd", return_value=True),
-            patch.object(local, "live_status", return_value="effective"),
-            patch.object(local, "revoke_record_artifacts") as revoke,
-            patch.object(local, "mark_apply_rolled_back"),
-            patch.object(local, "mark_active") as mark_active,
-        ):
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(local.os, "geteuid", return_value=0))
+            stack.enter_context(patch.object(local, "ensure_expiry_timer"))
+            stack.enter_context(
+                patch.object(local, "break_glass_lock", return_value=nullcontext())
+            )
+            stack.enter_context(patch.object(local, "get_record", return_value=pending))
+            stack.enter_context(patch.object(local, "begin_apply", return_value=applying))
+            stack.enter_context(
+                patch.object(local.pwd, "getpwnam", side_effect=[KeyError, owned, owned])
+            )
+            stack.enter_context(
+                patch.object(local, "create_locked_system_user", return_value=True)
+            )
+            stack.enter_context(
+                patch.object(local, "ensure_authorized_keys", return_value=(PUBLIC_KEY,))
+            )
+            stack.enter_context(patch.object(local, "ensure_user_group", return_value=True))
+            stack.enter_context(patch.object(local, "_set_nopasswd"))
+            stack.enter_context(patch.object(local, "save_policy"))
+            stack.enter_context(
+                patch.object(
+                    local,
+                    "apply_policy",
+                    return_value=SimpleNamespace(status="APPLIED"),
+                )
+            )
+            stack.enter_context(
+                patch.object(
+                    local,
+                    "password_state",
+                    return_value=SimpleNamespace(locked=True),
+                )
+            )
+            stack.enter_context(patch.object(local, "authorized_key_count", return_value=1))
+            stack.enter_context(patch.object(local.sshMng, "is_sudoer", return_value=True))
+            stack.enter_context(
+                patch.object(local.sshMng, "has_sudo_nopasswd", return_value=True)
+            )
+            stack.enter_context(patch.object(local, "live_status", return_value="effective"))
+            revoke = stack.enter_context(patch.object(local, "revoke_record_artifacts"))
+            stack.enter_context(patch.object(local, "mark_apply_rolled_back"))
+            mark_active = stack.enter_context(patch.object(local, "mark_active"))
             with self.assertRaises(local.BreakGlassLocalError):
                 local.apply_staged_grant(
                     machine_id="machine-1",
