@@ -8,6 +8,10 @@ from libs.JBLibs.systemUserManager import listKeyRow
 from libs.JBLibs.term import text_color,en_color,cls
 from libs.JBLibs.input import anyKey
 from libs.app import ssh_key_bundle,user_contact
+from libs.app.managed_user_profile_control import (
+    FIELD_AUTHORIZED_KEYS,
+    managed_profile_control,
+)
 from . import ssh_mail_hlp
 
 from libs.JBLibs.helper import getLogger
@@ -17,6 +21,17 @@ _MENU_NAME_:str = TXT_MAIN_NAME
 
 # ******* SSH    MANAGER   MENU    *******
 class menu_user_key_edit(ssh_menu):
+    def _managed_guard(self):
+        username=self._mData.selectedUser.userName
+        control=managed_profile_control(username)
+        if not control.field_locked(FIELD_AUTHORIZED_KEYS):
+            return None
+        return TXT_IDENTITY_TEMPLATE_MANAGED_FIELD_LOCKED.format(
+            mode=control.mode,
+            profile=control.profile_key or TXT_IDENTITY_TEMPLATE_HUB_NONE,
+            revision=control.revision,
+        )
+
     choiceBack=None
     choiceQuit=None
     ESC_is_quit=True      
@@ -48,18 +63,32 @@ class menu_user_key_edit(ssh_menu):
             }
         )
         
+        control=managed_profile_control(username)
+        keys_locked=control.field_locked(FIELD_AUTHORIZED_KEYS)
         self.menu=[
             c_menu_title_label(TXT_TITLE_06),
         ]
+        if keys_locked:
+            self.menu.append(c_menu_item(
+                text_color(
+                    TXT_IDENTITY_TEMPLATE_MANAGED_LOCK_NOTICE.format(
+                        mode=control.mode,
+                        profile=control.profile_key or TXT_IDENTITY_TEMPLATE_HUB_NONE,
+                        revision=control.revision,
+                    ),
+                    color=en_color.YELLOW,
+                ),
+                enabled=False,
+            ))
         
         self.menu.append(c_menu_item(TXT_SSH_KEY_SHOW_PUBLIC,"pub",self.showPublicKey))
         if has_private:
             self.menu.append(c_menu_item(TXT_SSH_KEY_SHOW_PRIVATE,"private",self.showPrivateKey))
 
         if self._mData.selectedKey.included:
-            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_06,color=en_color.RED),"rem",self.remKey))
+            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_06,color=en_color.RED),"rem",self.remKey,enabled=not keys_locked,atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if keys_locked else "")))
         else:
-            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_05,color=en_color.GREEN),"ins",self.insKey))
+            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_05,color=en_color.GREEN),"ins",self.insKey,enabled=not keys_locked,atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if keys_locked else "")))
         
         if has_private:
             self.menu.append(c_menu_item(TXT_MENU3_TITLE_03,"mail",self.sendKeyMail))
@@ -68,6 +97,8 @@ class menu_user_key_edit(ssh_menu):
                 text_color(TXT_MENU2_TITLE_04,color=en_color.BRIGHT_RED,bold=True),
                 "del",
                 self.deleteKey,
+                enabled=not keys_locked,
+                atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if keys_locked else ""),
             )
         )
 
@@ -92,6 +123,8 @@ class menu_user_key_edit(ssh_menu):
         """
         Delete a key.
         """
+        if (blocked:=self._managed_guard()):
+            return blocked
         x=self._mData.selectedKey
         if not isinstance(x,listKeyRow):
             return "Invalid selection"
@@ -104,6 +137,8 @@ class menu_user_key_edit(ssh_menu):
         """
         Include a key in authorized_keys.
         """
+        if (blocked:=self._managed_guard()):
+            return blocked
         x=self._mData.selectedKey
         if not isinstance(x,listKeyRow):
             return "Invalid selection"
@@ -115,6 +150,8 @@ class menu_user_key_edit(ssh_menu):
         """
         Remove a key from authorized_keys.
         """
+        if (blocked:=self._managed_guard()):
+            return blocked
         x=self._mData.selectedKey
         if not isinstance(x,listKeyRow):
             return "Invalid selection"

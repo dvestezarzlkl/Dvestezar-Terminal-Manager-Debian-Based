@@ -863,6 +863,44 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         self.assertTrue(ok, error)
         self.assertIn(sftp_hlp.TXT_SFTP_HLP_MAIL_GENERATING, output.getvalue())
 
+    def test_managed_key_menu_keeps_read_actions_and_locks_mutations(self):
+        screen = ssh_key_menu.menu_user_key_edit()
+        selected_user = SimpleNamespace(userName="alice", refresh=lambda: None)
+        selected_key = SimpleNamespace(
+            fileName="id_ed25519",
+            included=True,
+            check=lambda: None,
+        )
+        screen._mData = SimpleNamespace(
+            selectedUser=selected_user,
+            selectedKey=selected_key,
+        )
+        control = SimpleNamespace(
+            mode="TEMPLATE-SYNC",
+            profile_key="admins",
+            revision=4,
+            field_locked=lambda field: True,
+        )
+        with (
+            patch.object(
+                ssh_key_menu.ssh_key_bundle,
+                "read_managed_key_pair",
+                return_value=(True, (PUBLIC_KEY, PRIVATE_KEY), None),
+            ),
+            patch.object(
+                ssh_key_menu,
+                "managed_profile_control",
+                return_value=control,
+            ),
+        ):
+            screen.onShowMenu()
+
+        self.assertTrue(self._menu_item(screen.menu, "pub").enabled)
+        self.assertTrue(self._menu_item(screen.menu, "private").enabled)
+        self.assertFalse(self._menu_item(screen.menu, "rem").enabled)
+        self.assertFalse(self._menu_item(screen.menu, "del").enabled)
+
+
 
 if __name__ == "__main__":
     unittest.main()

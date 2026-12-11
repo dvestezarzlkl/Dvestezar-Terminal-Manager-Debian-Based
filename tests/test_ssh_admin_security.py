@@ -875,6 +875,39 @@ class UserPasswordLockMenuTests(unittest.TestCase):
             screen.unlockUserPassword(None)
         unlock.assert_called_once_with("alice")
 
+    def test_template_sync_blocks_managed_password_lock_but_not_password_secret(self):
+        screen = self._screen()
+        control = SimpleNamespace(
+            mode="TEMPLATE-SYNC",
+            profile_key="admins",
+            revision=4,
+            field_locked=lambda field: field == user_menu.FIELD_PASSWORD_STATE,
+        )
+        with (
+            patch.object(user_menu, "managed_profile_control", return_value=control),
+            patch.object(user_menu.sshMng, "lockSystemUserPwd") as lock,
+        ):
+            result = screen.lockUserPassword(None)
+        self.assertIn("admins", result)
+        lock.assert_not_called()
+
+    def test_template_sync_blocks_public_key_import(self):
+        screen = self._screen()
+        control = SimpleNamespace(
+            mode="TEMPLATE-SYNC",
+            profile_key="admins",
+            revision=4,
+            field_locked=lambda field: field == user_menu.FIELD_AUTHORIZED_KEYS,
+        )
+        with (
+            patch.object(user_menu, "managed_profile_control", return_value=control),
+            patch.object(user_menu.sshMng, "import_certificate") as importer,
+        ):
+            result = screen.importPublicKey(None)
+        self.assertIn("admins", result)
+        importer.assert_not_called()
+
+
 
 if __name__ == "__main__":
     unittest.main()
