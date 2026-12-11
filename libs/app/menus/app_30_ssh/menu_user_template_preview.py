@@ -20,6 +20,11 @@ from libs.app.desired_state_executor import (
     render_plan_text,
 )
 from libs.app.desired_state_registry import build_registry
+from libs.app.hub.managed_user_profile_cache import (
+    ManagedUserProfileCacheError,
+    load_cache as load_managed_profile_cache,
+)
+from libs.app.hub.managed_user_profiles import managed_user_profile_hash
 from libs.app.identity_user_template import (
     IdentityUserTemplateError,
     bind_template_document,
@@ -92,6 +97,62 @@ class menu_user_template_preview(ssh_menu):
             )
         return machine_id
 
+    def _hub_audit_state(self, exported):
+        try:
+            cache = load_managed_profile_cache()
+        except ManagedUserProfileCacheError as exc:
+            return (
+                "ERROR",
+                "",
+                0,
+                "UNKNOWN",
+                type(exc).__name__,
+            )
+
+        machine_id = str(
+            getattr(
+                getattr(cfg, "machineInfo", None),
+                "machine_id",
+                "",
+            )
+            or ""
+        ).strip()
+        if cache.machine_id and machine_id and cache.machine_id != machine_id:
+            return ("ERROR", "", 0, "UNKNOWN", "machine-id mismatch")
+
+        assignment = next(
+            (
+                item for item in cache.assignments
+                if item.username == self._user()
+            ),
+            None,
+        )
+        if assignment is None:
+            return ("LOCAL", "", 0, "LOCAL", "")
+
+        drift = "UNKNOWN"
+        error = ""
+        if exported is not None:
+            try:
+                observed_sha = managed_user_profile_hash(
+                    exported.document,
+                    require_portable=False,
+                )
+                drift = (
+                    "IN SYNC"
+                    if observed_sha == assignment.state_sha256
+                    else "DRIFT"
+                )
+            except Exception as exc:
+                error = type(exc).__name__
+        return (
+            assignment.ownership_mode,
+            assignment.profile_key,
+            assignment.revision,
+            drift,
+            error,
+        )
+
     def _plan_stored(self):
         raw, error = self._stored()
         if raw is None:
@@ -158,6 +219,10 @@ class menu_user_template_preview(ssh_menu):
                 en_color.GREEN if exported.portable else en_color.YELLOW
             )
             warning_count = str(len(exported.warnings))
+
+        hub_mode, hub_profile, hub_revision, hub_drift, hub_error = (
+            self._hub_audit_state(exported)
+        )
 
         if stored is not None:
             stored_text = TXT_IDENTITY_TEMPLATE_STORED_READY
@@ -275,6 +340,54 @@ class menu_user_template_preview(ssh_menu):
                             enabled=False,
                         )
                     )
+
+        self.menu.append(
+            c_menu_title_label(TXT_IDENTITY_TEMPLATE_HUB_SECTION)
+        )
+        mode_color = {
+            "LOCAL": en_color.BRIGHT_BLACK,
+            "TEMPLATE-AUDIT": en_color.CYAN,
+            "TEMPLATE-SYNC": en_color.YELLOW,
+            "ERROR": en_color.BRIGHT_RED,
+        }.get(hub_mode, en_color.YELLOW)
+        drift_color = {
+            "LOCAL": en_color.BRIGHT_BLACK,
+            "IN SYNC": en_color.GREEN,
+            "DRIFT": en_color.YELLOW,
+            "UNKNOWN": en_color.BRIGHT_BLACK,
+        }.get(hub_drift, en_color.YELLOW)
+        self.menu.extend([
+            c_menu_item(
+                TXT_IDENTITY_TEMPLATE_HUB_MODE,
+                enabled=False,
+                atRight=text_color(hub_mode, color=mode_color),
+            ),
+            c_menu_item(
+                TXT_IDENTITY_TEMPLATE_HUB_PROFILE,
+                enabled=False,
+                atRight=(
+                    TXT_IDENTITY_TEMPLATE_HUB_PROFILE_VALUE.format(
+                        profile=hub_profile,
+                        revision=hub_revision,
+                    )
+                    if hub_profile
+                    else TXT_IDENTITY_TEMPLATE_HUB_NONE
+                ),
+            ),
+            c_menu_item(
+                TXT_IDENTITY_TEMPLATE_HUB_DRIFT,
+                enabled=False,
+                atRight=text_color(hub_drift, color=drift_color),
+            ),
+        ])
+        if hub_error:
+            self.menu.append(
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_HUB_ERROR,
+                    enabled=False,
+                    atRight=hub_error,
+                )
+            )
 
         self.menu.append(c_menu_title_label(TXT_IDENTITY_TEMPLATE_ACTIONS))
         if exported is not None:

@@ -170,6 +170,61 @@ class IdentityUserTemplateMenuTests(unittest.TestCase):
         apply.assert_not_called()
         self.assertEqual(message, menu.TXT_IDENTITY_TEMPLATE_NO_CHANGE)
 
+    def test_hub_audit_state_reports_local_without_assignment(self):
+        screen = self._screen("alice")
+        cache = SimpleNamespace(machine_id="machine-123", assignments=())
+        with (
+            patch.object(menu, "load_managed_profile_cache", return_value=cache),
+            patch.object(menu.cfg, "machineInfo", SimpleNamespace(machine_id="machine-123")),
+        ):
+            state = screen._hub_audit_state(None)
+        self.assertEqual(state[:4], ("LOCAL", "", 0, "LOCAL"))
+
+    def test_hub_audit_state_compares_semantic_state_hash(self):
+        screen = self._screen("alice")
+        exported = SimpleNamespace(document=self._raw("alice"))
+        digest = "a" * 64
+        assignment = SimpleNamespace(
+            username="alice",
+            ownership_mode="TEMPLATE-AUDIT",
+            profile_key="admins",
+            revision=3,
+            state_sha256=digest,
+        )
+        cache = SimpleNamespace(
+            machine_id="machine-123",
+            assignments=(assignment,),
+        )
+        with (
+            patch.object(menu, "load_managed_profile_cache", return_value=cache),
+            patch.object(menu.cfg, "machineInfo", SimpleNamespace(machine_id="machine-123")),
+            patch.object(menu, "managed_user_profile_hash", return_value=digest) as hash_state,
+        ):
+            state = screen._hub_audit_state(exported)
+        self.assertEqual(
+            state,
+            ("TEMPLATE-AUDIT", "admins", 3, "IN SYNC", ""),
+        )
+        hash_state.assert_called_once_with(
+            exported.document,
+            require_portable=False,
+        )
+
+    def test_hub_audit_state_fails_closed_on_foreign_machine_cache(self):
+        screen = self._screen("alice")
+        cache = SimpleNamespace(
+            machine_id="other-machine",
+            assignments=(),
+        )
+        with (
+            patch.object(menu, "load_managed_profile_cache", return_value=cache),
+            patch.object(menu.cfg, "machineInfo", SimpleNamespace(machine_id="machine-123")),
+        ):
+            state = screen._hub_audit_state(None)
+        self.assertEqual(state[0], "ERROR")
+        self.assertEqual(state[3], "UNKNOWN")
+        self.assertIn("machine-id", state[4])
+
 
 if __name__ == "__main__":
     unittest.main()
