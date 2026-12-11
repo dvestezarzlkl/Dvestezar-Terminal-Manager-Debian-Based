@@ -311,3 +311,89 @@ def audit_record(grant: BreakGlassGrant) -> Mapping[str, Any]:
         "created_at": item.created_at.isoformat(),
         "expires_at": item.expires_at.isoformat(),
     }
+
+
+def grant_to_document(grant: BreakGlassGrant) -> Mapping[str, Any]:
+    """Serialize a validated grant for trusted Hub/local 0600 persistence."""
+    item = validate_grant(grant)
+    return {
+        "grant_id": item.grant_id,
+        "username": item.username,
+        "scope": {
+            "kind": item.scope.kind,
+            "machine_id": item.scope.machine_id,
+            "group_code": item.scope.group_code,
+        },
+        "public_key": item.public_key,
+        "key_fingerprint": item.key_fingerprint,
+        "source_cidrs": list(item.source_cidrs),
+        "requested_by": item.requested_by,
+        "reason": item.reason,
+        "created_at": item.created_at.isoformat(),
+        "expires_at": item.expires_at.isoformat(),
+    }
+
+
+def _document_datetime(value: Any, label: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise BreakGlassError(f"{label} must be an ISO datetime string.")
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError as exc:
+        raise BreakGlassError(f"{label} is not a valid ISO datetime.") from exc
+    return _utc(parsed, label)
+
+
+def grant_from_document(raw: Mapping[str, Any]) -> BreakGlassGrant:
+    if not isinstance(raw, Mapping):
+        raise BreakGlassError("Break-glass grant document must be an object.")
+    allowed = {
+        "grant_id",
+        "username",
+        "scope",
+        "public_key",
+        "key_fingerprint",
+        "source_cidrs",
+        "requested_by",
+        "reason",
+        "created_at",
+        "expires_at",
+    }
+    extra = set(raw) - allowed
+    missing = allowed - set(raw)
+    if extra or missing:
+        detail = []
+        if extra:
+            detail.append("unsupported=" + ",".join(sorted(extra)))
+        if missing:
+            detail.append("missing=" + ",".join(sorted(missing)))
+        raise BreakGlassError(
+            "Invalid break-glass grant document fields: " + "; ".join(detail)
+        )
+
+    scope_raw = raw["scope"]
+    if not isinstance(scope_raw, Mapping):
+        raise BreakGlassError("Break-glass scope document must be an object.")
+    scope_allowed = {"kind", "machine_id", "group_code"}
+    if set(scope_raw) - scope_allowed:
+        raise BreakGlassError("Unsupported break-glass scope document fields.")
+
+    grant = build_grant(
+        grant_id=str(raw["grant_id"]),
+        scope=BreakGlassScope(
+            kind=str(scope_raw.get("kind") or ""),
+            machine_id=str(scope_raw.get("machine_id") or ""),
+            group_code=str(scope_raw.get("group_code") or ""),
+        ),
+        public_key=str(raw["public_key"]),
+        source_cidrs=raw["source_cidrs"],
+        requested_by=str(raw["requested_by"]),
+        reason=str(raw["reason"]),
+        created_at=_document_datetime(raw["created_at"], "created_at"),
+        expires_at=_document_datetime(raw["expires_at"], "expires_at"),
+    )
+    if str(raw["username"]) != grant.username:
+        raise BreakGlassError("Stored break-glass username does not match grant_id.")
+    if str(raw["key_fingerprint"]) != grant.key_fingerprint:
+        raise BreakGlassError("Stored break-glass key fingerprint does not match.")
+    return grant

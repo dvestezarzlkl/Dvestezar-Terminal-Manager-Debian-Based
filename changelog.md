@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- SAFE Break-Glass local state is machine-bound, bounded and atomically persisted 0600. A grant is fsync-persisted as `APPLYING` before the first system mutation; an expired `PENDING` grant is rejected without revoke, while expired `APPLYING/ACTIVE` grants use idempotent offline revoke and retain failure state for retry. This makes crash recovery and delayed Hub delivery fail closed before account mutation.
+
 - DEP Break-Glass používá JBLibs 1.2.59 pro striktní non-interactive lifecycle dočasného systémového účtu: vytvoření pouze nového účtu s locked heslem od prvního `useradd`, explicitním home/shell a fail-closed odstraněním podle očekávaného home bez adopce existujícího usera.
 
 - DEV Break-Glass phase 5 starts with a pure typed grant model: host/group/all scope, deterministic 32-character `jb-bg-` username derived from the full 128-bit grant UUID, public-key-only credential with shared SHA256 fingerprint validation, mandatory restricted IPv4/IPv6 CIDR allowlist, bounded mandatory TTL, expiry-before-apply rejection and audit-safe metadata without public key material. Group/all blast radius will be materialized to a host snapshot at issuance rather than expanding dynamically later.
