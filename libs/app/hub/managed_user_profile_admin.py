@@ -94,6 +94,34 @@ class HubManagedUserProfileAdmin:
                     revision=revision,
                 )
 
+    def list_profiles(
+        self,
+        actor: HubManagedUserProfileActor,
+    ) -> tuple[HubManagedUserProfileRevision, ...]:
+        self._actor_subject(actor, write=False)
+        profiles = table_identifier(self.settings, "managed_user_profiles")
+        result: list[HubManagedUserProfileRevision] = []
+        with self.database.connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT profile_key,current_revision FROM {profiles} "
+                    "ORDER BY profile_key"
+                )
+                rows = tuple(cursor.fetchall())
+                for profile_key, revision in rows:
+                    item = load_profile_revision(
+                        cursor,
+                        self.settings,
+                        profile_key=str(profile_key),
+                        revision=int(revision),
+                    )
+                    if item is None:
+                        raise HubManagedUserProfileAdminError(
+                            "Managed user profile current revision is missing."
+                        )
+                    result.append(item)
+        return tuple(result)
+
     def list_host_states(
         self,
         actor: HubManagedUserProfileActor,
