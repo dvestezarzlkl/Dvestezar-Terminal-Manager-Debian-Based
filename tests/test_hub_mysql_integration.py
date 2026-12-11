@@ -17,6 +17,7 @@ from libs.app.hub.models import (
     HubFirewallRule,
     HubFirewallVpnServer,
     HubHostSnapshot,
+    HubManagedUserProfileObservation,
     HubProviderSnapshot,
     HubService,
     HubSshSecurityAccount,
@@ -208,7 +209,72 @@ class HubMySqlIntegrationTests(unittest.TestCase):
         self.assertEqual(state.desired_revision, 1)
         self.assertEqual(state.desired_sha256, revision.state_sha256)
         self.assertEqual(state.drift_state, "unknown")
+
+        initial_snapshot = HubProviderSnapshot(
+            "managed_user_profiles",
+            "managed_user_profiles",
+            (),
+            min_schema_version=14,
+        )
+        initial = self.database.sync_provider(
+            "profile-host",
+            initial_snapshot,
+        )
+        self.assertEqual(len(initial.remote_updates), 1)
+        delivered = initial.remote_updates[0]
+        self.assertEqual(len(delivered.assignments), 1)
+        self.assertEqual(delivered.assignments[0].revision, 1)
+        self.database.ack_remote_updates(
+            "profile-host",
+            initial_snapshot,
+            initial.remote_updates,
+        )
+
+        cached = next(
+            item for item in admin.list_host_states(actor)
+            if item.machine_id == "profile-host" and item.username == "alice"
+        )
+        self.assertEqual(cached.cached_profile_key, "admins")
+        self.assertEqual(cached.cached_revision, 1)
+        self.assertEqual(cached.cached_sha256, revision.state_sha256)
+
+        observation = HubManagedUserProfileObservation(
+            username="alice",
+            cached_profile_key="admins",
+            cached_revision=1,
+            cached_sha256=revision.state_sha256,
+            observed_sha256=revision.state_sha256,
+        )
+        observed_snapshot = HubProviderSnapshot(
+            "managed_user_profiles",
+            "managed_user_profiles",
+            (observation,),
+            min_schema_version=14,
+        )
+        observed = self.database.sync_provider(
+            "profile-host",
+            observed_snapshot,
+        )
+        self.assertEqual(observed.remote_updates, ())
+        in_sync = next(
+            item for item in admin.list_host_states(actor)
+            if item.machine_id == "profile-host" and item.username == "alice"
+        )
+        self.assertEqual(in_sync.drift_state, "in_sync")
+        self.assertEqual(in_sync.observed_sha256, revision.state_sha256)
+
         admin.detach_host(actor, machine_id="profile-host", username="alice")
+        detached_delivery = self.database.sync_provider(
+            "profile-host",
+            observed_snapshot,
+        )
+        self.assertEqual(len(detached_delivery.remote_updates), 1)
+        self.assertEqual(detached_delivery.remote_updates[0].assignments, ())
+        self.database.ack_remote_updates(
+            "profile-host",
+            observed_snapshot,
+            detached_delivery.remote_updates,
+        )
         detached = next(
             item for item in admin.list_host_states(actor)
             if item.machine_id == "profile-host" and item.username == "alice"
@@ -216,7 +282,11 @@ class HubMySqlIntegrationTests(unittest.TestCase):
         self.assertEqual(detached.ownership_mode, "LOCAL")
         self.assertEqual(detached.profile_key, "admins")
         self.assertEqual(detached.desired_revision, 1)
+        self.assertEqual(detached.cached_profile_key, "")
+        self.assertEqual(detached.cached_revision, 0)
+        self.assertEqual(detached.cached_sha256, "")
         self.assertIsNotNone(detached.detached_at)
+
     def test_schema_disk_names_and_physical_move_between_hosts(self) -> None:
         first_time = datetime.now(timezone.utc).replace(microsecond=100000)
         second_time = first_time + timedelta(seconds=1)
