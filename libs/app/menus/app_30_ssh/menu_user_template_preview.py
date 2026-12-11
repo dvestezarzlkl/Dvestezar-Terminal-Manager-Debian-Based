@@ -23,6 +23,7 @@ from libs.app.desired_state_registry import build_registry
 from libs.app.hub.managed_user_profile_cache import (
     ManagedUserProfileCacheError,
     load_cache as load_managed_profile_cache,
+    request_detach as request_managed_profile_detach,
 )
 from libs.app.hub.managed_user_profiles import managed_user_profile_hash
 from libs.app.identity_user_template import (
@@ -130,6 +131,7 @@ class menu_user_template_preview(ssh_menu):
         if assignment is None:
             return ("LOCAL", "", 0, "LOCAL", "")
 
+        detach_pending = self._user() in cache.detach_requests
         drift = "UNKNOWN"
         error = ""
         if exported is not None:
@@ -146,7 +148,7 @@ class menu_user_template_preview(ssh_menu):
             except Exception as exc:
                 error = type(exc).__name__
         return (
-            assignment.ownership_mode,
+            ("DETACH-PENDING" if detach_pending else assignment.ownership_mode),
             assignment.profile_key,
             assignment.revision,
             drift,
@@ -348,8 +350,16 @@ class menu_user_template_preview(ssh_menu):
             "LOCAL": en_color.BRIGHT_BLACK,
             "TEMPLATE-AUDIT": en_color.CYAN,
             "TEMPLATE-SYNC": en_color.YELLOW,
+            "DETACH-PENDING": en_color.YELLOW,
             "ERROR": en_color.BRIGHT_RED,
         }.get(hub_mode, en_color.YELLOW)
+        mode_label = {
+            "LOCAL": TXT_IDENTITY_TEMPLATE_HUB_MODE_LOCAL,
+            "TEMPLATE-AUDIT": TXT_IDENTITY_TEMPLATE_HUB_MODE_AUDIT,
+            "TEMPLATE-SYNC": TXT_IDENTITY_TEMPLATE_HUB_MODE_SYNC,
+            "DETACH-PENDING": TXT_IDENTITY_TEMPLATE_HUB_MODE_DETACH_PENDING,
+            "ERROR": TXT_IDENTITY_TEMPLATE_HUB_MODE_ERROR,
+        }.get(hub_mode, hub_mode)
         drift_color = {
             "LOCAL": en_color.BRIGHT_BLACK,
             "IN SYNC": en_color.GREEN,
@@ -360,7 +370,7 @@ class menu_user_template_preview(ssh_menu):
             c_menu_item(
                 TXT_IDENTITY_TEMPLATE_HUB_MODE,
                 enabled=False,
-                atRight=text_color(hub_mode, color=mode_color),
+                atRight=text_color(mode_label, color=mode_color),
             ),
             c_menu_item(
                 TXT_IDENTITY_TEMPLATE_HUB_PROFILE,
@@ -386,6 +396,28 @@ class menu_user_template_preview(ssh_menu):
                     TXT_IDENTITY_TEMPLATE_HUB_ERROR,
                     enabled=False,
                     atRight=hub_error,
+                )
+            )
+
+        if (
+            hub_profile
+            and hub_mode in {"TEMPLATE-AUDIT", "TEMPLATE-SYNC"}
+        ):
+            self.menu.append(
+                c_menu_item(
+                    text_color(
+                        TXT_IDENTITY_TEMPLATE_HUB_DETACH,
+                        color=en_color.YELLOW,
+                    ),
+                    "hub-detach",
+                    self.detachHubProfile,
+                )
+            )
+        elif hub_mode == "DETACH-PENDING":
+            self.menu.append(
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_HUB_DETACH_PENDING,
+                    enabled=False,
                 )
             )
 
@@ -447,6 +479,21 @@ class menu_user_template_preview(ssh_menu):
                     enabled=False,
                 )
             )
+
+    def detachHubProfile(self, selItem: c_menu_item):
+        del selItem
+        username = self._user()
+        if not confirm(
+            TXT_IDENTITY_TEMPLATE_HUB_DETACH_CONFIRM.format(user=username)
+        ):
+            return None
+        try:
+            request_managed_profile_detach(username)
+        except ManagedUserProfileCacheError as exc:
+            return TXT_IDENTITY_TEMPLATE_HUB_DETACH_ERROR.format(
+                error=type(exc).__name__
+            )
+        return TXT_IDENTITY_TEMPLATE_HUB_DETACH_QUEUED
 
     def showJson(self, selItem: c_menu_item):
         exported = getattr(selItem, "data", None)

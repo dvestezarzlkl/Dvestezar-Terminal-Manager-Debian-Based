@@ -210,6 +210,43 @@ class IdentityUserTemplateMenuTests(unittest.TestCase):
             require_portable=False,
         )
 
+    def test_hub_audit_state_marks_pending_detach(self):
+        screen = self._screen("alice")
+        assignment = SimpleNamespace(
+            username="alice",
+            ownership_mode="TEMPLATE-AUDIT",
+            profile_key="admins",
+            revision=3,
+            state_sha256="a" * 64,
+        )
+        cache = SimpleNamespace(
+            machine_id="machine-123",
+            assignments=(assignment,),
+            detach_requests=("alice",),
+        )
+        with (
+            patch.object(menu, "load_managed_profile_cache", return_value=cache),
+            patch.object(menu.cfg, "machineInfo", SimpleNamespace(machine_id="machine-123")),
+        ):
+            state = screen._hub_audit_state(None)
+        self.assertEqual(state[0], "DETACH-PENDING")
+        self.assertEqual(state[1], "admins")
+
+    def test_detach_action_persists_request_without_identity_apply(self):
+        screen = self._screen("alice")
+        with (
+            patch.object(menu, "confirm", return_value=True),
+            patch.object(menu, "request_managed_profile_detach") as detach,
+            patch.object(menu, "apply_plan") as apply,
+        ):
+            message = screen.detachHubProfile(SimpleNamespace())
+        detach.assert_called_once_with("alice")
+        apply.assert_not_called()
+        self.assertEqual(
+            message,
+            menu.TXT_IDENTITY_TEMPLATE_HUB_DETACH_QUEUED,
+        )
+
     def test_hub_audit_state_fails_closed_when_machine_id_missing(self):
         screen = self._screen("alice")
         cache = SimpleNamespace(
