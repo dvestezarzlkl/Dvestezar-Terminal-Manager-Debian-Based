@@ -194,6 +194,7 @@ class IdentityUserTemplateMenuTests(unittest.TestCase):
         cache = SimpleNamespace(
             machine_id="machine-123",
             assignments=(assignment,),
+            detach_requests=(),
         )
         with (
             patch.object(menu, "load_managed_profile_cache", return_value=cache),
