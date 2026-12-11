@@ -466,6 +466,35 @@ def mark_live_error(
     save_store(_replace_record(current, failed), path)
     return failed
 
+
+def mark_revoked(
+    *,
+    machine_id: str,
+    grant_id: str,
+    completed_at: datetime,
+    path: Path | None = None,
+) -> LocalBreakGlassRecord:
+    current = load_store(path, expected_machine_id=machine_id)
+    record = _find(current, grant_id)
+    if record.status in {STATUS_REVOKED, STATUS_REJECTED_EXPIRED}:
+        return record
+    if record.status not in {
+        STATUS_PENDING,
+        STATUS_APPLYING,
+        STATUS_ACTIVE,
+    }:
+        raise BreakGlassStoreError(
+            f"Break-glass grant cannot be revoked from {record.status}."
+        )
+    done = replace(
+        record,
+        status=STATUS_REVOKED,
+        completed_at=_utc(completed_at, "completed_at"),
+        last_error="",
+    )
+    save_store(_replace_record(current, done), path)
+    return done
+
 def reconcile_expired(
     *,
     machine_id: str,

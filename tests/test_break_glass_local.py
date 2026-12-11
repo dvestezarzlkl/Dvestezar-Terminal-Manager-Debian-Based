@@ -14,6 +14,7 @@ from libs.app.break_glass_store import (
     STATUS_ACTIVE,
     STATUS_APPLYING,
     STATUS_PENDING,
+    STATUS_REVOKED,
 )
 
 
@@ -245,6 +246,44 @@ class BreakGlassLocalLifecycleTests(unittest.TestCase):
                 )
         revoke.assert_called_once()
         mark_active.assert_not_called()
+
+    def test_local_revoke_pending_never_touches_account_artifacts(self):
+        pending = _record(STATUS_PENDING)
+        with (
+            patch.object(local.os, "geteuid", return_value=0),
+            patch.object(local, "break_glass_lock", return_value=nullcontext()),
+            patch.object(local, "get_record", return_value=pending),
+            patch.object(local, "revoke_record_artifacts") as revoke,
+            patch.object(local, "mark_revoked") as mark,
+        ):
+            result = local.revoke_local_grant(
+                machine_id="machine-1",
+                grant_id=pending.grant.grant_id,
+                now=NOW + timedelta(minutes=1),
+            )
+        self.assertEqual(result.status, "REVOKED")
+        revoke.assert_not_called()
+        mark.assert_called_once()
+
+    def test_active_no_change_checks_current_ttl(self):
+        active = _record(STATUS_ACTIVE)
+        with (
+            patch.object(local.os, "geteuid", return_value=0),
+            patch.object(local, "ensure_expiry_timer"),
+            patch.object(local, "break_glass_lock", return_value=nullcontext()),
+            patch.object(local, "get_record", return_value=active),
+            patch.object(local, "_verify_active") as verify,
+            patch.object(local, "mark_live_error") as mark_error,
+        ):
+            with self.assertRaises(Exception):
+                local.apply_staged_grant(
+                    machine_id="machine-1",
+                    grant_id=active.grant.grant_id,
+                    now=NOW + timedelta(minutes=1),
+                    clock=lambda: active.grant.expires_at,
+                )
+        verify.assert_not_called()
+        mark_error.assert_called_once()
 
 
 if __name__ == "__main__":

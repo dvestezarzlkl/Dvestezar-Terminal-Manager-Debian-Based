@@ -43,6 +43,7 @@ from libs.app.break_glass_store import (
     mark_active,
     mark_apply_rolled_back,
     mark_live_error,
+    mark_revoked,
 )
 from libs.app.menus.app_30_ssh.user_access_policy import (
     AccessAxisPolicy,
@@ -266,6 +267,12 @@ def _apply_staged_grant_locked(
 
     if record.status == STATUS_ACTIVE:
         try:
+            active_now = (
+                clock()
+                if clock is not None
+                else datetime.now(timezone.utc)
+            )
+            ensure_apply_window(record.grant, now=active_now)
             _verify_active(record.grant)
         except Exception as exc:
             mark_live_error(
@@ -430,4 +437,60 @@ def apply_staged_grant(
             now=now,
             store_path=store_path,
             clock=clock,
+        )
+
+
+def revoke_local_grant(
+    *,
+    machine_id: str,
+    grant_id: str,
+    now: datetime,
+    store_path: Path | None = None,
+) -> BreakGlassLocalApplyResult:
+    """Revoke one local grant immediately; terminal states are idempotent."""
+    _require_root()
+    with break_glass_lock():
+        record = get_record(
+            machine_id=machine_id,
+            grant_id=grant_id,
+            path=store_path,
+        )
+        if record.status in {"revoked", "rejected_expired"}:
+            return BreakGlassLocalApplyResult(
+                "NO_CHANGE",
+                record.grant.grant_id,
+                record.grant.username,
+            )
+        if record.status == STATUS_PENDING:
+            mark_revoked(
+                machine_id=machine_id,
+                grant_id=grant_id,
+                completed_at=now,
+                path=store_path,
+            )
+            return BreakGlassLocalApplyResult(
+                "REVOKED",
+                record.grant.grant_id,
+                record.grant.username,
+            )
+        try:
+            revoke_record_artifacts(record)
+        except Exception as exc:
+            mark_live_error(
+                machine_id=machine_id,
+                grant_id=grant_id,
+                error_type=type(exc).__name__,
+                path=store_path,
+            )
+            raise
+        mark_revoked(
+            machine_id=machine_id,
+            grant_id=grant_id,
+            completed_at=now,
+            path=store_path,
+        )
+        return BreakGlassLocalApplyResult(
+            "REVOKED",
+            record.grant.grant_id,
+            record.grant.username,
         )

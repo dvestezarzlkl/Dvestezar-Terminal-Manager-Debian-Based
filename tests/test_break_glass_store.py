@@ -19,6 +19,7 @@ from libs.app.break_glass_store import (
     load_store,
     mark_active,
     mark_live_error,
+    mark_revoked,
     reconcile_expired,
     stage_grant,
 )
@@ -250,6 +251,31 @@ class BreakGlassStoreTests(unittest.TestCase):
             )
             self.assertEqual(failed.status, STATUS_APPLYING)
             self.assertEqual(failed.last_error, "RuntimeError")
+
+    def test_mark_revoked_is_terminal_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "grants.json"
+            grant = _grant()
+            stage_grant(
+                machine_id="machine-1",
+                grant=grant,
+                now=CREATED + timedelta(minutes=1),
+                path=path,
+            )
+            first = mark_revoked(
+                machine_id="machine-1",
+                grant_id=grant.grant_id,
+                completed_at=CREATED + timedelta(minutes=2),
+                path=path,
+            )
+            second = mark_revoked(
+                machine_id="machine-1",
+                grant_id=grant.grant_id,
+                completed_at=CREATED + timedelta(minutes=3),
+                path=path,
+            )
+            self.assertEqual(first.status, STATUS_REVOKED)
+            self.assertEqual(second.completed_at, first.completed_at)
 
 
 if __name__ == "__main__":
