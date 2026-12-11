@@ -45,7 +45,7 @@ class ManagedUserProfileHubMenuTests(unittest.TestCase):
         with patch.object(screen, "_load", return_value=(profiles, [row])):
             screen.onShowMenu()
 
-        self.assertIn(("Profiles", "2"), list(screen.subTitle))
+        self.assertIn((menu.TXT_HUB_MANAGED_PROFILE_PROFILES, "2"), list(screen.subTitle))
         rendered = next(
             item for item in screen.menu
             if getattr(item, "choice", None) == "0"
@@ -85,7 +85,7 @@ class ManagedUserProfileHubMenuTests(unittest.TestCase):
                 return_value=fake_admin,
             ),
         ):
-            screen.filterText = "sync"
+            screen.filterText = "template-sync"
             _, filtered = screen._load()
             self.assertEqual(len(filtered), 1)
             self.assertEqual(filtered[0].hostname, "server-a")
