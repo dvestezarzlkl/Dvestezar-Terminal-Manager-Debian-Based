@@ -908,6 +908,63 @@ class UserPasswordLockMenuTests(unittest.TestCase):
         importer.assert_not_called()
 
 
+class ManagedTotpPolicyMenuTests(unittest.TestCase):
+    @staticmethod
+    def _screen():
+        from libs.app.menus.app_30_ssh import menu_user_totp as totp_menu
+        screen = totp_menu.menu_user_totp()
+        screen._mData = SimpleNamespace(
+            selectedUser=SimpleNamespace(userName="alice", isSudoer=True)
+        )
+        return screen, totp_menu
+
+    def test_sync_blocks_totp_policy_callback_but_not_local_secret_initializer(self):
+        screen, totp_menu = self._screen()
+        control = SimpleNamespace(
+            mode="TEMPLATE-SYNC",
+            profile_key="admins",
+            revision=5,
+            field_locked=lambda field: True,
+        )
+        with (
+            patch.object(totp_menu, "managed_profile_control", return_value=control),
+            patch.object(totp_menu, "configure_security_profile") as configure,
+        ):
+            result = screen.enable_password(None)
+        self.assertIn("admins", result)
+        configure.assert_not_called()
+
+    def test_sync_menu_keeps_install_and_initialize_local(self):
+        screen, totp_menu = self._screen()
+        control = SimpleNamespace(
+            mode="TEMPLATE-SYNC",
+            profile_key="admins",
+            revision=5,
+            field_locked=lambda field: True,
+        )
+        state = SimpleNamespace(
+            package_installed=False,
+            pam_module_installed=False,
+            pam_sshd_enabled=False,
+            user_secret_present=False,
+            user_secret_safe=False,
+        )
+        with (
+            patch.object(totp_menu, "managed_profile_control", return_value=control),
+            patch.object(totp_menu, "totp_state", return_value=state),
+            patch.object(totp_menu, "user_enabled", return_value=False),
+            patch.object(totp_menu, "password_user_enabled", return_value=False),
+            patch.object(screen, "_setAppHeader"),
+        ):
+            screen.onShowMenu()
+        by_choice = {
+            item.choice: item
+            for item in screen.menu
+            if item is not None and getattr(item, "choice", None)
+        }
+        self.assertTrue(by_choice["install"].enabled)
+
+
 
 if __name__ == "__main__":
     unittest.main()

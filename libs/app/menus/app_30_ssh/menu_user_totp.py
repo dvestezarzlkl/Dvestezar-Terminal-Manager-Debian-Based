@@ -11,6 +11,10 @@ from libs.JBLibs.session_ack import is_pending_acknowledged
 from libs.JBLibs.ssh_security import totp_state
 from libs.JBLibs.term import clearRow, cls, en_color, savePos, sleep_ms, text_color
 from .ssh_menu import ssh_menu
+from libs.app.managed_user_profile_control import (
+    FIELD_TOTP_POLICY,
+    managed_profile_control,
+)
 from .security_profiles import PROFILE_PASSWORD_TOTP
 from .menu_security_wizard import configure_security_profile
 from .totp_manager import (
@@ -20,6 +24,19 @@ from .totp_manager import (
 
 
 class menu_user_totp(ssh_menu):
+    def _managed_control(self):
+        return managed_profile_control(self._user())
+
+    def _managed_guard(self):
+        control = self._managed_control()
+        if not control.field_locked(FIELD_TOTP_POLICY):
+            return None
+        return TXT_IDENTITY_TEMPLATE_MANAGED_FIELD_LOCKED.format(
+            mode=control.mode,
+            profile=control.profile_key or TXT_IDENTITY_TEMPLATE_HUB_NONE,
+            revision=control.revision,
+        )
+
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True
@@ -33,6 +50,8 @@ class menu_user_totp(ssh_menu):
         key_enabled = user_enabled(username)
         password_enabled = password_user_enabled(username)
         enabled = key_enabled or password_enabled
+        managed_control = self._managed_control()
+        policy_locked = managed_control.field_locked(FIELD_TOTP_POLICY)
         self._setAppHeader(
             TXT_TOTP_TITLE,
             "",
@@ -48,6 +67,21 @@ class menu_user_totp(ssh_menu):
             username,
         )
         self.menu = [c_menu_title_label(TXT_TOTP_ACTIONS)]
+        if policy_locked:
+            self.menu.append(c_menu_item(
+                text_color(
+                    TXT_IDENTITY_TEMPLATE_MANAGED_LOCK_NOTICE.format(
+                        mode=managed_control.mode,
+                        profile=(
+                            managed_control.profile_key
+                            or TXT_IDENTITY_TEMPLATE_HUB_NONE
+                        ),
+                        revision=managed_control.revision,
+                    ),
+                    color=en_color.YELLOW,
+                ),
+                enabled=False,
+            ))
         if not state.package_installed or not state.pam_module_installed:
             self.menu.append(c_menu_item(
                 text_color(TXT_TOTP_INSTALL, en_color.GREEN),
@@ -73,6 +107,8 @@ class menu_user_totp(ssh_menu):
                 ),
                 "pwdtotp",
                 self.enable_password,
+                enabled=not policy_locked,
+                atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if policy_locked else ""),
             ))
         if state.user_secret_safe and not enabled:
             if self._mData.selectedUser.isSudoer:
@@ -80,6 +116,8 @@ class menu_user_totp(ssh_menu):
                     text_color(TXT_TOTP_ENABLE, en_color.BRIGHT_YELLOW),
                     "enable",
                     self.enable,
+                    enabled=not policy_locked,
+                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if policy_locked else ""),
                 ))
             else:
                 self.menu.append(c_menu_item(
@@ -90,6 +128,8 @@ class menu_user_totp(ssh_menu):
                 text_color(TXT_TOTP_DISABLE, en_color.YELLOW),
                 "disable",
                 self.disable,
+                enabled=not policy_locked,
+                atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if policy_locked else ""),
             ))
 
     def install(self, selItem: c_menu_item) -> None | onSelReturn:
@@ -143,6 +183,8 @@ class menu_user_totp(ssh_menu):
             sleep_ms(100)
 
     def enable_password(self, selItem: c_menu_item) -> None | onSelReturn:
+        if (blocked:=self._managed_guard()):
+            return blocked
         del selItem
         return configure_security_profile(
             self._user(),
@@ -150,6 +192,8 @@ class menu_user_totp(ssh_menu):
         )
 
     def enable(self, selItem: c_menu_item) -> None | onSelReturn:
+        if (blocked:=self._managed_guard()):
+            return blocked
         username = self._user()
         if not confirm(TXT_TOTP_ENABLE_CONFIRM.format(user=username)):
             return None
@@ -164,6 +208,8 @@ class menu_user_totp(ssh_menu):
             return str(exc)
 
     def disable(self, selItem: c_menu_item) -> None | onSelReturn:
+        if (blocked:=self._managed_guard()):
+            return blocked
         username = self._user()
         if not confirm(TXT_TOTP_DISABLE_CONFIRM.format(user=username)):
             return None

@@ -824,6 +824,55 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
         self.assertEqual(saved.public_key.sources, replacement)
         self.assertEqual(saved.password, policy.password)
 
+    def test_template_sync_keeps_preview_but_locks_access_policy_mutations(self):
+        screen = self._screen()
+        control = SimpleNamespace(
+            mode="TEMPLATE-SYNC",
+            profile_key="admins",
+            revision=4,
+            field_locked=lambda field: True,
+        )
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(mode=uap.MODE_OFF),
+            public_key=uap.AccessAxisPolicy(mode=uap.MODE_ANY),
+        )
+        with (
+            patch.object(uap_menu, "managed_profile_control", return_value=control),
+            patch.object(uap_menu, "load_policy", return_value=policy),
+            patch.object(uap_menu, "load_network_lists", return_value=SimpleNamespace(lists={})),
+            patch.object(uap_menu, "validate_desired"),
+            patch.object(uap_menu, "live_status", return_value="effective"),
+            patch.object(uap_menu, "backend_status", return_value="dropin"),
+            patch.object(uap_menu, "totp_user_enabled", return_value=False),
+            patch.object(screen, "_setAppHeader"),
+        ):
+            screen.onShowMenu()
+
+        by_choice = {
+            item.choice: item
+            for item in screen.menu
+            if item is not None and getattr(item, "choice", None)
+        }
+        self.assertTrue(by_choice["p"].enabled)
+        for choice in ("pmode", "prefs", "pdirect", "kmode", "krefs", "kdirect", "a"):
+            self.assertFalse(by_choice[choice].enabled)
+
+    def test_template_sync_access_callback_is_defensively_blocked(self):
+        screen = self._screen()
+        control = SimpleNamespace(
+            mode="TEMPLATE-SYNC",
+            profile_key="admins",
+            revision=4,
+            field_locked=lambda field: True,
+        )
+        with (
+            patch.object(uap_menu, "managed_profile_control", return_value=control),
+            patch.object(uap_menu, "save_policy") as save,
+        ):
+            result = screen.set_mode(SimpleNamespace(data=uap.AXIS_PASSWORD))
+        self.assertIn("admins", result)
+        save.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
