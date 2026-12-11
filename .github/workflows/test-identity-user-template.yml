@@ -36,6 +36,7 @@ on:
       - "libs/app/menus/app_30_ssh/lng/**"
       - "tests/test_identity_user_template.py"
       - "tests/test_identity_user_handler.py"
+      - "tests/test_identity_user_template_menu.py"
       - "tests/test_user_access_policy_restore.py"
       - "tests/test_ssh_login_history_menu.py"
       - "docs/desired-state.md"
