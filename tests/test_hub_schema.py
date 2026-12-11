@@ -38,6 +38,7 @@ class HubSchemaTests(unittest.TestCase):
         ssh_security = migrations[10].render(self.settings.prefix)
         policy_decisions = migrations[11].render(self.settings.prefix)
         network_lists = migrations[12].render(self.settings.prefix)
+        managed_profiles = migrations[13].render(self.settings.prefix)
         self.assertIn('ADD COLUMN `src_ports`', firewall_ports[0])
         self.assertIn('ADD COLUMN `dst_ports`', firewall_ports[0])
         self.assertEqual(len(firewall_vpn), 2)
@@ -83,6 +84,12 @@ class HubSchemaTests(unittest.TestCase):
             "CREATE TABLE IF NOT EXISTS `hub_network_lists`",
             network_lists[2],
         )
+        self.assertEqual(len(managed_profiles), 3)
+        self.assertIn("CREATE TABLE IF NOT EXISTS `hub_managed_user_profiles`", managed_profiles[0])
+        self.assertIn("CREATE TABLE IF NOT EXISTS `hub_managed_user_profile_revisions`", managed_profiles[1])
+        self.assertIn("CREATE TABLE IF NOT EXISTS `hub_managed_user_profile_hosts`", managed_profiles[2])
+        self.assertNotIn("password_hash", "\n".join(managed_profiles))
+        self.assertNotIn("totp_secret", "\n".join(managed_profiles))
         self.assertEqual(len(initial), 7)
         self.assertEqual(len(disks), 2)
         self.assertEqual(len(service_host), 1)
@@ -118,7 +125,7 @@ class HubSchemaTests(unittest.TestCase):
             )
         )
 
-    def test_only_known_additive_migrations_005_to_013_may_be_pending(self):
+    def test_only_known_additive_migrations_005_to_014_may_be_pending(self):
         from libs.app.hub.schema import HubSchemaManager
 
         class Cursor:
@@ -155,13 +162,13 @@ class HubSchemaTests(unittest.TestCase):
         self.assertTrue(pending_005_006.current)
         self.assertEqual(
             (pending_005_006.current_version, pending_005_006.latest_version),
-            (4, 13),
+            (4, 14),
         )
         pending_006 = manager.check(Connection({
             k: v for k, v in known.items() if k <= 5
         }))
         self.assertTrue(pending_006.current)
-        self.assertEqual((pending_006.current_version, pending_006.latest_version), (5, 13))
+        self.assertEqual((pending_006.current_version, pending_006.latest_version), (5, 14))
 
         missing_mandatory_004 = manager.check(Connection({
             k: v for k, v in known.items() if k <= 3
@@ -169,7 +176,7 @@ class HubSchemaTests(unittest.TestCase):
         self.assertFalse(missing_mandatory_004.current)
 
         unexpected_future = manager.check(Connection({
-            **known, 14: "0" * 64
+            **known, 15: "0" * 64
         }))
         self.assertFalse(unexpected_future.current)
         self.assertIn("Unsupported schema migrations", unexpected_future.error)
@@ -217,7 +224,7 @@ class HubSchemaTests(unittest.TestCase):
             ask.assert_called_once()
 
         # An already current DB also needs only the generic confirmation.
-        status = SimpleNamespace(schema_version=13, latest_schema_version=14)
+        status = SimpleNamespace(schema_version=14, latest_schema_version=14)
         with patch("libs.app.hub.menu.confirm", return_value=True) as ask, patch(
             "libs.app.hub.menu.hub_runtime.refresh_status", return_value=status
         ), patch(
@@ -242,7 +249,7 @@ class HubSchemaTests(unittest.TestCase):
         with patch.object(hub_menu.hub_runtime, "status", status):
             screen = HubSettingsMenu()
             value = screen._schema_status_text()
-            self.assertIn("10 -> 13", value)
+            self.assertIn("10 -> 14", value)
             self.assertEqual(screen._status_color(), hub_menu.en_color.BRIGHT_YELLOW)
 
         status = HubStatus(
@@ -253,7 +260,7 @@ class HubSchemaTests(unittest.TestCase):
         )
         with patch.object(hub_menu.hub_runtime, "status", status):
             screen = HubSettingsMenu()
-            self.assertEqual(screen._schema_status_text(), "13")
+            self.assertEqual(screen._schema_status_text(), "14")
             self.assertEqual(screen._status_color(), hub_menu.en_color.BRIGHT_GREEN)
 
     def test_statement_marker_is_explicit(self):
