@@ -6,6 +6,7 @@ on:
       - "libs/app/hub/**"
       - "libs/app/break_glass.py"
       - "libs/app/break_glass_store.py"
+      - "libs/app/break_glass_local.py"
       - "libs/app/settings_package.py"
       - "libs/app/settings_menu.py"
       - "libs/app/runtime_flags.py"
@@ -43,6 +44,7 @@ on:
       - "libs/app/hub/**"
       - "libs/app/break_glass.py"
       - "libs/app/break_glass_store.py"
+      - "libs/app/break_glass_local.py"
       - "libs/app/settings_package.py"
       - "libs/app/settings_menu.py"
       - "libs/app/runtime_flags.py"
@@ -127,6 +129,7 @@ jobs:
             libs/app/service_host.py \
             libs/app/break_glass.py \
             libs/app/break_glass_store.py \
+            libs/app/break_glass_local.py \
             libs/app/policy_control.py \
             libs/app/network_lists.py \
             libs/app/network_lists_sync.py \
@@ -158,6 +161,7 @@ jobs:
             tests/test_hub_config_package.py \
             tests/test_hub_break_glass.py \
             tests/test_break_glass_store.py \
+            tests/test_break_glass_local.py \
             tests/test_hub_schema.py \
             tests/test_hub_managed_user_profiles.py \
             tests/test_hub_managed_user_profile_sync.py \
@@ -193,6 +197,7 @@ jobs:
             tests.test_hub_config_package \
             tests.test_hub_break_glass \
             tests.test_break_glass_store \
+            tests.test_break_glass_local \
             tests.test_hub_schema \
             tests.test_hub_managed_user_profiles \
             tests.test_hub_managed_user_profile_sync \
