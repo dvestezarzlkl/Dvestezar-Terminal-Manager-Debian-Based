@@ -435,6 +435,37 @@ def mark_apply_rolled_back(
     return reverted
 
 
+
+def get_record(
+    *,
+    machine_id: str,
+    grant_id: str,
+    path: Path | None = None,
+) -> LocalBreakGlassRecord:
+    current = load_store(path, expected_machine_id=machine_id)
+    return _find(current, grant_id)
+
+
+def mark_live_error(
+    *,
+    machine_id: str,
+    grant_id: str,
+    error_type: str,
+    path: Path | None = None,
+) -> LocalBreakGlassRecord:
+    current = load_store(path, expected_machine_id=machine_id)
+    record = _find(current, grant_id)
+    if record.status not in {STATUS_APPLYING, STATUS_ACTIVE}:
+        raise BreakGlassStoreError(
+            "Only APPLYING/ACTIVE break-glass grant can retain a live error."
+        )
+    failed = replace(
+        record,
+        last_error=_error_name(error_type),
+    )
+    save_store(_replace_record(current, failed), path)
+    return failed
+
 def reconcile_expired(
     *,
     machine_id: str,

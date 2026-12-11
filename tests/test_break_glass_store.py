@@ -18,6 +18,7 @@ from libs.app.break_glass_store import (
     begin_apply,
     load_store,
     mark_active,
+    mark_live_error,
     reconcile_expired,
     stage_grant,
 )
@@ -224,6 +225,31 @@ class BreakGlassStoreTests(unittest.TestCase):
             row = load_store(path, expected_machine_id="machine-1").records[0]
             self.assertEqual(row.status, STATUS_REVOKED)
             self.assertEqual(row.last_error, "")
+
+    def test_live_error_preserves_applying_state_for_cleanup_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "grants.json"
+            grant = _grant()
+            stage_grant(
+                machine_id="machine-1",
+                grant=grant,
+                now=CREATED + timedelta(minutes=1),
+                path=path,
+            )
+            begin_apply(
+                machine_id="machine-1",
+                grant_id=grant.grant_id,
+                now=CREATED + timedelta(minutes=2),
+                path=path,
+            )
+            failed = mark_live_error(
+                machine_id="machine-1",
+                grant_id=grant.grant_id,
+                error_type="RuntimeError",
+                path=path,
+            )
+            self.assertEqual(failed.status, STATUS_APPLYING)
+            self.assertEqual(failed.last_error, "RuntimeError")
 
 
 if __name__ == "__main__":
