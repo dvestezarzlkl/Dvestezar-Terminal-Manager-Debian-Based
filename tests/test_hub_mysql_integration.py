@@ -433,7 +433,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             before = db.check_status()
             self.assertEqual(before.state, HubState.READY)
             self.assertEqual(before.schema_version, 4)
-            self.assertEqual(before.latest_schema_version, 13)
+            self.assertEqual(before.latest_schema_version, 14)
             self.assertEqual(before.message, "ready")
             db.sync_core(self._host("new-host", "new-host"))
 

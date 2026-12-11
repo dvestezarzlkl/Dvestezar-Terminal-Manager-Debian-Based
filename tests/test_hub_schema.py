@@ -24,7 +24,7 @@ class HubSchemaTests(unittest.TestCase):
 
     def test_migrations_use_only_validated_prefix_placeholder(self):
         migrations = load_migrations()
-        self.assertEqual([item.version for item in migrations], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
+        self.assertEqual([item.version for item in migrations], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
         initial = migrations[0].render(self.settings.prefix)
         disks = migrations[1].render(self.settings.prefix)
         service_host = migrations[2].render(self.settings.prefix)
@@ -185,8 +185,8 @@ class HubSchemaTests(unittest.TestCase):
         from unittest.mock import patch
         from libs.app.hub.menu import HubSettingsMenu
 
-        # Existing schema 11 -> 13 must still require the fleet/backup warning.
-        status = SimpleNamespace(schema_version=11, latest_schema_version=13)
+        # Existing schema 11 -> 14 must still require the fleet/backup warning.
+        status = SimpleNamespace(schema_version=11, latest_schema_version=14)
         with patch("libs.app.hub.menu.confirm", side_effect=[True, False]) as ask, patch(
             "libs.app.hub.menu.hub_runtime.refresh_status", return_value=status
         ), patch("libs.app.hub.menu.hub_runtime.initialize_schema") as apply:
@@ -202,11 +202,11 @@ class HubSchemaTests(unittest.TestCase):
         ) as apply:
             HubSettingsMenu.initialize_schema(None, None)
             self.assertEqual(ask.call_count, 2)
-            self.assertIn("11 -> 13", ask.call_args_list[1].args[0])
+            self.assertIn("11 -> 14", ask.call_args_list[1].args[0])
             apply.assert_called_once_with()
 
         # Fresh installations have no older fleet to coordinate.
-        status = SimpleNamespace(schema_version=0, latest_schema_version=13)
+        status = SimpleNamespace(schema_version=0, latest_schema_version=14)
         with patch("libs.app.hub.menu.confirm", return_value=True) as ask, patch(
             "libs.app.hub.menu.hub_runtime.refresh_status", return_value=status
         ), patch(
@@ -217,7 +217,7 @@ class HubSchemaTests(unittest.TestCase):
             ask.assert_called_once()
 
         # An already current DB also needs only the generic confirmation.
-        status = SimpleNamespace(schema_version=13, latest_schema_version=13)
+        status = SimpleNamespace(schema_version=13, latest_schema_version=14)
         with patch("libs.app.hub.menu.confirm", return_value=True) as ask, patch(
             "libs.app.hub.menu.hub_runtime.refresh_status", return_value=status
         ), patch(
@@ -237,7 +237,7 @@ class HubSchemaTests(unittest.TestCase):
             HubState.READY,
             "ready",
             schema_version=10,
-            latest_schema_version=13,
+            latest_schema_version=14,
         )
         with patch.object(hub_menu.hub_runtime, "status", status):
             screen = HubSettingsMenu()
@@ -249,7 +249,7 @@ class HubSchemaTests(unittest.TestCase):
             HubState.READY,
             "ready",
             schema_version=13,
-            latest_schema_version=13,
+            latest_schema_version=14,
         )
         with patch.object(hub_menu.hub_runtime, "status", status):
             screen = HubSettingsMenu()

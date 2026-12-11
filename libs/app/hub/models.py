@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 
 
 class HubState(str, Enum):
@@ -337,6 +337,45 @@ class HubSshSecurityAccountRecord:
     service_host: str
     account: HubSshSecurityAccount
     last_seen_at: Optional[datetime] = None
+
+
+@dataclass(frozen=True)
+class HubManagedUserProfileRevision:
+    profile_key: str
+    username: str
+    revision: int
+    document_sha256: str
+    document: Mapping[str, Any]
+    created_at: Optional[datetime] = None
+    created_by: str = ""
+
+
+@dataclass(frozen=True)
+class HubManagedUserProfileHostState:
+    machine_id: str
+    hostname: str
+    username: str
+    ownership_mode: str
+    profile_key: str = ""
+    desired_revision: int = 0
+    desired_sha256: str = ""
+    observed_sha256: str = ""
+    last_applied_revision: int = 0
+    sync_enabled: bool = False
+    reported_at: Optional[datetime] = None
+    detached_at: Optional[datetime] = None
+
+    @property
+    def drift_state(self) -> str:
+        if self.ownership_mode == "LOCAL":
+            return "local"
+        if not self.profile_key or self.desired_revision <= 0 or not self.desired_sha256:
+            return "unassigned"
+        if not self.observed_sha256:
+            return "unknown"
+        if self.observed_sha256 == self.desired_sha256:
+            return "in_sync"
+        return "drift"
 
 
 HubProviderItem = (
