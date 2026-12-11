@@ -416,6 +416,8 @@ class HubDatabase:
                     raise ValueError("Invalid managed user profile SHA-256.")
             if item.cached_revision < 0 or item.last_applied_revision < 0:
                 raise ValueError("Invalid managed user profile revision.")
+            if not isinstance(item.detach_requested, bool):
+                raise ValueError("Invalid managed user profile detach request.")
             if len(item.cached_profile_key) > 63 or len(item.audit_error) > 255:
                 raise ValueError("Managed user profile observation exceeds limits.")
             observations[item.username] = item
@@ -441,6 +443,17 @@ class HubDatabase:
                         )
 
                     for username, item in observations.items():
+                        if item.detach_requested:
+                            cursor.execute(
+                                f"UPDATE {assignments} SET ownership_mode='LOCAL',"
+                                "sync_enabled=0,detached_at=COALESCE(detached_at,%s) "
+                                "WHERE host_id=%s AND username=%s",
+                                (now, host_id, username),
+                            )
+                            if cursor.rowcount != 1:
+                                raise ValueError(
+                                    "Managed user profile detach target is missing."
+                                )
                         cursor.execute(
                             f"UPDATE {assignments} SET cached_profile_key=%s,"
                             "cached_revision=%s,cached_sha256=%s,"

@@ -366,6 +366,7 @@ class HubManagedUserProfileObservation:
     observed_sha256: str = ""
     audit_error: str = ""
     last_applied_revision: int = 0
+    detach_requested: bool = False
 
 
 @dataclass(frozen=True)

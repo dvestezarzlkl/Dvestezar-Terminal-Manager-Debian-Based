@@ -44,6 +44,9 @@ def hub_collect(context: HubContext) -> HubProviderSnapshot:
             observed_sha256=observed_sha256,
             audit_error=audit_error,
             last_applied_revision=0,
+            detach_requested=(
+                assignment.username in cache.detach_requests
+            ),
         ))
     return HubProviderSnapshot(
         source_key=HUB_PROVIDER_KEY,

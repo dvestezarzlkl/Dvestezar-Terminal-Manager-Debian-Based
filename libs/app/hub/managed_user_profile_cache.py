@@ -36,6 +36,7 @@ class ManagedUserProfileCacheError(ValueError):
 class ManagedUserProfileCache:
     machine_id: str = ""
     assignments: tuple[HubManagedUserProfileDesired, ...] = ()
+    detach_requests: tuple[str, ...] = ()
 
 
 def cache_path(*, create_dir: bool = False) -> Path:
@@ -101,9 +102,16 @@ def load_cache(path: Path | None = None) -> ManagedUserProfileCache:
         )
     machine_id = str(raw.get("machine_id") or "")
     items = raw.get("assignments", [])
+    detach_requests_raw = raw.get("detach_requests", [])
     if not isinstance(items, list):
         raise ManagedUserProfileCacheError(
             "Managed user profile assignments must be an array."
+        )
+    if not isinstance(detach_requests_raw, list) or not all(
+        isinstance(item, str) and item for item in detach_requests_raw
+    ):
+        raise ManagedUserProfileCacheError(
+            "Managed user profile detach_requests must be a string array."
         )
     assignments = tuple(_assignment_from_raw(item) for item in items)
     users = [item.username for item in assignments]
@@ -111,7 +119,13 @@ def load_cache(path: Path | None = None) -> ManagedUserProfileCache:
         raise ManagedUserProfileCacheError(
             "Duplicate managed user profile cache username."
         )
-    return ManagedUserProfileCache(machine_id, assignments)
+    detach_requests = tuple(dict.fromkeys(detach_requests_raw))
+    unknown_detach = sorted(set(detach_requests) - set(users))
+    if unknown_detach:
+        raise ManagedUserProfileCacheError(
+            "Detach request has no cached managed profile assignment."
+        )
+    return ManagedUserProfileCache(machine_id, assignments, detach_requests)
 
 
 def save_cache(
@@ -136,9 +150,19 @@ def save_cache(
         "state_sha256": item.state_sha256,
         "document": item.document,
     }) for item in cache.assignments)
+    users = {item.username for item in assignments}
+    detach_requests = tuple(dict.fromkeys(cache.detach_requests))
+    if any(
+        not isinstance(item, str) or not item or item not in users
+        for item in detach_requests
+    ):
+        raise ManagedUserProfileCacheError(
+            "Detach request has no cached managed profile assignment."
+        )
     payload = json.dumps({
         "version": CACHE_VERSION,
         "machine_id": cache.machine_id,
+        "detach_requests": list(detach_requests),
         "assignments": [
             {
                 "username": item.username,
@@ -184,4 +208,29 @@ def apply_hub_update(update: HubManagedUserProfilesUpdate) -> None:
     save_cache(ManagedUserProfileCache(
         machine_id=machine_id,
         assignments=tuple(update.assignments),
+        detach_requests=(),
     ))
+
+
+def request_detach(
+    username: str,
+    path: Path | None = None,
+) -> Path:
+    user = str(username or "").strip()
+    if not user:
+        raise ManagedUserProfileCacheError("Detach username is required.")
+    target = path or cache_path(create_dir=True)
+    current = load_cache(target)
+    if not any(item.username == user for item in current.assignments):
+        raise ManagedUserProfileCacheError(
+            "User has no cached Hub managed profile assignment."
+        )
+    requested = tuple(dict.fromkeys((*current.detach_requests, user)))
+    return save_cache(
+        ManagedUserProfileCache(
+            machine_id=current.machine_id,
+            assignments=current.assignments,
+            detach_requests=requested,
+        ),
+        target,
+    )

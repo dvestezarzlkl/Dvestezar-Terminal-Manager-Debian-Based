@@ -263,16 +263,25 @@ class HubMySqlIntegrationTests(unittest.TestCase):
         self.assertEqual(in_sync.drift_state, "in_sync")
         self.assertEqual(in_sync.observed_sha256, revision.state_sha256)
 
-        admin.detach_host(actor, machine_id="profile-host", username="alice")
+        detach_observation = replace(
+            observation,
+            detach_requested=True,
+        )
+        detach_snapshot = HubProviderSnapshot(
+            "managed_user_profiles",
+            "managed_user_profiles",
+            (detach_observation,),
+            min_schema_version=14,
+        )
         detached_delivery = self.database.sync_provider(
             "profile-host",
-            observed_snapshot,
+            detach_snapshot,
         )
         self.assertEqual(len(detached_delivery.remote_updates), 1)
         self.assertEqual(detached_delivery.remote_updates[0].assignments, ())
         self.database.ack_remote_updates(
             "profile-host",
-            observed_snapshot,
+            detach_snapshot,
             detached_delivery.remote_updates,
         )
         detached = next(
@@ -286,6 +295,23 @@ class HubMySqlIntegrationTests(unittest.TestCase):
         self.assertEqual(detached.cached_revision, 0)
         self.assertEqual(detached.cached_sha256, "")
         self.assertIsNotNone(detached.detached_at)
+
+        admin.assign_host(
+            actor,
+            machine_id="profile-host",
+            profile_key="admins",
+            ownership_mode="TEMPLATE-AUDIT",
+        )
+        admin.detach_host(
+            actor,
+            machine_id="profile-host",
+            username="alice",
+        )
+        central_detached = next(
+            item for item in admin.list_host_states(actor)
+            if item.machine_id == "profile-host" and item.username == "alice"
+        )
+        self.assertEqual(central_detached.ownership_mode, "LOCAL")
 
     def test_schema_disk_names_and_physical_move_between_hosts(self) -> None:
         first_time = datetime.now(timezone.utc).replace(microsecond=100000)

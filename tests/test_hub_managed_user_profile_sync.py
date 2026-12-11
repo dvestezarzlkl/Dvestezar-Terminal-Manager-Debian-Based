@@ -15,6 +15,7 @@ from libs.app.hub.managed_user_profile_cache import (
     apply_hub_update,
     load_cache,
     save_cache,
+    request_detach,
 )
 from libs.app.hub.managed_user_profiles import managed_user_profile_hash
 from libs.app.hub.models import (
@@ -134,6 +135,22 @@ class ManagedUserProfileCacheTests(unittest.TestCase):
                 apply_hub_update(update)
             self.assertEqual(load_cache(path).assignments, ())
 
+    def test_detach_request_is_persistent_and_scoped_to_cached_user(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cache.json"
+            save_cache(
+                ManagedUserProfileCache("machine-1", (_desired(),)),
+                path,
+            )
+            request_detach("alice", path)
+            loaded = load_cache(path)
+            self.assertEqual(loaded.detach_requests, ("alice",))
+            with self.assertRaisesRegex(
+                ManagedUserProfileCacheError,
+                "no cached",
+            ):
+                request_detach("bob", path)
+
     def test_hash_mismatch_is_rejected(self):
         item = _desired()
         bad = HubManagedUserProfileDesired(
@@ -196,6 +213,7 @@ class ManagedUserProfileProviderTests(unittest.TestCase):
             managed_user_profile_hash(live, require_portable=False),
         )
         self.assertEqual(item.audit_error, "")
+        self.assertTrue(item.detach_requested)
 
     def test_provider_reports_export_failure_without_mutation(self):
         from libs.app.hub.sys_hub_plg import managed_user_profiles as provider
