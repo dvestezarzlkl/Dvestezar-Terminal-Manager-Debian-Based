@@ -210,6 +210,20 @@ class IdentityUserTemplateMenuTests(unittest.TestCase):
             require_portable=False,
         )
 
+    def test_hub_audit_state_fails_closed_when_machine_id_missing(self):
+        screen = self._screen("alice")
+        cache = SimpleNamespace(
+            machine_id="machine-123",
+            assignments=(),
+        )
+        with (
+            patch.object(menu, "load_managed_profile_cache", return_value=cache),
+            patch.object(menu.cfg, "machineInfo", SimpleNamespace(machine_id="")),
+        ):
+            state = screen._hub_audit_state(None)
+        self.assertEqual(state[0], "ERROR")
+        self.assertEqual(state[3], "UNKNOWN")
+
     def test_hub_audit_state_fails_closed_on_foreign_machine_cache(self):
         screen = self._screen("alice")
         cache = SimpleNamespace(

@@ -117,7 +117,7 @@ class menu_user_template_preview(ssh_menu):
             )
             or ""
         ).strip()
-        if cache.machine_id and machine_id and cache.machine_id != machine_id:
+        if cache.machine_id and cache.machine_id != machine_id:
             return ("ERROR", "", 0, "UNKNOWN", "machine-id mismatch")
 
         assignment = next(
