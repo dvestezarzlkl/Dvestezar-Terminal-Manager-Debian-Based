@@ -1173,6 +1173,40 @@ def _restore_from_backup(
     _reload_sshd(runner=runner)
 
 
+def restore_live_backup(
+    username: str,
+    backup: str | Path,
+    *,
+    paths: UserAccessPolicyPaths = UserAccessPolicyPaths(),
+    runner: Runner = _run,
+) -> None:
+    """Restore a persistent live-SSHD backup created by apply_policy().
+
+    Desired policy JSON remains caller-owned and is intentionally not restored
+    here. This lets higher-level transactions snapshot/restore their own
+    declarative state without duplicating the SSHD backend.
+    """
+    name = _validate_username(username)
+    target = Path(backup)
+    try:
+        resolved = target.resolve(strict=True)
+        backup_root = paths.backups.resolve(strict=False)
+    except OSError as exc:
+        raise UserAccessPolicyError(
+            f"Cannot resolve SSH access backup: {type(exc).__name__}"
+        ) from exc
+    if not resolved.is_relative_to(backup_root):
+        raise UserAccessPolicyError("SSH access backup is outside managed backup root.")
+    if resolved.is_symlink() or not resolved.is_dir():
+        raise UserAccessPolicyError("SSH access backup is not a safe directory.")
+    _restore_from_backup(
+        name,
+        paths,
+        resolved,
+        runner=runner,
+    )
+
+
 def _guarded_rollback_script(
     username: str,
     paths: UserAccessPolicyPaths,

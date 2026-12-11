@@ -31,6 +31,7 @@ from libs.JBLibs.desired_state import (
     Plan,
     Planner,
     ResourceStore,
+    parse_document,
     parse_json,
 )
 
@@ -232,6 +233,43 @@ def _safe_read_regular_file(
         return b"".join(chunks)
     finally:
         os.close(fd)
+
+
+def loaded_document_from_mapping(
+    raw: Mapping[str, Any],
+    *,
+    source: str = "<memory>",
+) -> LoadedDocument:
+    """Build a deterministic in-memory document with the same hash contract.
+
+    Canonical UTF-8 JSON bytes are used only for identity/hash bookkeeping; the
+    typed parser still receives the original mapping.
+    """
+    try:
+        payload = (
+            json.dumps(
+                raw,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            )
+            + "\n"
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise DesiredStateSourceError(
+            "Desired-state mapping is not JSON serializable."
+        ) from exc
+    if len(payload) > MAX_DOCUMENT_BYTES:
+        raise DesiredStateSourceError(
+            f"Desired-state document exceeds {MAX_DOCUMENT_BYTES} bytes."
+        )
+    document = parse_document(raw, source=source)
+    return LoadedDocument(
+        document=document,
+        source=source,
+        sha256=hashlib.sha256(payload).hexdigest(),
+        size_bytes=len(payload),
+    )
 
 
 def load_document_file(

@@ -1,0 +1,100 @@
+name: Test Identity/User templates
+
+on:
+  pull_request:
+    paths:
+      - "libs/JBLibs"
+      - "libs/app/identity_user_template.py"
+      - "libs/app/identity_user_handler.py"
+      - "libs/app/desired_state_registry.py"
+      - "libs/app/desired_state_headless.py"
+      - "libs/app/menus/app_30_ssh/menu_user_template_preview.py"
+      - "libs/app/menus/app_30_ssh/user_access_policy.py"
+      - "libs/app/menus/app_30_ssh/menu_user_login_history.py"
+      - "libs/app/menus/app_30_ssh/menu_user_edit.py"
+      - "libs/app/menus/app_30_ssh/lng/**"
+      - "tests/test_identity_user_template.py"
+      - "tests/test_identity_user_handler.py"
+      - "tests/test_identity_user_template_menu.py"
+      - "tests/test_user_access_policy_restore.py"
+      - "tests/test_ssh_login_history_menu.py"
+      - "docs/desired-state.md"
+      - ".github/workflows/test-identity-user-template.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "libs/JBLibs"
+      - "libs/app/identity_user_template.py"
+      - "libs/app/identity_user_handler.py"
+      - "libs/app/desired_state_registry.py"
+      - "libs/app/desired_state_headless.py"
+      - "libs/app/menus/app_30_ssh/menu_user_template_preview.py"
+      - "libs/app/menus/app_30_ssh/user_access_policy.py"
+      - "libs/app/menus/app_30_ssh/menu_user_login_history.py"
+      - "libs/app/menus/app_30_ssh/menu_user_edit.py"
+      - "libs/app/menus/app_30_ssh/lng/**"
+      - "tests/test_identity_user_template.py"
+      - "tests/test_identity_user_handler.py"
+      - "tests/test_identity_user_template_menu.py"
+      - "tests/test_user_access_policy_restore.py"
+      - "tests/test_ssh_login_history_menu.py"
+      - "docs/desired-state.md"
+      - ".github/workflows/test-identity-user-template.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Initialize JBLibs
+        run: git submodule update --init --checkout -- libs/JBLibs
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+
+      - name: Install runtime requirements
+        run: python -m pip install -r requirements.txt
+
+      - name: Prepare log directory
+        run: sudo mkdir -p /var/log/jb_sys_apps && sudo chmod 0777 /var/log/jb_sys_apps
+
+      - name: Compile Identity/User modules
+        run: |
+          python -m py_compile \
+            libs/app/identity_user_template.py \
+            libs/app/identity_user_handler.py \
+            libs/app/desired_state_registry.py \
+            libs/app/desired_state_headless.py \
+            libs/app/menus/app_30_ssh/menu_user_template_preview.py \
+            libs/app/menus/app_30_ssh/user_access_policy.py \
+            libs/app/menus/app_30_ssh/menu_user_login_history.py \
+            tests/test_identity_user_template.py \
+            tests/test_identity_user_handler.py \
+            tests/test_identity_user_template_menu.py \
+            tests/test_user_access_policy_restore.py \
+            tests/test_ssh_login_history_menu.py
+
+      - name: Run Identity/User tests
+        run: PYTHONPATH=. python -m unittest -v tests.test_identity_user_template tests.test_identity_user_handler tests.test_identity_user_template_menu tests.test_user_access_policy_restore tests.test_ssh_login_history_menu
+
+      - name: Verify development/release boundary
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+          release = json.loads(Path("release.json").read_text(encoding="utf-8"))
+          assert release == {"format": 1, "version": "2.25.9"}
+          jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
+          assert re.search(r'^__version__ = "1\.2\.58"$', jblibs, re.M)
+          PY

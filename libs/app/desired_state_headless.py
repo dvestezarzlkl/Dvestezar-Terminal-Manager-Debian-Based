@@ -84,7 +84,11 @@ def main(
                     )
             return 0
 
-        active_registry = registry or HandlerRegistry()
+        if registry is None:
+            from libs.app.desired_state_registry import build_registry
+            active_registry = build_registry()
+        else:
+            active_registry = registry
         report = build_plan_report(
             loaded,
             registry=active_registry,

@@ -6,6 +6,11 @@ from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label
 from .ssh_menu import ssh_menu,sshMenu_data
 from .menu_user_key_edit import menu_user_key_edit
 from .menu_user_authorized_keys import menu_user_authorized_keys
+from .menu_user_login_history import (
+    LOGIN_HISTORY_LIMIT,
+    menu_user_login_history,
+)
+from .menu_user_template_preview import menu_user_template_preview
 from .menu_user_totp import menu_user_totp
 from .menu_user_access_policy import menu_user_access_policy
 from libs.JBLibs.input import confirm,anyKey,get_input
@@ -135,6 +140,23 @@ class menu_user_edit (ssh_menu):
         ))
 
         self.menu.append(c_menu_title_label(TXT_TITLE_05))
+        self.menu.append(c_menu_item(
+            TXT_LOGIN_HISTORY_MENU,
+            "logins",
+            menu_user_login_history(),
+            data=self._mData,
+            atRight=TXT_LOGIN_HISTORY_LAST.format(
+                count=LOGIN_HISTORY_LIMIT,
+            ),
+        ))
+        if username != "root":
+            self.menu.append(c_menu_item(
+                TXT_IDENTITY_TEMPLATE_MENU,
+                "template",
+                menu_user_template_preview(),
+                data=self._mData,
+                atRight=TXT_IDENTITY_TEMPLATE_READ_ONLY,
+            ))
         self.menu.append(c_menu_item(
             TXT_TOTP_MENU,
             "totp",
