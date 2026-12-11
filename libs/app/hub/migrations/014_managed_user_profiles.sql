@@ -19,11 +19,13 @@ CREATE TABLE IF NOT EXISTS `{{PREFIX}}managed_user_profile_revisions` (
     `profile_key` VARCHAR(63) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `revision` BIGINT UNSIGNED NOT NULL,
     `document_sha256` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `state_sha256` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `document_json` MEDIUMTEXT NOT NULL,
     `created_at` DATETIME(6) NOT NULL,
     `created_by` VARCHAR(128) NOT NULL DEFAULT '',
     PRIMARY KEY (`profile_key`, `revision`),
     UNIQUE KEY `uq_managed_user_profile_sha` (`profile_key`, `document_sha256`),
+    KEY `idx_managed_user_profile_state_sha` (`profile_key`, `state_sha256`),
     CONSTRAINT `fk_managed_user_profile_revision_profile`
         FOREIGN KEY (`profile_key`) REFERENCES `{{PREFIX}}managed_user_profiles` (`profile_key`)
         ON DELETE RESTRICT

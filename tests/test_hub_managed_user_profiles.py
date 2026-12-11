@@ -8,6 +8,7 @@ from libs.app.hub.managed_user_profiles import (
     HubManagedUserProfileError,
     canonical_template_json,
     list_host_states,
+    managed_user_profile_document_hash,
     managed_user_profile_hash,
     validate_hub_safe_template,
 )
@@ -102,6 +103,31 @@ class ManagedUserProfilePureTests(unittest.TestCase):
             canonical_template_json(raw),
             canonical_template_json(reordered),
         )
+
+    def test_state_hash_ignores_volatile_export_metadata(self):
+        first = _raw()
+        first["metadata"]["exported_at"] = "2026-12-11T10:00:00+00:00"
+        first["metadata"]["binding"] = "required"
+        first["metadata"]["warnings"] = []
+        second = json.loads(json.dumps(first))
+        second["metadata"]["exported_at"] = "2026-12-11T11:00:00+00:00"
+        self.assertNotEqual(
+            managed_user_profile_document_hash(first),
+            managed_user_profile_document_hash(second),
+        )
+        self.assertEqual(
+            managed_user_profile_hash(first),
+            managed_user_profile_hash(second),
+        )
+
+    def test_observed_nonportable_state_can_be_hashed_for_drift(self):
+        raw = _raw()
+        raw["metadata"]["portable"] = False
+        raw["metadata"]["warnings"] = ["source state is not portable"]
+        with self.assertRaises(Exception):
+            managed_user_profile_hash(raw)
+        digest = managed_user_profile_hash(raw, require_portable=False)
+        self.assertEqual(len(digest), 64)
 
     def test_secret_policy_must_remain_keep_local(self):
         raw = _raw()

@@ -345,6 +345,7 @@ class HubManagedUserProfileRevision:
     username: str
     revision: int
     document_sha256: str
+    state_sha256: str
     document: Mapping[str, Any]
     created_at: Optional[datetime] = None
     created_by: str = ""

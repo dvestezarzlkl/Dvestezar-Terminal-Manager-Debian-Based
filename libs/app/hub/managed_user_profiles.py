@@ -77,9 +77,13 @@ def _reject_extra(value: Mapping[str, Any], allowed: frozenset[str], label: str)
         )
 
 
-def validate_hub_safe_template(raw: Mapping[str, Any]) -> str:
-    """Validate portability plus the Hub secret/public-resource boundary."""
-    username = template_username(raw, require_portable=True)
+def validate_hub_safe_template(
+    raw: Mapping[str, Any],
+    *,
+    require_portable: bool = True,
+) -> str:
+    """Validate template structure plus the Hub secret/public-resource boundary."""
+    username = template_username(raw, require_portable=require_portable)
     targets = raw.get("targets")
     if not isinstance(targets, list) or len(targets) != 1:
         raise HubManagedUserProfileError("Managed user profile needs one target.")
@@ -123,8 +127,12 @@ def validate_hub_safe_template(raw: Mapping[str, Any]) -> str:
     return username
 
 
-def canonical_template_json(raw: Mapping[str, Any]) -> str:
-    validate_hub_safe_template(raw)
+def canonical_template_json(
+    raw: Mapping[str, Any],
+    *,
+    require_portable: bool = True,
+) -> str:
+    validate_hub_safe_template(raw, require_portable=require_portable)
     try:
         return json.dumps(
             raw,
@@ -138,8 +146,40 @@ def canonical_template_json(raw: Mapping[str, Any]) -> str:
         ) from exc
 
 
-def managed_user_profile_hash(raw: Mapping[str, Any]) -> str:
-    return hashlib.sha256(canonical_template_json(raw).encode("utf-8")).hexdigest()
+def managed_user_profile_document_hash(raw: Mapping[str, Any]) -> str:
+    """Hash the exact canonical portable document stored in one Hub revision."""
+    return hashlib.sha256(
+        canonical_template_json(raw, require_portable=True).encode("utf-8")
+    ).hexdigest()
+
+
+def managed_user_profile_hash(
+    raw: Mapping[str, Any],
+    *,
+    require_portable: bool = True,
+) -> str:
+    """Hash semantic identity state while excluding volatile export metadata."""
+    validate_hub_safe_template(raw, require_portable=require_portable)
+    try:
+        normalized = json.loads(json.dumps(raw, ensure_ascii=False))
+    except (TypeError, ValueError) as exc:
+        raise HubManagedUserProfileError(
+            "Managed user profile is not JSON serializable."
+        ) from exc
+    metadata = normalized.get("metadata")
+    if isinstance(metadata, dict):
+        normalized["metadata"] = {
+            key: metadata[key]
+            for key in ("kind", "template_version", "name")
+            if key in metadata
+        }
+    encoded = json.dumps(
+        normalized,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _decode_revision_document(
@@ -147,6 +187,7 @@ def _decode_revision_document(
     username: str,
     revision: int,
     document_sha256: str,
+    state_sha256: str,
     document_json: str,
     created_at: datetime | None,
     created_by: str,
@@ -171,15 +212,23 @@ def _decode_revision_document(
         raise HubManagedUserProfileError(
             "Stored managed user profile username does not match the document."
         )
-    if managed_user_profile_hash(raw) != digest:
+    if managed_user_profile_document_hash(raw) != digest:
         raise HubManagedUserProfileError(
-            "Stored managed user profile SHA-256 does not match the document."
+            "Stored managed user profile document SHA-256 does not match."
+        )
+    state_digest = str(state_sha256 or "").lower()
+    if not _SHA256_RE.fullmatch(state_digest):
+        raise HubManagedUserProfileError("Invalid managed user profile state SHA-256.")
+    if managed_user_profile_hash(raw) != state_digest:
+        raise HubManagedUserProfileError(
+            "Stored managed user profile state SHA-256 does not match."
         )
     return HubManagedUserProfileRevision(
         profile_key=profile_key,
         username=username,
         revision=revision,
         document_sha256=digest,
+        state_sha256=state_digest,
         document=raw,
         created_at=_aware(created_at),
         created_by=str(created_by or ""),
@@ -199,7 +248,7 @@ def load_profile_revision(
     if revision is None:
         cursor.execute(
             f"SELECT p.profile_key,p.username,p.current_revision,"
-            "r.document_sha256,r.document_json,r.created_at,r.created_by "
+            "r.document_sha256,r.state_sha256,r.document_json,r.created_at,r.created_by "
             f"FROM {profiles} p JOIN {revisions} r "
             "ON r.profile_key=p.profile_key AND r.revision=p.current_revision "
             "WHERE p.profile_key=%s",
@@ -210,7 +259,7 @@ def load_profile_revision(
             raise HubManagedUserProfileError("Invalid managed user profile revision.")
         cursor.execute(
             f"SELECT p.profile_key,p.username,r.revision,"
-            "r.document_sha256,r.document_json,r.created_at,r.created_by "
+            "r.document_sha256,r.state_sha256,r.document_json,r.created_at,r.created_by "
             f"FROM {profiles} p JOIN {revisions} r ON r.profile_key=p.profile_key "
             "WHERE p.profile_key=%s AND r.revision=%s",
             (key, int(revision)),
@@ -223,9 +272,10 @@ def load_profile_revision(
         username=str(row[1]),
         revision=int(row[2]),
         document_sha256=str(row[3]),
-        document_json=str(row[4]),
-        created_at=row[5],
-        created_by=str(row[6] or ""),
+        state_sha256=str(row[4]),
+        document_json=str(row[5]),
+        created_at=row[6],
+        created_by=str(row[7] or ""),
     )
 
 
@@ -240,7 +290,7 @@ def list_host_states(
     cursor.execute(
         f"SELECT h.machine_id,h.hostname,a.username,a.ownership_mode,"
         "COALESCE(a.profile_key,''),a.desired_revision,"
-        "COALESCE(r.document_sha256,''),COALESCE(a.observed_sha256,''),"
+        "COALESCE(r.state_sha256,''),COALESCE(a.observed_sha256,''),"
         "a.last_applied_revision,a.sync_enabled,a.reported_at,a.detached_at "
         f"FROM {assignments} a JOIN {hosts} h ON h.id=a.host_id "
         f"LEFT JOIN {revisions} r ON r.profile_key=a.profile_key "
