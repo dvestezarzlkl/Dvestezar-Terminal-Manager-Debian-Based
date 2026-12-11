@@ -212,7 +212,8 @@ class ManagedUserProfileStoreTests(unittest.TestCase):
         cursor = _Cursor([
             (
                 "machine-1", "host-1", "alice", "TEMPLATE-AUDIT",
-                "admins", 4, "a" * 64, "b" * 64, 2, 0, now, None,
+                "admins", 4, "a" * 64, "b" * 64,
+                "admins", 4, "a" * 64, "", 2, 0, now, None,
             )
         ])
         result = list_host_states(cursor, _Settings())
@@ -225,6 +226,7 @@ class ManagedUserProfileStoreTests(unittest.TestCase):
         cursor = _Cursor([
             (
                 "machine-1", "host-1", "alice", "LOCAL",
+                "admins", 4, "a" * 64, "",
                 "admins", 4, "a" * 64, "", 2, 0, None,
                 datetime(2026, 12, 11, 10, 30, 0),
             )

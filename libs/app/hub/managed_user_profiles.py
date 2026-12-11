@@ -309,6 +309,7 @@ def list_host_states(
             )
         desired_sha = str(row[6] or "").lower()
         observed_sha = str(row[7] or "").lower()
+        cached_sha = str(row[10] or "").lower()
         if desired_sha and not _SHA256_RE.fullmatch(desired_sha):
             raise HubManagedUserProfileError(
                 "Stored desired managed user profile SHA-256 is invalid."
@@ -316,6 +317,10 @@ def list_host_states(
         if observed_sha and not _SHA256_RE.fullmatch(observed_sha):
             raise HubManagedUserProfileError(
                 "Stored observed managed user profile SHA-256 is invalid."
+            )
+        if cached_sha and not _SHA256_RE.fullmatch(cached_sha):
+            raise HubManagedUserProfileError(
+                "Stored cached managed user profile SHA-256 is invalid."
             )
         result.append(HubManagedUserProfileHostState(
             machine_id=str(row[0]),
@@ -328,7 +333,7 @@ def list_host_states(
             observed_sha256=observed_sha,
             cached_profile_key=str(row[8] or ""),
             cached_revision=int(row[9] or 0),
-            cached_sha256=str(row[10] or "").lower(),
+            cached_sha256=cached_sha,
             audit_error=str(row[11] or ""),
             last_applied_revision=int(row[12] or 0),
             sync_enabled=bool(row[13]),
