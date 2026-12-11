@@ -1,0 +1,354 @@
+"""Actor-gated central issuance for immutable Hub break-glass grants."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import re
+from typing import Any
+from uuid import uuid4
+
+from libs.app.break_glass import (
+    BreakGlassGrant,
+    BreakGlassScope,
+    build_grant,
+    normalize_scope,
+)
+
+from .database import HubDatabase
+from .schema import table_identifier
+
+
+BREAK_GLASS_READ_PERMISSION = "identity.break_glass.read"
+BREAK_GLASS_WRITE_PERMISSION = "identity.break_glass.write"
+BREAK_GLASS_REVOKE_PERMISSION = "identity.break_glass.revoke"
+
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+class HubBreakGlassAdminError(ValueError):
+    pass
+
+
+class HubBreakGlassScopeConflict(HubBreakGlassAdminError):
+    pass
+
+
+@dataclass(frozen=True)
+class HubBreakGlassActor:
+    subject: str
+    permissions: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class HubBreakGlassScopePreview:
+    scope: BreakGlassScope
+    machine_ids: tuple[str, ...]
+    snapshot_sha256: str
+
+    @property
+    def target_count(self) -> int:
+        return len(self.machine_ids)
+
+
+@dataclass(frozen=True)
+class HubBreakGlassIssueResult:
+    grant: BreakGlassGrant
+    machine_ids: tuple[str, ...]
+    snapshot_sha256: str
+
+
+def scope_snapshot_sha256(machine_ids: tuple[str, ...]) -> str:
+    values = tuple(sorted(str(value) for value in machine_ids))
+    if not values or any(not value for value in values):
+        raise HubBreakGlassAdminError(
+            "Break-glass target snapshot must contain hosts."
+        )
+    if len(values) != len(set(values)):
+        raise HubBreakGlassAdminError(
+            "Break-glass target snapshot contains duplicate machine_id."
+        )
+    encoded = json.dumps(
+        values,
+        ensure_ascii=True,
+        separators=(",", ":"),
+    ).encode("ascii")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+class HubBreakGlassAdmin:
+    def __init__(self, database: HubDatabase):
+        if not isinstance(database, HubDatabase):
+            raise TypeError("HubBreakGlassAdmin requires HubDatabase.")
+        self.database = database
+        self.settings = database.settings
+
+    @staticmethod
+    def _actor_subject(
+        actor: HubBreakGlassActor,
+        *,
+        permission: str,
+    ) -> str:
+        if not isinstance(actor, HubBreakGlassActor):
+            raise HubBreakGlassAdminError("Invalid break-glass actor.")
+        subject = str(actor.subject or "").strip()
+        if not subject or len(subject) > 128:
+            raise HubBreakGlassAdminError(
+                "Invalid break-glass actor identity."
+            )
+        permissions = set(actor.permissions)
+        if permission == BREAK_GLASS_READ_PERMISSION:
+            allowed = {
+                BREAK_GLASS_READ_PERMISSION,
+                BREAK_GLASS_WRITE_PERMISSION,
+                BREAK_GLASS_REVOKE_PERMISSION,
+            }
+            if not (permissions & allowed):
+                raise PermissionError(
+                    "Missing identity.break_glass.read permission."
+                )
+        elif permission not in permissions:
+            raise PermissionError(
+                f"Missing {permission} permission."
+            )
+        return subject
+
+    @staticmethod
+    def _now() -> datetime:
+        return datetime.now(timezone.utc)
+
+    @staticmethod
+    def _new_grant_id() -> str:
+        return uuid4().hex
+
+    def _resolve_scope_rows(
+        self,
+        cursor: Any,
+        scope: BreakGlassScope,
+        *,
+        lock: bool,
+    ) -> tuple[tuple[int, str], ...]:
+        item = normalize_scope(scope)
+        hosts = table_identifier(self.settings, "hosts")
+        groups = table_identifier(self.settings, "host_groups")
+        suffix = " FOR UPDATE" if lock else ""
+
+        if item.kind == "host":
+            cursor.execute(
+                f"SELECT id,machine_id FROM {hosts} "
+                "WHERE machine_id=%s" + suffix,
+                (item.machine_id,),
+            )
+        elif item.kind == "group":
+            cursor.execute(
+                f"SELECT id FROM {groups} WHERE code=%s" + suffix,
+                (item.group_code,),
+            )
+            group = cursor.fetchone()
+            if group is None:
+                raise HubBreakGlassAdminError(
+                    "Break-glass target group does not exist."
+                )
+            cursor.execute(
+                f"SELECT id,machine_id FROM {hosts} "
+                "WHERE group_id=%s ORDER BY machine_id" + suffix,
+                (int(group[0]),),
+            )
+        else:
+            cursor.execute(
+                f"SELECT id,machine_id FROM {hosts} "
+                "ORDER BY machine_id" + suffix
+            )
+
+        rows = tuple(
+            (int(row[0]), str(row[1] or "").strip())
+            for row in cursor.fetchall()
+        )
+        if not rows or any(not machine_id for _, machine_id in rows):
+            raise HubBreakGlassAdminError(
+                "Break-glass scope resolves to no valid hosts."
+            )
+        machine_ids = tuple(machine_id for _, machine_id in rows)
+        if len(machine_ids) != len(set(machine_ids)):
+            raise HubBreakGlassAdminError(
+                "Break-glass scope resolved duplicate machine_id."
+            )
+        return rows
+
+    def preview_scope(
+        self,
+        actor: HubBreakGlassActor,
+        scope: BreakGlassScope,
+    ) -> HubBreakGlassScopePreview:
+        self._actor_subject(
+            actor,
+            permission=BREAK_GLASS_READ_PERMISSION,
+        )
+        normalized = normalize_scope(scope)
+        with self.database.connect() as connection:
+            with connection.cursor() as cursor:
+                rows = self._resolve_scope_rows(
+                    cursor,
+                    normalized,
+                    lock=False,
+                )
+        machine_ids = tuple(sorted(row[1] for row in rows))
+        return HubBreakGlassScopePreview(
+            normalized,
+            machine_ids,
+            scope_snapshot_sha256(machine_ids),
+        )
+
+    def issue_grant(
+        self,
+        actor: HubBreakGlassActor,
+        *,
+        scope: BreakGlassScope,
+        public_key: str,
+        source_cidrs: list[str] | tuple[str, ...],
+        reason: str,
+        ttl_seconds: int,
+        expected_target_sha256: str,
+    ) -> HubBreakGlassIssueResult:
+        subject = self._actor_subject(
+            actor,
+            permission=BREAK_GLASS_WRITE_PERMISSION,
+        )
+        expected = str(expected_target_sha256 or "").strip().lower()
+        if not _SHA256_RE.fullmatch(expected):
+            raise HubBreakGlassAdminError(
+                "Valid expected break-glass target snapshot SHA-256 is required."
+            )
+        if isinstance(ttl_seconds, bool) or int(ttl_seconds) <= 0:
+            raise HubBreakGlassAdminError(
+                "Break-glass ttl_seconds must be positive."
+            )
+
+        normalized_scope = normalize_scope(scope)
+        grants = table_identifier(self.settings, "break_glass_grants")
+        targets = table_identifier(self.settings, "break_glass_grant_targets")
+        now = self._now()
+
+        with self.database.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    rows = self._resolve_scope_rows(
+                        cursor,
+                        normalized_scope,
+                        lock=True,
+                    )
+                    machine_ids = tuple(sorted(row[1] for row in rows))
+                    actual = scope_snapshot_sha256(machine_ids)
+                    if actual != expected:
+                        raise HubBreakGlassScopeConflict(
+                            "Break-glass blast radius changed after preview; "
+                            "refresh and confirm the new host snapshot."
+                        )
+
+                    grant = build_grant(
+                        grant_id=self._new_grant_id(),
+                        scope=normalized_scope,
+                        public_key=public_key,
+                        source_cidrs=source_cidrs,
+                        requested_by=subject,
+                        reason=reason,
+                        created_at=now,
+                        expires_at=now + timedelta(seconds=int(ttl_seconds)),
+                    )
+                    scope_ref = (
+                        grant.scope.machine_id
+                        if grant.scope.kind == "host"
+                        else grant.scope.group_code
+                        if grant.scope.kind == "group"
+                        else ""
+                    )
+                    cursor.execute(
+                        f"INSERT INTO {grants} "
+                        "(grant_id,username,scope_kind,scope_ref,public_key,"
+                        "key_fingerprint,source_cidrs_json,requested_by,reason,"
+                        "created_at,expires_at,target_snapshot_sha256,target_count,"
+                        "revoked_at,revoked_by) "
+                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NULL,'')",
+                        (
+                            grant.grant_id,
+                            grant.username,
+                            grant.scope.kind,
+                            scope_ref,
+                            grant.public_key,
+                            grant.key_fingerprint,
+                            json.dumps(
+                                list(grant.source_cidrs),
+                                ensure_ascii=True,
+                                separators=(",", ":"),
+                            ),
+                            grant.requested_by,
+                            grant.reason,
+                            grant.created_at.replace(tzinfo=None),
+                            grant.expires_at.replace(tzinfo=None),
+                            actual,
+                            len(rows),
+                        ),
+                    )
+                    for host_id, machine_id in rows:
+                        cursor.execute(
+                            f"INSERT INTO {targets} "
+                            "(grant_id,host_id,machine_id,delivered_at,"
+                            "reported_status,applied_at,completed_at,last_error,"
+                            "reported_at) VALUES (%s,%s,%s,NULL,'',NULL,NULL,'',NULL)",
+                            (
+                                grant.grant_id,
+                                host_id,
+                                machine_id,
+                            ),
+                        )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+
+        return HubBreakGlassIssueResult(
+            grant=grant,
+            machine_ids=machine_ids,
+            snapshot_sha256=actual,
+        )
+
+    def revoke_grant(
+        self,
+        actor: HubBreakGlassActor,
+        *,
+        grant_id: str,
+    ) -> None:
+        subject = self._actor_subject(
+            actor,
+            permission=BREAK_GLASS_REVOKE_PERMISSION,
+        )
+        identifier = str(grant_id or "").strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{32}", identifier):
+            raise HubBreakGlassAdminError("Invalid break-glass grant_id.")
+        grants = table_identifier(self.settings, "break_glass_grants")
+        now = self._now().replace(tzinfo=None)
+        with self.database.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"UPDATE {grants} SET "
+                        "revoked_by=CASE WHEN revoked_at IS NULL THEN %s "
+                        "ELSE revoked_by END,"
+                        "revoked_at=COALESCE(revoked_at,%s) "
+                        "WHERE grant_id=%s",
+                        (subject, now, identifier),
+                    )
+                    if cursor.rowcount == 0:
+                        cursor.execute(
+                            f"SELECT 1 FROM {grants} WHERE grant_id=%s",
+                            (identifier,),
+                        )
+                        if cursor.fetchone() is None:
+                            raise HubBreakGlassAdminError(
+                                "Break-glass grant does not exist."
+                            )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
