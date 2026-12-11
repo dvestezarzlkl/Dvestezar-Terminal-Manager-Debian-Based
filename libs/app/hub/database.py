@@ -910,7 +910,66 @@ class HubDatabase:
         updates: tuple,
     ) -> None:
         """Acknowledge delivery only after the local provider applier succeeds."""
-        if not updates or snapshot.dataset != "firewall_central_policy":
+        if not updates:
+            return
+
+        if snapshot.dataset == "managed_user_profiles":
+            if len(updates) != 1 or not isinstance(
+                updates[0], HubManagedUserProfilesUpdate
+            ):
+                raise ValueError(
+                    "Invalid managed user profile cache acknowledgement."
+                )
+            update = updates[0]
+            if update.machine_id != machine_id:
+                raise ValueError(
+                    "Managed user profile cache belongs to another machine."
+                )
+            assignments = table_identifier(
+                self.settings, "managed_user_profile_hosts"
+            )
+            now = _utc_now()
+            with self.connect() as connection:
+                try:
+                    with connection.cursor() as cursor:
+                        host_id = self._host_id(cursor, machine_id)
+                        cursor.execute(
+                            f"UPDATE {assignments} SET cached_profile_key='',"
+                            "cached_revision=0,cached_sha256='' "
+                            "WHERE host_id=%s",
+                            (host_id,),
+                        )
+                        for item in update.assignments:
+                            cursor.execute(
+                                f"UPDATE {assignments} SET cached_profile_key=%s,"
+                                "cached_revision=%s,cached_sha256=%s "
+                                "WHERE host_id=%s AND username=%s",
+                                (
+                                    item.profile_key,
+                                    item.revision,
+                                    item.state_sha256,
+                                    host_id,
+                                    item.username,
+                                ),
+                            )
+                            if cursor.rowcount != 1:
+                                raise ValueError(
+                                    "Managed user profile cache ACK target is missing."
+                                )
+                        self._upsert_source(
+                            cursor,
+                            host_id,
+                            snapshot.source_key,
+                            "ok",
+                            len(update.assignments),
+                        )
+                    connection.commit()
+                except Exception:
+                    connection.rollback()
+                    raise
+            return
+
+        if snapshot.dataset != "firewall_central_policy":
             return
         if len(updates) != 1 or not isinstance(updates[0], HubFirewallPolicyUpdate):
             raise ValueError("Invalid central firewall delivery acknowledgement.")
