@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import unittest
@@ -66,6 +67,8 @@ class BreakGlassLocalLifecycleTests(unittest.TestCase):
         )
         with (
             patch.object(local.os, "geteuid", return_value=0),
+            patch.object(local, "ensure_expiry_timer"),
+            patch.object(local, "break_glass_lock", return_value=nullcontext()),
             patch.object(local, "get_record", return_value=pending),
             patch.object(local, "begin_apply", return_value=applying),
             patch.object(local.pwd, "getpwnam", side_effect=[KeyError, owned, owned]),
@@ -86,6 +89,7 @@ class BreakGlassLocalLifecycleTests(unittest.TestCase):
                 machine_id="machine-1",
                 grant_id=pending.grant.grant_id,
                 now=NOW + timedelta(minutes=1),
+                clock=lambda: NOW + timedelta(minutes=1),
             )
         self.assertEqual(result.status, "APPLIED")
         self.assertEqual(
@@ -99,6 +103,8 @@ class BreakGlassLocalLifecycleTests(unittest.TestCase):
         applying = _record(STATUS_APPLYING)
         with (
             patch.object(local.os, "geteuid", return_value=0),
+            patch.object(local, "ensure_expiry_timer"),
+            patch.object(local, "break_glass_lock", return_value=nullcontext()),
             patch.object(local, "get_record", return_value=pending),
             patch.object(local, "begin_apply", return_value=applying),
             patch.object(local.pwd, "getpwnam", return_value=SimpleNamespace(
@@ -116,6 +122,7 @@ class BreakGlassLocalLifecycleTests(unittest.TestCase):
                     machine_id="machine-1",
                     grant_id=pending.grant.grant_id,
                     now=NOW + timedelta(minutes=1),
+                    clock=lambda: NOW + timedelta(minutes=1),
                 )
         create.assert_not_called()
         revoke.assert_not_called()
@@ -154,6 +161,69 @@ class BreakGlassLocalLifecycleTests(unittest.TestCase):
                 local.revoke_record_artifacts(record)
         remove_policy.assert_not_called()
         self.assertIn("PolicyCleanupDeferred", ctx.exception.failures)
+
+    def test_timer_install_failure_prevents_apply_state_transition(self):
+        pending = _record(STATUS_PENDING)
+        with (
+            patch.object(local.os, "geteuid", return_value=0),
+            patch.object(
+                local,
+                "ensure_expiry_timer",
+                side_effect=RuntimeError("systemd unavailable"),
+            ),
+            patch.object(local, "begin_apply") as begin,
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "systemd unavailable",
+            ):
+                local.apply_staged_grant(
+                    machine_id="machine-1",
+                    grant_id=pending.grant.grant_id,
+                    now=NOW + timedelta(minutes=1),
+                )
+        begin.assert_not_called()
+
+    def test_expiry_rechecked_before_marking_active(self):
+        pending = _record(STATUS_PENDING)
+        applying = _record(STATUS_APPLYING)
+        owned = SimpleNamespace(
+            pw_uid=1234,
+            pw_dir=f"/home/{pending.grant.username}",
+            pw_shell="/bin/bash",
+            pw_gecos=f"SysApps break-glass {pending.grant.grant_id}",
+        )
+        with (
+            patch.object(local.os, "geteuid", return_value=0),
+            patch.object(local, "ensure_expiry_timer"),
+            patch.object(local, "break_glass_lock", return_value=nullcontext()),
+            patch.object(local, "get_record", return_value=pending),
+            patch.object(local, "begin_apply", return_value=applying),
+            patch.object(local.pwd, "getpwnam", side_effect=[KeyError, owned, owned]),
+            patch.object(local, "create_locked_system_user", return_value=True),
+            patch.object(local, "ensure_authorized_keys", return_value=(PUBLIC_KEY,)),
+            patch.object(local, "ensure_user_group", return_value=True),
+            patch.object(local, "_set_nopasswd"),
+            patch.object(local, "save_policy"),
+            patch.object(local, "apply_policy", return_value=SimpleNamespace(status="APPLIED")),
+            patch.object(local, "password_state", return_value=SimpleNamespace(locked=True)),
+            patch.object(local, "authorized_key_count", return_value=1),
+            patch.object(local.sshMng, "is_sudoer", return_value=True),
+            patch.object(local.sshMng, "has_sudo_nopasswd", return_value=True),
+            patch.object(local, "live_status", return_value="effective"),
+            patch.object(local, "revoke_record_artifacts") as revoke,
+            patch.object(local, "mark_apply_rolled_back"),
+            patch.object(local, "mark_active") as mark_active,
+        ):
+            with self.assertRaises(local.BreakGlassLocalError):
+                local.apply_staged_grant(
+                    machine_id="machine-1",
+                    grant_id=pending.grant.grant_id,
+                    now=NOW + timedelta(minutes=1),
+                    clock=lambda: pending.grant.expires_at,
+                )
+        revoke.assert_called_once()
+        mark_active.assert_not_called()
 
 
 if __name__ == "__main__":

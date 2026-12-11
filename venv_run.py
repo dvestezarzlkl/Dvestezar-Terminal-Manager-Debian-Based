@@ -7,6 +7,14 @@ if os.geteuid() != 0:
     print("SysApps vyžaduje oprávnění root. Spusťte: sudo sys_apps", file=sys.stderr)
     sys.exit(1)
 
+# Break-glass TTL cleanup is fully local and must bypass interactive/menu locks.
+if "--break-glass-expire" in sys.argv[1:]:
+    if sys.argv[1:] != ["--break-glass-expire"]:
+        print("Usage: sys_apps --break-glass-expire", file=sys.stderr)
+        sys.exit(2)
+    from libs.app.break_glass_headless import main as break_glass_headless_main
+    sys.exit(break_glass_headless_main())
+
 # Headless collector must be selected before terminal imports and the menu lock.
 if "--hub-sync" in sys.argv[1:]:
     if sys.argv[1:] != ["--hub-sync"]:

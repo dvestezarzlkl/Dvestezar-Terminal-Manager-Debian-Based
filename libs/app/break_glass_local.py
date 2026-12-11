@@ -6,9 +6,10 @@ backends. It owns no alternative useradd/sshd writer.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timezone
 import os
 from pathlib import Path
+from typing import Callable
 import pwd
 
 from libs.JBLibs.helper import userExists
@@ -25,7 +26,13 @@ from libs.JBLibs.systemUserManager import (
     remove_system_user,
     sshMng,
 )
-from libs.app.break_glass import BreakGlassGrant, validate_grant
+from libs.app.break_glass import (
+    BreakGlassGrant,
+    ensure_apply_window,
+    validate_grant,
+)
+from libs.app.break_glass_lock import break_glass_lock
+from libs.app.break_glass_scheduler import ensure_expiry_timer
 from libs.app.break_glass_store import (
     STATUS_ACTIVE,
     STATUS_APPLYING,
@@ -242,12 +249,13 @@ def revoke_record_artifacts(record: LocalBreakGlassRecord) -> None:
         raise BreakGlassRevokeError(tuple(failures))
 
 
-def apply_staged_grant(
+def _apply_staged_grant_locked(
     *,
     machine_id: str,
     grant_id: str,
     now: datetime,
     store_path: Path | None = None,
+    clock: Callable[[], datetime] | None = None,
 ) -> BreakGlassLocalApplyResult:
     _require_root()
     record = get_record(
@@ -352,10 +360,16 @@ def apply_staged_grant(
             )
         _verify_active(grant)
 
+        final_now = (
+            clock()
+            if clock is not None
+            else datetime.now(timezone.utc)
+        )
+        ensure_apply_window(grant, now=final_now)
         mark_active(
             machine_id=machine_id,
             grant_id=grant_id,
-            applied_at=now,
+            applied_at=final_now,
             path=store_path,
         )
         return BreakGlassLocalApplyResult(
@@ -396,3 +410,24 @@ def apply_staged_grant(
         raise BreakGlassLocalError(
             f"Break-glass Apply failed: {error_type}"
         ) from exc
+
+
+def apply_staged_grant(
+    *,
+    machine_id: str,
+    grant_id: str,
+    now: datetime,
+    store_path: Path | None = None,
+    clock: Callable[[], datetime] | None = None,
+) -> BreakGlassLocalApplyResult:
+    """Apply one staged grant only with offline cleanup already armed."""
+    _require_root()
+    ensure_expiry_timer()
+    with break_glass_lock():
+        return _apply_staged_grant_locked(
+            machine_id=machine_id,
+            grant_id=grant_id,
+            now=now,
+            store_path=store_path,
+            clock=clock,
+        )

@@ -7,6 +7,9 @@ on:
       - "libs/app/break_glass.py"
       - "libs/app/break_glass_store.py"
       - "libs/app/break_glass_local.py"
+      - "libs/app/break_glass_lock.py"
+      - "libs/app/break_glass_scheduler.py"
+      - "libs/app/break_glass_headless.py"
       - "libs/app/settings_package.py"
       - "libs/app/settings_menu.py"
       - "libs/app/runtime_flags.py"
@@ -45,6 +48,9 @@ on:
       - "libs/app/break_glass.py"
       - "libs/app/break_glass_store.py"
       - "libs/app/break_glass_local.py"
+      - "libs/app/break_glass_lock.py"
+      - "libs/app/break_glass_scheduler.py"
+      - "libs/app/break_glass_headless.py"
       - "libs/app/settings_package.py"
       - "libs/app/settings_menu.py"
       - "libs/app/runtime_flags.py"
@@ -130,6 +136,9 @@ jobs:
             libs/app/break_glass.py \
             libs/app/break_glass_store.py \
             libs/app/break_glass_local.py \
+            libs/app/break_glass_lock.py \
+            libs/app/break_glass_scheduler.py \
+            libs/app/break_glass_headless.py \
             libs/app/policy_control.py \
             libs/app/network_lists.py \
             libs/app/network_lists_sync.py \
@@ -162,6 +171,8 @@ jobs:
             tests/test_hub_break_glass.py \
             tests/test_break_glass_store.py \
             tests/test_break_glass_local.py \
+            tests/test_break_glass_scheduler.py \
+            tests/test_break_glass_headless.py \
             tests/test_hub_schema.py \
             tests/test_hub_managed_user_profiles.py \
             tests/test_hub_managed_user_profile_sync.py \
@@ -198,6 +209,8 @@ jobs:
             tests.test_hub_break_glass \
             tests.test_break_glass_store \
             tests.test_break_glass_local \
+            tests.test_break_glass_scheduler \
+            tests.test_break_glass_headless \
             tests.test_hub_schema \
             tests.test_hub_managed_user_profiles \
             tests.test_hub_managed_user_profile_sync \
