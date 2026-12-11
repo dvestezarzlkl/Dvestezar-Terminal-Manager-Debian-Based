@@ -24,7 +24,7 @@ class HubSchemaTests(unittest.TestCase):
 
     def test_migrations_use_only_validated_prefix_placeholder(self):
         migrations = load_migrations()
-        self.assertEqual([item.version for item in migrations], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+        self.assertEqual([item.version for item in migrations], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
         initial = migrations[0].render(self.settings.prefix)
         disks = migrations[1].render(self.settings.prefix)
         service_host = migrations[2].render(self.settings.prefix)
@@ -39,6 +39,7 @@ class HubSchemaTests(unittest.TestCase):
         policy_decisions = migrations[11].render(self.settings.prefix)
         network_lists = migrations[12].render(self.settings.prefix)
         managed_profiles = migrations[13].render(self.settings.prefix)
+        break_glass = migrations[14].render(self.settings.prefix)
         self.assertIn('ADD COLUMN `src_ports`', firewall_ports[0])
         self.assertIn('ADD COLUMN `dst_ports`', firewall_ports[0])
         self.assertEqual(len(firewall_vpn), 2)
@@ -95,6 +96,18 @@ class HubSchemaTests(unittest.TestCase):
         self.assertIn("`audit_error` VARCHAR(255)", managed_profiles[2])
         self.assertNotIn("password_hash", "\n".join(managed_profiles))
         self.assertNotIn("totp_secret", "\n".join(managed_profiles))
+        self.assertEqual(len(break_glass), 2)
+        self.assertIn(
+            "CREATE TABLE IF NOT EXISTS `hub_break_glass_grants`",
+            break_glass[0],
+        )
+        self.assertIn(
+            "CREATE TABLE IF NOT EXISTS `hub_break_glass_grant_targets`",
+            break_glass[1],
+        )
+        self.assertIn("`target_snapshot_sha256` CHAR(64)", break_glass[0])
+        self.assertIn("`public_key` TEXT NOT NULL", break_glass[0])
+        self.assertNotIn("private_key", "\n".join(break_glass))
         self.assertEqual(len(initial), 7)
         self.assertEqual(len(disks), 2)
         self.assertEqual(len(service_host), 1)
@@ -130,7 +143,7 @@ class HubSchemaTests(unittest.TestCase):
             )
         )
 
-    def test_only_known_additive_migrations_005_to_014_may_be_pending(self):
+    def test_only_known_additive_migrations_005_to_015_may_be_pending(self):
         from libs.app.hub.schema import HubSchemaManager
 
         class Cursor:
@@ -167,13 +180,13 @@ class HubSchemaTests(unittest.TestCase):
         self.assertTrue(pending_005_006.current)
         self.assertEqual(
             (pending_005_006.current_version, pending_005_006.latest_version),
-            (4, 14),
+            (4, 15),
         )
         pending_006 = manager.check(Connection({
             k: v for k, v in known.items() if k <= 5
         }))
         self.assertTrue(pending_006.current)
-        self.assertEqual((pending_006.current_version, pending_006.latest_version), (5, 14))
+        self.assertEqual((pending_006.current_version, pending_006.latest_version), (5, 15))
 
         missing_mandatory_004 = manager.check(Connection({
             k: v for k, v in known.items() if k <= 3
@@ -181,7 +194,7 @@ class HubSchemaTests(unittest.TestCase):
         self.assertFalse(missing_mandatory_004.current)
 
         unexpected_future = manager.check(Connection({
-            **known, 15: "0" * 64
+            **known, 16: "0" * 64
         }))
         self.assertFalse(unexpected_future.current)
         self.assertIn("Unsupported schema migrations", unexpected_future.error)
@@ -197,8 +210,8 @@ class HubSchemaTests(unittest.TestCase):
         from unittest.mock import patch
         from libs.app.hub.menu import HubSettingsMenu
 
-        # Existing schema 11 -> 14 must still require the fleet/backup warning.
-        status = SimpleNamespace(schema_version=11, latest_schema_version=14)
+        # Existing schema 11 -> 15 must still require the fleet/backup warning.
+        status = SimpleNamespace(schema_version=11, latest_schema_version=15)
         with patch("libs.app.hub.menu.confirm", side_effect=[True, False]) as ask, patch(
             "libs.app.hub.menu.hub_runtime.refresh_status", return_value=status
         ), patch("libs.app.hub.menu.hub_runtime.initialize_schema") as apply:
@@ -214,11 +227,11 @@ class HubSchemaTests(unittest.TestCase):
         ) as apply:
             HubSettingsMenu.initialize_schema(None, None)
             self.assertEqual(ask.call_count, 2)
-            self.assertIn("11 -> 14", ask.call_args_list[1].args[0])
+            self.assertIn("11 -> 15", ask.call_args_list[1].args[0])
             apply.assert_called_once_with()
 
         # Fresh installations have no older fleet to coordinate.
-        status = SimpleNamespace(schema_version=0, latest_schema_version=14)
+        status = SimpleNamespace(schema_version=0, latest_schema_version=15)
         with patch("libs.app.hub.menu.confirm", return_value=True) as ask, patch(
             "libs.app.hub.menu.hub_runtime.refresh_status", return_value=status
         ), patch(
@@ -229,7 +242,7 @@ class HubSchemaTests(unittest.TestCase):
             ask.assert_called_once()
 
         # An already current DB also needs only the generic confirmation.
-        status = SimpleNamespace(schema_version=14, latest_schema_version=14)
+        status = SimpleNamespace(schema_version=15, latest_schema_version=15)
         with patch("libs.app.hub.menu.confirm", return_value=True) as ask, patch(
             "libs.app.hub.menu.hub_runtime.refresh_status", return_value=status
         ), patch(
@@ -249,23 +262,23 @@ class HubSchemaTests(unittest.TestCase):
             HubState.READY,
             "ready",
             schema_version=10,
-            latest_schema_version=14,
+            latest_schema_version=15,
         )
         with patch.object(hub_menu.hub_runtime, "status", status):
             screen = HubSettingsMenu()
             value = screen._schema_status_text()
-            self.assertIn("10 -> 14", value)
+            self.assertIn("10 -> 15", value)
             self.assertEqual(screen._status_color(), hub_menu.en_color.BRIGHT_YELLOW)
 
         status = HubStatus(
             HubState.READY,
             "ready",
-            schema_version=14,
-            latest_schema_version=14,
+            schema_version=15,
+            latest_schema_version=15,
         )
         with patch.object(hub_menu.hub_runtime, "status", status):
             screen = HubSettingsMenu()
-            self.assertEqual(screen._schema_status_text(), "14")
+            self.assertEqual(screen._schema_status_text(), "15")
             self.assertEqual(screen._status_color(), hub_menu.en_color.BRIGHT_GREEN)
 
     def test_statement_marker_is_explicit(self):
@@ -297,6 +310,14 @@ class HubSchemaTests(unittest.TestCase):
         self.assertEqual(
             table_identifier(self.settings, "network_lists"),
             "`hub_network_lists`",
+        )
+        self.assertEqual(
+            table_identifier(self.settings, "break_glass_grants"),
+            "`hub_break_glass_grants`",
+        )
+        self.assertEqual(
+            table_identifier(self.settings, "break_glass_grant_targets"),
+            "`hub_break_glass_grant_targets`",
         )
         with self.assertRaises(ValueError):
             table_identifier(self.settings, "hosts;DROP TABLE users")
