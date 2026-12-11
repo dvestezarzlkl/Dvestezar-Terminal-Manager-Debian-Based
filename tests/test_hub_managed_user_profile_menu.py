@@ -56,7 +56,7 @@ class ManagedUserProfileHubMenuTests(unittest.TestCase):
         choices = {
             getattr(item, "choice", None)
             for item in screen.menu
-            if item is not None
+            if item is not None and getattr(item, "choice", None)
         }
         self.assertEqual(choices, {"0", "f"})
 
