@@ -196,7 +196,11 @@ class ManagedUserProfileProviderTests(unittest.TestCase):
         with patch.object(
             provider,
             "load_cache",
-            return_value=ManagedUserProfileCache("machine-1", (desired,)),
+            return_value=ManagedUserProfileCache(
+                "machine-1",
+                (desired,),
+                ("alice",),
+            ),
         ), patch.object(
             provider,
             "export_user_template",
@@ -232,6 +236,7 @@ class ManagedUserProfileProviderTests(unittest.TestCase):
             )
         self.assertEqual(snapshot.items[0].observed_sha256, "")
         self.assertIn("RuntimeError", snapshot.items[0].audit_error)
+        self.assertFalse(snapshot.items[0].detach_requested)
 
 
 if __name__ == "__main__":
