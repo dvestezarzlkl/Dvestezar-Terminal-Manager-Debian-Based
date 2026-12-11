@@ -18,6 +18,9 @@ from .models import (
     HubFirewallRule,
     HubFirewallVpnServer,
     HubHostSnapshot,
+    HubManagedUserProfileDesired,
+    HubManagedUserProfileObservation,
+    HubManagedUserProfilesUpdate,
     HubNetworkListsStatus,
     HubNetworkListsUpdate,
     HubNodeRedInstance,
@@ -34,6 +37,11 @@ from .firewall_policy_store import (
     list_policy_host_states,
     load_effective_central_policy,
     sync_policy_host_state,
+)
+from .managed_user_profiles import (
+    OWNERSHIP_TEMPLATE_AUDIT,
+    OWNERSHIP_TEMPLATE_SYNC,
+    load_profile_revision,
 )
 from .network_lists_store import (
     load_network_lists_update,
@@ -378,7 +386,150 @@ class HubDatabase:
             return self._sync_firewall_central_policy_provider(machine_id, snapshot)
         if snapshot.dataset == "network_lists":
             return self._sync_network_lists_provider(machine_id, snapshot)
+        if snapshot.dataset == "managed_user_profiles":
+            return self._sync_managed_user_profiles_provider(machine_id, snapshot)
         raise ValueError(f"Unsupported Hub dataset: {snapshot.dataset}")
+
+    def _sync_managed_user_profiles_provider(
+        self,
+        machine_id: str,
+        snapshot: HubProviderSnapshot,
+    ) -> HubProviderSyncResult:
+        """Report live identity drift and deliver audit-only desired cache."""
+        if snapshot.source_key != "managed_user_profiles":
+            raise ValueError("Invalid managed user profile provider key.")
+
+        observations: dict[str, HubManagedUserProfileObservation] = {}
+        for item in snapshot.items:
+            if not isinstance(item, HubManagedUserProfileObservation):
+                raise TypeError("Invalid managed user profile observation.")
+            if not _SSH_USERNAME_RE.fullmatch(item.username) or item.username in observations:
+                raise ValueError("Invalid or duplicate managed user profile username.")
+            for digest in (
+                item.cached_sha256,
+                item.observed_sha256,
+            ):
+                if digest and (
+                    len(digest) != 64
+                    or any(ch not in "0123456789abcdef" for ch in digest)
+                ):
+                    raise ValueError("Invalid managed user profile SHA-256.")
+            if item.cached_revision < 0 or item.last_applied_revision < 0:
+                raise ValueError("Invalid managed user profile revision.")
+            if len(item.cached_profile_key) > 63 or len(item.audit_error) > 255:
+                raise ValueError("Managed user profile observation exceeds limits.")
+            observations[item.username] = item
+
+        assignments = table_identifier(self.settings, "managed_user_profile_hosts")
+        now = _utc_now()
+        desired_items: list[HubManagedUserProfileDesired] = []
+        with self.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    host_id = self._host_id(cursor, machine_id)
+
+                    cursor.execute(
+                        f"SELECT username FROM {assignments} WHERE host_id=%s",
+                        (host_id,),
+                    )
+                    known_users = {str(row[0]) for row in cursor.fetchall()}
+                    unknown = sorted(set(observations) - known_users)
+                    if unknown:
+                        raise ValueError(
+                            "Host reported unmanaged profile username(s): "
+                            + ", ".join(unknown)
+                        )
+
+                    for username, item in observations.items():
+                        cursor.execute(
+                            f"UPDATE {assignments} SET cached_profile_key=%s,"
+                            "cached_revision=%s,cached_sha256=%s,"
+                            "observed_sha256=%s,audit_error=%s,"
+                            "last_applied_revision=%s,reported_at=%s "
+                            "WHERE host_id=%s AND username=%s",
+                            (
+                                item.cached_profile_key,
+                                int(item.cached_revision),
+                                item.cached_sha256,
+                                item.observed_sha256,
+                                item.audit_error[:255],
+                                int(item.last_applied_revision),
+                                now,
+                                host_id,
+                                username,
+                            ),
+                        )
+
+                    cursor.execute(
+                        f"SELECT username,ownership_mode,profile_key,desired_revision "
+                        f"FROM {assignments} WHERE host_id=%s AND ownership_mode IN (%s,%s) "
+                        "ORDER BY username",
+                        (
+                            host_id,
+                            OWNERSHIP_TEMPLATE_AUDIT,
+                            OWNERSHIP_TEMPLATE_SYNC,
+                        ),
+                    )
+                    desired_rows = cursor.fetchall()
+                    for username, mode, profile_key, revision in desired_rows:
+                        desired = load_profile_revision(
+                            cursor,
+                            self.settings,
+                            profile_key=str(profile_key),
+                            revision=int(revision),
+                        )
+                        if desired is None:
+                            raise RuntimeError(
+                                "Assigned managed user profile revision is missing."
+                            )
+                        if desired.username != str(username):
+                            raise RuntimeError(
+                                "Assigned managed user profile username mismatch."
+                            )
+                        desired_items.append(HubManagedUserProfileDesired(
+                            username=desired.username,
+                            ownership_mode=str(mode),
+                            profile_key=desired.profile_key,
+                            revision=desired.revision,
+                            state_sha256=desired.state_sha256,
+                            document=desired.document,
+                        ))
+
+                    self._upsert_source(
+                        cursor,
+                        host_id,
+                        snapshot.source_key,
+                        "ok",
+                        len(observations),
+                    )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+
+        desired_by_user = {item.username: item for item in desired_items}
+        cache_matches = set(observations) == set(desired_by_user)
+        if cache_matches:
+            for username, desired in desired_by_user.items():
+                reported = observations[username]
+                if (
+                    reported.cached_profile_key != desired.profile_key
+                    or reported.cached_revision != desired.revision
+                    or reported.cached_sha256 != desired.state_sha256
+                ):
+                    cache_matches = False
+                    break
+
+        updates: tuple[HubManagedUserProfilesUpdate, ...] = ()
+        if not cache_matches:
+            updates = (
+                HubManagedUserProfilesUpdate(
+                    machine_id=machine_id,
+                    generated_at=_utc_aware(now),
+                    assignments=tuple(desired_items),
+                ),
+            )
+        return HubProviderSyncResult(len(observations), updates)
 
     def _sync_firewall_vpn_servers_provider(
         self,

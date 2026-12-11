@@ -358,6 +358,34 @@ class HubManagedUserProfileRevision:
 
 
 @dataclass(frozen=True)
+class HubManagedUserProfileObservation:
+    username: str
+    cached_profile_key: str = ""
+    cached_revision: int = 0
+    cached_sha256: str = ""
+    observed_sha256: str = ""
+    audit_error: str = ""
+    last_applied_revision: int = 0
+
+
+@dataclass(frozen=True)
+class HubManagedUserProfileDesired:
+    username: str
+    ownership_mode: str
+    profile_key: str
+    revision: int
+    state_sha256: str
+    document: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class HubManagedUserProfilesUpdate:
+    machine_id: str
+    generated_at: datetime
+    assignments: tuple[HubManagedUserProfileDesired, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
 class HubManagedUserProfileHostState:
     machine_id: str
     hostname: str
@@ -367,6 +395,10 @@ class HubManagedUserProfileHostState:
     desired_revision: int = 0
     desired_sha256: str = ""
     observed_sha256: str = ""
+    cached_profile_key: str = ""
+    cached_revision: int = 0
+    cached_sha256: str = ""
+    audit_error: str = ""
     last_applied_revision: int = 0
     sync_enabled: bool = False
     reported_at: Optional[datetime] = None
@@ -394,8 +426,14 @@ HubProviderItem = (
     | HubFirewallPolicyStatus
     | HubNetworkListsStatus
     | HubSshSecurityAccount
+    | HubManagedUserProfileObservation
 )
-HubRemoteUpdate = HubDiskNameUpdate | HubFirewallPolicyUpdate | HubNetworkListsUpdate
+HubRemoteUpdate = (
+    HubDiskNameUpdate
+    | HubFirewallPolicyUpdate
+    | HubNetworkListsUpdate
+    | HubManagedUserProfilesUpdate
+)
 
 
 @dataclass(frozen=True)

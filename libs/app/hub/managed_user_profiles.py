@@ -291,6 +291,8 @@ def list_host_states(
         f"SELECT h.machine_id,h.hostname,a.username,a.ownership_mode,"
         "COALESCE(a.profile_key,''),a.desired_revision,"
         "COALESCE(r.state_sha256,''),COALESCE(a.observed_sha256,''),"
+        "COALESCE(a.cached_profile_key,''),a.cached_revision,"
+        "COALESCE(a.cached_sha256,''),COALESCE(a.audit_error,''),"
         "a.last_applied_revision,a.sync_enabled,a.reported_at,a.detached_at "
         f"FROM {assignments} a JOIN {hosts} h ON h.id=a.host_id "
         f"LEFT JOIN {revisions} r ON r.profile_key=a.profile_key "
@@ -324,9 +326,13 @@ def list_host_states(
             desired_revision=int(row[5] or 0),
             desired_sha256=desired_sha,
             observed_sha256=observed_sha,
-            last_applied_revision=int(row[8] or 0),
-            sync_enabled=bool(row[9]),
-            reported_at=_aware(row[10]),
-            detached_at=_aware(row[11]),
+            cached_profile_key=str(row[8] or ""),
+            cached_revision=int(row[9] or 0),
+            cached_sha256=str(row[10] or "").lower(),
+            audit_error=str(row[11] or ""),
+            last_applied_revision=int(row[12] or 0),
+            sync_enabled=bool(row[13]),
+            reported_at=_aware(row[14]),
+            detached_at=_aware(row[15]),
         ))
     return tuple(result)
