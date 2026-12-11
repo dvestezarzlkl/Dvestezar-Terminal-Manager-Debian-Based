@@ -173,6 +173,7 @@ jobs:
             tests/test_hub_config_package.py \
             tests/test_hub_break_glass.py \
             tests/test_hub_break_glass_admin.py \
+            tests/test_hub_break_glass_sync.py \
             tests/test_break_glass_store.py \
             tests/test_break_glass_local.py \
             tests/test_break_glass_scheduler.py \
@@ -213,6 +214,7 @@ jobs:
             tests.test_hub_config_package \
             tests.test_hub_break_glass \
             tests.test_hub_break_glass_admin \
+            tests.test_hub_break_glass_sync \
             tests.test_break_glass_store \
             tests.test_break_glass_local \
             tests.test_break_glass_scheduler \

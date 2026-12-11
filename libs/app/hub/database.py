@@ -4,10 +4,19 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from ipaddress import IPv4Address, ip_address, ip_network
+import json
 import re
 from typing import Any, Iterator
 
+from libs.app.break_glass import (
+    BreakGlassScope,
+    build_grant,
+    grant_to_document,
+)
+
 from .models import (
+    HubBreakGlassObservation,
+    HubBreakGlassUpdate,
     HubCentralFirewallRule,
     HubCentralFirewallVpnServer,
     HubDisk,
@@ -59,6 +68,9 @@ _SERVICE_SOURCE_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _SSH_USERNAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*[$]?$")
 _FIREWALL_RULE_UID_RE = re.compile(r"^[0-9a-f]{32}$")
 _FIREWALL_INTERFACE_RE = re.compile(r"^[a-zA-Z0-9_.+-]{0,15}$")
+_BREAK_GLASS_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_BREAK_GLASS_ERROR_RE = re.compile(r"^[A-Za-z0-9._-]{0,128}$")
+_BREAK_GLASS_STATUSES = frozenset({"pending", "applying", "active", "revoked", "rejected_expired"})
 _CORE_SERVICE_KEYS = ("ssh", "webmin", "ispconfig")
 
 
@@ -386,9 +398,196 @@ class HubDatabase:
             return self._sync_firewall_central_policy_provider(machine_id, snapshot)
         if snapshot.dataset == "network_lists":
             return self._sync_network_lists_provider(machine_id, snapshot)
+        if snapshot.dataset == "break_glass":
+            if len(updates) != 1 or not isinstance(
+                updates[0], HubBreakGlassUpdate
+            ):
+                raise ValueError(
+                    "Invalid break-glass delivery acknowledgement."
+                )
+            update = updates[0]
+            if update.machine_id != machine_id:
+                raise ValueError(
+                    "Break-glass delivery belongs to another machine."
+                )
+            targets = table_identifier(
+                self.settings, "break_glass_grant_targets"
+            )
+            now = _utc_now()
+            with self.connect() as connection:
+                try:
+                    with connection.cursor() as cursor:
+                        host_id = self._host_id(cursor, machine_id)
+                        cursor.execute(
+                            f"UPDATE {targets} SET delivered_at=%s "
+                            "WHERE machine_id=%s",
+                            (now, machine_id),
+                        )
+                        self._upsert_source(
+                            cursor,
+                            host_id,
+                            snapshot.source_key,
+                            "ok",
+                            len(update.grants),
+                        )
+                    connection.commit()
+                except Exception:
+                    connection.rollback()
+                    raise
+            return
+
         if snapshot.dataset == "managed_user_profiles":
             return self._sync_managed_user_profiles_provider(machine_id, snapshot)
+        if snapshot.dataset == "break_glass":
+            return self._sync_break_glass_provider(machine_id, snapshot)
         raise ValueError(f"Unsupported Hub dataset: {snapshot.dataset}")
+
+    def _sync_break_glass_provider(
+        self,
+        machine_id: str,
+        snapshot: HubProviderSnapshot,
+    ) -> HubProviderSyncResult:
+        """Record sanitized host state and return full active desired grant set."""
+        if snapshot.source_key != "break_glass":
+            raise ValueError("Invalid break-glass provider key.")
+
+        observations: dict[str, HubBreakGlassObservation] = {}
+        for item in snapshot.items:
+            if not isinstance(item, HubBreakGlassObservation):
+                raise TypeError("Invalid break-glass observation.")
+            if not _BREAK_GLASS_ID_RE.fullmatch(item.grant_id):
+                raise ValueError("Invalid break-glass grant_id.")
+            if item.grant_id in observations:
+                raise ValueError("Duplicate break-glass grant observation.")
+            if not _SSH_USERNAME_RE.fullmatch(item.username):
+                raise ValueError("Invalid break-glass username.")
+            if item.status not in _BREAK_GLASS_STATUSES:
+                raise ValueError("Invalid break-glass reported status.")
+            if not item.key_fingerprint or len(item.key_fingerprint) > 128:
+                raise ValueError("Invalid break-glass key fingerprint.")
+            if not _BREAK_GLASS_ERROR_RE.fullmatch(item.last_error):
+                raise ValueError("Invalid break-glass last_error.")
+            if not isinstance(item.expires_at, datetime):
+                raise ValueError("Invalid break-glass expiration timestamp.")
+            observations[item.grant_id] = item
+
+        grants = table_identifier(self.settings, "break_glass_grants")
+        targets = table_identifier(self.settings, "break_glass_grant_targets")
+        now = _utc_now()
+        desired_docs: list[dict[str, Any]] = []
+
+        with self.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    host_id = self._host_id(cursor, machine_id)
+
+                    for grant_id, item in observations.items():
+                        cursor.execute(
+                            f"SELECT g.username,g.key_fingerprint,g.expires_at "
+                            f"FROM {grants} g JOIN {targets} t "
+                            "ON t.grant_id=g.grant_id "
+                            "WHERE g.grant_id=%s AND t.machine_id=%s",
+                            (grant_id, machine_id),
+                        )
+                        row = cursor.fetchone()
+                        if row is None:
+                            raise ValueError(
+                                "Host reported unknown break-glass grant."
+                            )
+                        if str(row[0]) != item.username:
+                            raise ValueError(
+                                "Break-glass observation username mismatch."
+                            )
+                        if str(row[1]) != item.key_fingerprint:
+                            raise ValueError(
+                                "Break-glass observation fingerprint mismatch."
+                            )
+                        if _utc_naive(item.expires_at) != _utc_naive(row[2]):
+                            raise ValueError(
+                                "Break-glass observation expiry mismatch."
+                            )
+                        cursor.execute(
+                            f"UPDATE {targets} SET reported_status=%s,"
+                            "applied_at=%s,completed_at=%s,last_error=%s,"
+                            "reported_at=%s WHERE grant_id=%s AND machine_id=%s",
+                            (
+                                item.status,
+                                _utc_naive(item.applied_at),
+                                _utc_naive(item.completed_at),
+                                item.last_error,
+                                now,
+                                grant_id,
+                                machine_id,
+                            ),
+                        )
+
+                    cursor.execute(
+                        f"SELECT g.grant_id,g.username,g.scope_kind,g.scope_ref,"
+                        "g.public_key,g.key_fingerprint,g.source_cidrs_json,"
+                        "g.requested_by,g.reason,g.created_at,g.expires_at "
+                        f"FROM {grants} g JOIN {targets} t "
+                        "ON t.grant_id=g.grant_id "
+                        "WHERE t.machine_id=%s AND g.revoked_at IS NULL "
+                        "AND g.expires_at>%s ORDER BY g.grant_id",
+                        (machine_id, now),
+                    )
+                    for row in cursor.fetchall():
+                        kind = str(row[2])
+                        ref = str(row[3] or "")
+                        scope = (
+                            BreakGlassScope("host", machine_id=ref)
+                            if kind == "host"
+                            else BreakGlassScope("group", group_code=ref)
+                            if kind == "group"
+                            else BreakGlassScope("all")
+                        )
+                        try:
+                            source_cidrs = json.loads(str(row[6]))
+                        except json.JSONDecodeError as exc:
+                            raise RuntimeError(
+                                "Stored break-glass CIDR JSON is invalid."
+                            ) from exc
+                        grant = build_grant(
+                            grant_id=str(row[0]),
+                            scope=scope,
+                            public_key=str(row[4]),
+                            source_cidrs=source_cidrs,
+                            requested_by=str(row[7]),
+                            reason=str(row[8]),
+                            created_at=_utc_aware(row[9]),
+                            expires_at=_utc_aware(row[10]),
+                        )
+                        if grant.username != str(row[1]):
+                            raise RuntimeError(
+                                "Stored break-glass username mismatch."
+                            )
+                        if grant.key_fingerprint != str(row[5]):
+                            raise RuntimeError(
+                                "Stored break-glass fingerprint mismatch."
+                            )
+                        desired_docs.append(dict(grant_to_document(grant)))
+
+                    self._upsert_source(
+                        cursor,
+                        host_id,
+                        snapshot.source_key,
+                        "ok",
+                        len(observations),
+                    )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+
+        update = HubBreakGlassUpdate(
+            machine_id=machine_id,
+            generated_at=_utc_aware(now),
+            grants=tuple(desired_docs),
+        )
+        return HubProviderSyncResult(
+            len(observations),
+            (update,),
+        )
 
     def _sync_managed_user_profiles_provider(
         self,
