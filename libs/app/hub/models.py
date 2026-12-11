@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 
 
 class HubState(str, Enum):
@@ -339,6 +339,85 @@ class HubSshSecurityAccountRecord:
     last_seen_at: Optional[datetime] = None
 
 
+@dataclass(frozen=True)
+class HubManagedUserProfileActor:
+    subject: str
+    permissions: tuple[str, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class HubManagedUserProfileRevision:
+    profile_key: str
+    username: str
+    revision: int
+    document_sha256: str
+    state_sha256: str
+    document: Mapping[str, Any]
+    created_at: Optional[datetime] = None
+    created_by: str = ""
+
+
+@dataclass(frozen=True)
+class HubManagedUserProfileObservation:
+    username: str
+    cached_profile_key: str = ""
+    cached_revision: int = 0
+    cached_sha256: str = ""
+    observed_sha256: str = ""
+    audit_error: str = ""
+    last_applied_revision: int = 0
+    detach_requested: bool = False
+
+
+@dataclass(frozen=True)
+class HubManagedUserProfileDesired:
+    username: str
+    ownership_mode: str
+    profile_key: str
+    revision: int
+    state_sha256: str
+    document: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class HubManagedUserProfilesUpdate:
+    machine_id: str
+    generated_at: datetime
+    assignments: tuple[HubManagedUserProfileDesired, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class HubManagedUserProfileHostState:
+    machine_id: str
+    hostname: str
+    username: str
+    ownership_mode: str
+    profile_key: str = ""
+    desired_revision: int = 0
+    desired_sha256: str = ""
+    observed_sha256: str = ""
+    cached_profile_key: str = ""
+    cached_revision: int = 0
+    cached_sha256: str = ""
+    audit_error: str = ""
+    last_applied_revision: int = 0
+    sync_enabled: bool = False
+    reported_at: Optional[datetime] = None
+    detached_at: Optional[datetime] = None
+
+    @property
+    def drift_state(self) -> str:
+        if self.ownership_mode == "LOCAL":
+            return "local"
+        if not self.profile_key or self.desired_revision <= 0 or not self.desired_sha256:
+            return "unassigned"
+        if not self.observed_sha256:
+            return "unknown"
+        if self.observed_sha256 == self.desired_sha256:
+            return "in_sync"
+        return "drift"
+
+
 HubProviderItem = (
     HubNodeRedInstance
     | HubDisk
@@ -348,8 +427,14 @@ HubProviderItem = (
     | HubFirewallPolicyStatus
     | HubNetworkListsStatus
     | HubSshSecurityAccount
+    | HubManagedUserProfileObservation
 )
-HubRemoteUpdate = HubDiskNameUpdate | HubFirewallPolicyUpdate | HubNetworkListsUpdate
+HubRemoteUpdate = (
+    HubDiskNameUpdate
+    | HubFirewallPolicyUpdate
+    | HubNetworkListsUpdate
+    | HubManagedUserProfilesUpdate
+)
 
 
 @dataclass(frozen=True)

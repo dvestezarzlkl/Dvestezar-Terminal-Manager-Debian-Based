@@ -24,6 +24,7 @@ from .scheduler import set_schedule, timer_status
 from .systemd_diagnostics import inspect_timer_sync, last_service_run, run_systemd_sync
 from .settings import HubSettings, apply_settings
 from .menu_ssh_security import HubSshSecurityInventoryMenu
+from .menu_managed_user_profiles import HubManagedUserProfilesMenu
 
 
 class HubSettingsMenu(c_menu):
@@ -187,6 +188,20 @@ class HubSettingsMenu(c_menu):
                 self.sync_all,
                 enabled=hub_runtime.status.state is HubState.READY,
                 atRight=hub_runtime.status_text(),
+            ),
+            c_menu_item(
+                text_color(TXT_HUB_MANAGED_PROFILE_MENU, en_color.BRIGHT_CYAN),
+                "m",
+                HubManagedUserProfilesMenu(),
+                enabled=(
+                    hub_runtime.status.state is HubState.READY
+                    and hub_runtime.status.schema_version >= 14
+                ),
+                atRight=(
+                    f"schema {hub_runtime.status.schema_version}"
+                    if hub_runtime.status.schema_version >= 14
+                    else TXT_HUB_MANAGED_PROFILE_REQUIRES_SCHEMA
+                ),
             ),
             c_menu_item(
                 text_color(TXT_HUB_SSH_SECURITY_MENU, en_color.BRIGHT_CYAN),

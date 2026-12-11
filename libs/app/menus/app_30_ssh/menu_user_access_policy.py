@@ -29,6 +29,10 @@ from libs.JBLibs.term import (
     sleep_ms,
     text_color,
 )
+from libs.app.managed_user_profile_control import (
+    FIELD_SSH_ACCESS,
+    managed_profile_control,
+)
 from libs.app.network_lists import (
     NetworkListError,
     NetworkLists,
@@ -98,6 +102,19 @@ def wait_user_access_ack(
 
 
 class menu_user_access_policy(ssh_menu):
+    def _managed_control(self):
+        return managed_profile_control(self._user())
+
+    def _managed_guard(self):
+        control = self._managed_control()
+        if not control.field_locked(FIELD_SSH_ACCESS):
+            return None
+        return TXT_IDENTITY_TEMPLATE_MANAGED_FIELD_LOCKED.format(
+            mode=control.mode,
+            profile=control.profile_key or TXT_IDENTITY_TEMPLATE_HUB_NONE,
+            revision=control.revision,
+        )
+
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True
@@ -186,6 +203,8 @@ class menu_user_access_policy(ssh_menu):
     def onShowMenu(self):
         username = self._user()
         error = ""
+        managed_control = self._managed_control()
+        access_locked = managed_control.field_locked(FIELD_SSH_ACCESS)
 
         try:
             policy = load_policy(username)
@@ -251,7 +270,23 @@ class menu_user_access_policy(ssh_menu):
             username,
         )
 
-        self.menu = [
+        self.menu = []
+        if access_locked:
+            self.menu.append(c_menu_item(
+                text_color(
+                    TXT_IDENTITY_TEMPLATE_MANAGED_LOCK_NOTICE.format(
+                        mode=managed_control.mode,
+                        profile=(
+                            managed_control.profile_key
+                            or TXT_IDENTITY_TEMPLATE_HUB_NONE
+                        ),
+                        revision=managed_control.revision,
+                    ),
+                    color=en_color.YELLOW,
+                ),
+                enabled=False,
+            ))
+        self.menu.extend([
             c_menu_item(
                 TXT_NETLIST_MENU,
                 "lists",
@@ -268,6 +303,7 @@ class menu_user_access_policy(ssh_menu):
                 self.set_mode,
                 data=AXIS_PASSWORD,
                 atRight=self._mode_label(policy.password.mode),
+                enabled=not access_locked,
             ),
             c_menu_item(
                 TXT_ROOT_EDIT_LIST_REFS,
@@ -277,6 +313,7 @@ class menu_user_access_policy(ssh_menu):
                 atRight=TXT_ROOT_SELECTED_LIST_COUNT.format(
                     count=len(policy.password.source_lists)
                 ),
+                enabled=not access_locked,
             ),
             c_menu_item(
                 TXT_ROOT_EDIT_DIRECT,
@@ -286,6 +323,7 @@ class menu_user_access_policy(ssh_menu):
                 atRight=TXT_ROOT_CIDR_COUNT.format(
                     count=len(policy.password.sources)
                 ),
+                enabled=not access_locked,
             ),
             None,
             c_menu_title_label(TXT_USER_ACCESS_KEY_SECTION),
@@ -295,6 +333,7 @@ class menu_user_access_policy(ssh_menu):
                 self.set_mode,
                 data=AXIS_PUBLIC_KEY,
                 atRight=self._mode_label(policy.public_key.mode),
+                enabled=not access_locked,
             ),
             c_menu_item(
                 TXT_ROOT_EDIT_LIST_REFS,
@@ -304,6 +343,7 @@ class menu_user_access_policy(ssh_menu):
                 atRight=TXT_ROOT_SELECTED_LIST_COUNT.format(
                     count=len(policy.public_key.source_lists)
                 ),
+                enabled=not access_locked,
             ),
             c_menu_item(
                 TXT_ROOT_EDIT_DIRECT,
@@ -313,6 +353,7 @@ class menu_user_access_policy(ssh_menu):
                 atRight=TXT_ROOT_CIDR_COUNT.format(
                     count=len(policy.public_key.sources)
                 ),
+                enabled=not access_locked,
             ),
             None,
             c_menu_title_label(TXT_USER_ACCESS_RUNTIME_SECTION),
@@ -328,11 +369,18 @@ class menu_user_access_policy(ssh_menu):
                 ),
                 "a",
                 self.apply,
-                atRight=self._live_label(status),
+                atRight=(
+                    TXT_IDENTITY_TEMPLATE_MANAGED_SHORT
+                    if access_locked
+                    else self._live_label(status)
+                ),
+                enabled=not access_locked,
             ),
-        ]
+        ])
 
     def set_mode(self, selItem: c_menu_item) -> None | onSelReturn:
+        if (blocked:=self._managed_guard()):
+            return blocked
         username = self._user()
         axis_name = str(selItem.data)
         try:
@@ -394,6 +442,8 @@ class menu_user_access_policy(ssh_menu):
             return str(exc)
 
     def edit_refs(self, selItem: c_menu_item) -> None | onSelReturn:
+        if (blocked:=self._managed_guard()):
+            return blocked
         username = self._user()
         axis_name = str(selItem.data)
         try:
@@ -489,6 +539,8 @@ class menu_user_access_policy(ssh_menu):
                     return str(exc)
 
     def edit_direct(self, selItem: c_menu_item) -> None | onSelReturn:
+        if (blocked:=self._managed_guard()):
+            return blocked
         username = self._user()
         axis_name = str(selItem.data)
         try:
@@ -576,6 +628,8 @@ class menu_user_access_policy(ssh_menu):
         )
 
     def apply(self, selItem: c_menu_item) -> None | onSelReturn:
+        if (blocked:=self._managed_guard()):
+            return blocked
         del selItem
         username = self._user()
         try:

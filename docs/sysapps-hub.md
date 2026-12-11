@@ -130,6 +130,30 @@ Volba **timer** z menu vytvoří spravované jednotky `/etc/systemd/system/jb-sy
 
 Pro ruční ověření lze použít `sudo /opt/sys_apps/run.sh --hub-sync` a `systemctl status jb-sysapps-hub.timer` / `journalctl -u jb-sysapps-hub.service`. V reálné instalaci se cesta určí podle umístění aplikace. Při nedostupnosti centrální DB neproběhne schema upgrade ani změna lokální konfigurace.
 
+## Managed User Profiles – schema 014 / první auditní vrstva
+
+Schema 014 připravuje centrální správu běžných (non-root) `identity.user` profilů bez AD-style slepého push. Profil má stabilní `profile_key` a append-only revision historii. Každá revision ukládá portable `identity.user-template` dokument a dva rozdílné SHA-256: `document_sha256` chrání přesný kanonický dokument, zatímco `state_sha256` reprezentuje semantický stav účtu a záměrně ignoruje volatilní exportní metadata (např. `exported_at`, warnings/binding). Díky tomu opakovaný audit stejného účtu nevytváří falešný drift jen změnou času exportu.
+
+Dokument smí obsahovat veřejné SSH klíče, ale password hash, privátní klíč ani TOTP secret do Hubu nepatří. Password/TOTP `secret_policy` musí zůstat `keep-local`. Centrální zápis jde pouze přes typovaný `HubManagedUserProfileAdmin` s optimistic `expected_revision` a oprávněními `identity.profile.read/write`; přímé plugin SQL není součástí kontraktu.
+
+Per-host stav je oddělený od obsahu profilu a používá ownership režimy:
+
+- **LOCAL** – profil není autoritou; po Detach může zůstat poslední `profile_key`/revision jen jako auditní historie, ale lokální desired cache se odstraní.
+- **TEMPLATE-AUDIT** – Hub doručí požadovanou revision pouze do lokální 0600 auditní cache. Host read-only exportem aktuálního účtu vypočte semantic state SHA a hlásí observed SHA nebo bounded audit error. Žádná změna účtu se neprovádí.
+- **TEMPLATE-SYNC** – Hub je autoritou pro profilová pole. Desired revision se doručuje do stejné validované 0600 cache, běžné lokální editory profile-owned polí se zamknou a Identity/User menu nabídne přesný Hub plan + výslovný lokální guarded Apply. Lokální password/TOTP secret a kontaktní metadata zůstávají mimo ownership (`KEEP_LOCAL`). `sync_enabled=true` centrální writer nadále odmítá, protože současný `identity.user` handler nemá žádné `SAFE` změny; všechny skutečné identity změny jsou `GUARDED`.
+
+Provider `managed_user_profiles` vyžaduje schema >=014. Jeho `hub_apply_remote` je záměrně pouze **cache applier**: validuje celý desired set a atomicky nahradí lokální soubor `managed_user_profiles_hub_cache.json` s módem 0600. Až po úspěšném zápisu runtime ACKne do Hubu `cached_profile_key/revision/SHA`. Lokální Detach se nejdřív perzistentně zapíše do `detach_requests`; provider jej při příštím úspěšném syncu pošle Hubu, Hub přepne pouze daný host/user na `LOCAL`, vrátí replacement desired set bez odpojeného profilu a teprve cache ACK request odstraní. Výpadek Hubu tedy požadavek neztratí.
+
+Drift se odvozuje z `state_sha256` požadované revision a hostem reportovaného observed SHA (`unknown` / `in_sync` / `drift`); `LOCAL` se vždy zobrazuje jako lokální ownership. `last_applied_revision` je pouze auditní pole rezervované pro budoucí guarded sync, nikoli povolení k aplikaci.
+
+Bezpečnostní hranice této vrstvy: hodinový/startup/manual Hub sync smí měnit pouze validovanou desired **cache**, Detach ownership a centrální audit metadata. Provider ani cache applier nesmí volat `identity.user` plan/apply, `usermod/passwd`, měnit `authorized_keys`/TOTP ani reloadovat sshd.
+
+V `TEMPLATE-SYNC` používá lokální Identity/User menu cached desired revision jako autoritativní zdroj, bindne ji na aktuální `machine_id`, sestaví standardní Desired-State plan a dovolí pouze explicitní `ApplyPolicy(allow_guarded=True, allow_destructive=False)`. SSH změny tím zachovávají existující fresh-session ACK a rollback ochranu. Přímé editory profile-owned polí (sudo/dialout/shell, active `authorized_keys`, SSH access policy, password lock state a TOTP policy) jsou zamčené přes společný ownership guard. Password secret, TOTP secret/enrollment prerequisites a kontakt zůstávají lokální.
+
+Dnešní `identity.user` handler klasifikuje všechny identity změny jako `GUARDED`; nemá žádnou `SAFE` změnu. Proto se `TEMPLATE-SYNC` **nesmí** interpretovat jako unattended Apply z hodinového timeru. Budoucí auto-apply smí vzniknout pouze pro plán, u kterého jsou všechny změny skutečně `SAFE`; žádná `GUARDED` změna se nesmí degradovat na safe jen proto, že profil vlastní Hub.
+
+Hub settings od schema 014 obsahuje read-only cross-host přehled Managed User Profiles: počet profilů, host/user assignment, ownership mode, desired/cache/applied revision, drift a audit error. Lokální CLI actor má pouze `identity.profile.read`. Centrální změny profilu/assignmentu zůstávají za typovaným `HubManagedUserProfileAdmin` a vyžadují autentizovaného caller actor s `identity.profile.write`; lokální read-only menu si write permission samo nepřiděluje.
+
 ## Headless provider a sběrné pluginy
 
 Samostatné sběrné moduly jsou interní, důvěryhodné soubory v `libs/app/hub/sys_hub_plg/` a neobjevují se jako další terminálová menu. Jeden modul implementuje `HUB_PROVIDER_KEY` a `hub_collect(context)` a vrací `HubProviderSnapshot` pro aktuálně podporovaný `dataset`. Načítání je sdílené v headless i interaktivním režimu. Stávající `app_*` poskytovatelé zůstávají funkční přes `hub_provider.py` a starší `menu.py` kontrakt, včetně oprávnění v PluginRegistry.

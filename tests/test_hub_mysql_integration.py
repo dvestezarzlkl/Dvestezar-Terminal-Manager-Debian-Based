@@ -17,6 +17,7 @@ from libs.app.hub.models import (
     HubFirewallRule,
     HubFirewallVpnServer,
     HubHostSnapshot,
+    HubManagedUserProfileObservation,
     HubProviderSnapshot,
     HubService,
     HubSshSecurityAccount,
@@ -28,6 +29,8 @@ from libs.app.hub.firewall_policy_admin import (
 )
 from libs.app.hub.models import HubCentralFirewallRule
 from libs.app.hub.network_lists_store import HubNetworkListsConflict
+from libs.app.hub.managed_user_profile_admin import HubManagedUserProfileAdmin
+from libs.app.hub.models import HubManagedUserProfileActor
 from libs.app.hub.policy_decisions import (
     list_policy_decisions,
     sync_policy_decision,
@@ -60,8 +63,8 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 cursor.execute(f"DROP DATABASE IF EXISTS `{cls.settings.database}`")
             connection.commit()
         version = cls.database.initialize_or_upgrade_schema()
-        if version != 13:
-            raise AssertionError(f"Expected schema version 13, got {version}")
+        if version != 14:
+            raise AssertionError(f"Expected schema version 14, got {version}")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -118,6 +121,197 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             is_system_disk=False,
             attached=False,
         )
+
+    def test_managed_user_profile_revision_assignment_and_detach(self) -> None:
+        actor = HubManagedUserProfileActor(
+            "ci-admin", ("identity.profile.read", "identity.profile.write")
+        )
+        admin = HubManagedUserProfileAdmin(self.database)
+        self.database.sync_core(self._host("profile-host", "profile-host"))
+        raw = {
+            "format": "jb-desired-state",
+            "version": 1,
+            "metadata": {
+                "kind": "identity.user-template",
+                "template_version": 1,
+                "name": "alice",
+                "portable": True,
+            },
+            "targets": [{
+                "selectors": [{
+                    "kind": "device",
+                    "value": "__template__:identity.user:alice",
+                }],
+                "operations": [{
+                    "id": "identity.user:alice",
+                    "capability": "identity.user",
+                    "action": "ensure",
+                    "subject": "alice",
+                    "params": {
+                        "account": {
+                            "home": "/home/alice",
+                            "shell": "/bin/bash",
+                            "primary_group": "alice",
+                            "groups": {"mode": "ensure", "ensure": []},
+                        },
+                        "privilege": {
+                            "sudo": True,
+                            "sudo_nopasswd_managed": False,
+                            "dialout": False,
+                        },
+                        "password": {
+                            "has_password": True,
+                            "locked": False,
+                            "secret_policy": "keep-local",
+                        },
+                        "totp": {
+                            "mode": "off",
+                            "secret_policy": "keep-local",
+                            "secret_initialized": False,
+                            "secret_safe": False,
+                        },
+                        "ssh": {
+                            "authorized_keys": {"mode": "ensure", "keys": []},
+                            "access": {
+                                "password": {
+                                    "mode": "off", "source_lists": [],
+                                    "sources": [], "resolved_sources": [],
+                                },
+                                "public_key": {
+                                    "mode": "any", "source_lists": [],
+                                    "sources": [], "resolved_sources": [],
+                                },
+                                "password_totp": False,
+                            },
+                        },
+                    },
+                }],
+            }],
+            "resources": {},
+        }
+        revision = admin.put_revision(
+            actor, profile_key="admins", document=raw, expected_revision=0
+        )
+        self.assertEqual(revision.revision, 1)
+        same = admin.put_revision(
+            actor, profile_key="admins", document=raw, expected_revision=1
+        )
+        self.assertEqual(same.revision, 1)
+        admin.assign_host(
+            actor, machine_id="profile-host", profile_key="admins",
+            ownership_mode="TEMPLATE-AUDIT",
+        )
+        state = next(
+            item for item in admin.list_host_states(actor)
+            if item.machine_id == "profile-host" and item.username == "alice"
+        )
+        self.assertEqual(state.ownership_mode, "TEMPLATE-AUDIT")
+        self.assertEqual(state.desired_revision, 1)
+        self.assertEqual(state.desired_sha256, revision.state_sha256)
+        self.assertEqual(state.drift_state, "unknown")
+
+        initial_snapshot = HubProviderSnapshot(
+            "managed_user_profiles",
+            "managed_user_profiles",
+            (),
+            min_schema_version=14,
+        )
+        initial = self.database.sync_provider(
+            "profile-host",
+            initial_snapshot,
+        )
+        self.assertEqual(len(initial.remote_updates), 1)
+        delivered = initial.remote_updates[0]
+        self.assertEqual(len(delivered.assignments), 1)
+        self.assertEqual(delivered.assignments[0].revision, 1)
+        self.database.ack_remote_updates(
+            "profile-host",
+            initial_snapshot,
+            initial.remote_updates,
+        )
+
+        cached = next(
+            item for item in admin.list_host_states(actor)
+            if item.machine_id == "profile-host" and item.username == "alice"
+        )
+        self.assertEqual(cached.cached_profile_key, "admins")
+        self.assertEqual(cached.cached_revision, 1)
+        self.assertEqual(cached.cached_sha256, revision.state_sha256)
+
+        observation = HubManagedUserProfileObservation(
+            username="alice",
+            cached_profile_key="admins",
+            cached_revision=1,
+            cached_sha256=revision.state_sha256,
+            observed_sha256=revision.state_sha256,
+        )
+        observed_snapshot = HubProviderSnapshot(
+            "managed_user_profiles",
+            "managed_user_profiles",
+            (observation,),
+            min_schema_version=14,
+        )
+        observed = self.database.sync_provider(
+            "profile-host",
+            observed_snapshot,
+        )
+        self.assertEqual(observed.remote_updates, ())
+        in_sync = next(
+            item for item in admin.list_host_states(actor)
+            if item.machine_id == "profile-host" and item.username == "alice"
+        )
+        self.assertEqual(in_sync.drift_state, "in_sync")
+        self.assertEqual(in_sync.observed_sha256, revision.state_sha256)
+
+        detach_observation = replace(
+            observation,
+            detach_requested=True,
+        )
+        detach_snapshot = HubProviderSnapshot(
+            "managed_user_profiles",
+            "managed_user_profiles",
+            (detach_observation,),
+            min_schema_version=14,
+        )
+        detached_delivery = self.database.sync_provider(
+            "profile-host",
+            detach_snapshot,
+        )
+        self.assertEqual(len(detached_delivery.remote_updates), 1)
+        self.assertEqual(detached_delivery.remote_updates[0].assignments, ())
+        self.database.ack_remote_updates(
+            "profile-host",
+            detach_snapshot,
+            detached_delivery.remote_updates,
+        )
+        detached = next(
+            item for item in admin.list_host_states(actor)
+            if item.machine_id == "profile-host" and item.username == "alice"
+        )
+        self.assertEqual(detached.ownership_mode, "LOCAL")
+        self.assertEqual(detached.profile_key, "admins")
+        self.assertEqual(detached.desired_revision, 1)
+        self.assertEqual(detached.cached_profile_key, "")
+        self.assertEqual(detached.cached_revision, 0)
+        self.assertEqual(detached.cached_sha256, "")
+        self.assertIsNotNone(detached.detached_at)
+
+        admin.assign_host(
+            actor,
+            machine_id="profile-host",
+            profile_key="admins",
+            ownership_mode="TEMPLATE-AUDIT",
+        )
+        admin.detach_host(
+            actor,
+            machine_id="profile-host",
+            username="alice",
+        )
+        central_detached = next(
+            item for item in admin.list_host_states(actor)
+            if item.machine_id == "profile-host" and item.username == "alice"
+        )
+        self.assertEqual(central_detached.ownership_mode, "LOCAL")
 
     def test_schema_disk_names_and_physical_move_between_hosts(self) -> None:
         first_time = datetime.now(timezone.utc).replace(microsecond=100000)
@@ -195,7 +389,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                     ("host-a.example.test", "service.host-a.example.test"),
                 )
                 cursor.execute(f"SELECT MAX(version) FROM {migrations}")
-                self.assertEqual(cursor.fetchone()[0], 13)
+                self.assertEqual(cursor.fetchone()[0], 14)
 
     def test_upgrade_003_to_004_preserves_existing_hosts(self) -> None:
         old_settings = replace(
@@ -433,7 +627,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             before = db.check_status()
             self.assertEqual(before.state, HubState.READY)
             self.assertEqual(before.schema_version, 4)
-            self.assertEqual(before.latest_schema_version, 13)
+            self.assertEqual(before.latest_schema_version, 14)
             self.assertEqual(before.message, "ready")
             db.sync_core(self._host("new-host", "new-host"))
 
@@ -513,7 +707,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 check = HubSchemaManager(old_settings).check(connection)
                 self.assertFalse(check.current)
                 self.assertEqual(check.current_version, 3)
-                self.assertEqual(check.latest_version, 13)
+                self.assertEqual(check.latest_version, 14)
             db.initialize_or_upgrade_schema()
             migrations = table_identifier(old_settings, "schema_migrations")
             with db.connect() as connection:

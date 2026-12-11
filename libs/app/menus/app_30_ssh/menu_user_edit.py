@@ -15,6 +15,14 @@ from .menu_user_totp import menu_user_totp
 from .menu_user_access_policy import menu_user_access_policy
 from libs.JBLibs.input import confirm,anyKey,get_input
 from libs.app import mail_hlp,user_contact,ssh_key_bundle
+from libs.app.managed_user_profile_control import (
+    FIELD_AUTHORIZED_KEYS,
+    FIELD_DIALOUT,
+    FIELD_PASSWORD_STATE,
+    FIELD_PRIVILEGE,
+    FIELD_SHELL,
+    managed_profile_control,
+)
 from libs.JBLibs.term import cls
 from libs.JBLibs.term import text_color,en_color
 from libs.JBLibs.systemUserManager import sshMng
@@ -37,6 +45,19 @@ _MENU_NAME_:str = TXT_MAIN_NAME
 
 # ******* SSH    MANAGER   MENU    *******
 class menu_user_edit (ssh_menu):
+    def _managed_control(self):
+        return managed_profile_control(self._mData.selectedUser.userName)
+
+    def _managed_guard(self, field: str):
+        control = self._managed_control()
+        if not control.field_locked(field):
+            return None
+        return TXT_IDENTITY_TEMPLATE_MANAGED_FIELD_LOCKED.format(
+            mode=control.mode,
+            profile=control.profile_key or TXT_IDENTITY_TEMPLATE_HUB_NONE,
+            revision=control.revision,
+        )
+
     choiceBack=None
     choiceQuit=None
     ESC_is_quit=True      
@@ -49,6 +70,7 @@ class menu_user_edit (ssh_menu):
         username=self._mData.selectedUser.userName
         managed_key_count=self._mData.selectedUser.keyCount
         active_key_count=authorized_key_count(username)
+        managed_control=self._managed_control()
 
         t=TXT_MENU2_TITLE_01 + " (" + ( TXT_MENU_01 if self._mData.selectedUser.hasSudo else TXT_MENU_00 ) + ")"
         managed_cl=en_color.GREEN if managed_key_count>0 else en_color.BRIGHT_BLACK
@@ -106,6 +128,21 @@ class menu_user_edit (ssh_menu):
         self.menu=[
             c_menu_title_label(TXT_TITLE_055),
         ]
+        if managed_control.authoritative:
+            self.menu.append(c_menu_item(
+                text_color(
+                    TXT_IDENTITY_TEMPLATE_MANAGED_LOCK_NOTICE.format(
+                        mode=managed_control.mode,
+                        profile=(
+                            managed_control.profile_key
+                            or TXT_IDENTITY_TEMPLATE_HUB_NONE
+                        ),
+                        revision=managed_control.revision,
+                    ),
+                    color=en_color.YELLOW,
+                ),
+                enabled=False,
+            ))
         
         c=0
         for k in self._mData.selectedUser.keys:
@@ -176,39 +213,51 @@ class menu_user_edit (ssh_menu):
                 self.menu.append(c_menu_item(
                     text_color(TXT_MENU2_TITLE_12, color=en_color.RED),
                     "srm",
-                    self.removeSudo
+                    self.removeSudo,
+                    enabled=not managed_control.field_locked(FIELD_PRIVILEGE),
+                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PRIVILEGE) else ""),
                 ))
             else:
                 self.menu.append(c_menu_item(
                     text_color(TXT_MENU2_TITLE_13, color=en_color.GREEN),
                     "sudo",
-                    self.addSudo
+                    self.addSudo,
+                    enabled=not managed_control.field_locked(FIELD_PRIVILEGE),
+                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PRIVILEGE) else ""),
                 ))
 
             if self.checkUserTty():
                 self.menu.append(c_menu_item(
                     text_color(TXT_MENU2_TITLE_19, color=en_color.RED),
                     "tty",
-                    self.removeUserDialout
+                    self.removeUserDialout,
+                    enabled=not managed_control.field_locked(FIELD_DIALOUT),
+                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_DIALOUT) else ""),
                 ))
             else:
                 self.menu.append(c_menu_item(
                     text_color(TXT_MENU2_TITLE_22, color=en_color.GREEN),
                     "tty",
-                    self.addUserDialout
+                    self.addUserDialout,
+                    enabled=not managed_control.field_locked(FIELD_DIALOUT),
+                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_DIALOUT) else ""),
                 ))
 
             if self._mData.selectedUser.hasSudoNoPasswd:
                 self.menu.append(c_menu_item(
                     text_color(TXT_MENU2_TITLE_28, color=en_color.YELLOW),
                     "spwd",
-                    self.removeSudoNoPasswd
+                    self.removeSudoNoPasswd,
+                    enabled=not managed_control.field_locked(FIELD_PRIVILEGE),
+                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PRIVILEGE) else ""),
                 ))
             elif self._mData.selectedUser.isSudoer:
                 self.menu.append(c_menu_item(
                     text_color(TXT_MENU2_TITLE_29, color=en_color.GREEN),
                     "spwd",
-                    self.addSudoNoPasswd
+                    self.addSudoNoPasswd,
+                    enabled=not managed_control.field_locked(FIELD_PRIVILEGE),
+                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PRIVILEGE) else ""),
                 ))
             else:
                 self.menu.append(c_menu_item(
@@ -229,18 +278,22 @@ class menu_user_edit (ssh_menu):
         if shell_is_bash:
             self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_55,color=en_color.BRIGHT_BLACK)))
         else:
-            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_50,color=en_color.YELLOW),"bash",self.setBashShell))
+            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_50,color=en_color.YELLOW),"bash",self.setBashShell,enabled=not managed_control.field_locked(FIELD_SHELL),atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_SHELL) else "")))
 
         self.menu.append(None)
         self.menu.append(c_menu_item(
             text_color(TXT_MENU2_TITLE_03, color=en_color.GREEN),
             "a",
-            self.createKey
+            self.createKey,
+            enabled=not managed_control.field_locked(FIELD_AUTHORIZED_KEYS),
+            atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_AUTHORIZED_KEYS) else ""),
         ))
         self.menu.append(c_menu_item(
             text_color(TXT_SSH_KEY_IMPORT, color=en_color.GREEN),
             "i",
-            self.importPublicKey
+            self.importPublicKey,
+            enabled=not managed_control.field_locked(FIELD_AUTHORIZED_KEYS),
+            atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_AUTHORIZED_KEYS) else ""),
         ))
         if not is_root:
             self.menu.append(c_menu_item(
@@ -253,14 +306,18 @@ class menu_user_edit (ssh_menu):
             self.menu.append(c_menu_item(
                 text_color(TXT_USER_PWD_UNLOCK, color=en_color.YELLOW),
                 "punlock",
-                self.unlockUserPassword
+                self.unlockUserPassword,
+                enabled=not managed_control.field_locked(FIELD_PASSWORD_STATE),
+                atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PASSWORD_STATE) else ""),
             ))
         elif unix_pwd_state.has_password is True:
             if active_key_count > 0:
                 self.menu.append(c_menu_item(
                     text_color(TXT_USER_PWD_LOCK_ACTION, color=en_color.GREEN),
                     "plock",
-                    self.lockUserPassword
+                    self.lockUserPassword,
+                    enabled=not managed_control.field_locked(FIELD_PASSWORD_STATE),
+                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PASSWORD_STATE) else ""),
                 ))
             else:
                 self.menu.append(c_menu_item(
@@ -280,6 +337,8 @@ class menu_user_edit (ssh_menu):
         ])
 
     def setBashShell(self,selItem:c_menu_item) -> onSelReturn:
+        if (blocked:=self._managed_guard(FIELD_SHELL)):
+            return blocked
         username=self._mData.selectedUser.userName
         if username == "root":
             return TXT_ROOT_PROTECTED
@@ -338,6 +397,8 @@ class menu_user_edit (ssh_menu):
     
     def addUserDialout(self,selItem:c_menu_item) -> onSelReturn:
         """Přidá uživatele do skupiny dialout."""
+        if (blocked:=self._managed_guard(FIELD_DIALOUT)):
+            return blocked
         import subprocess
         user = self._mData.selectedUser.userName
         if user == "root":
@@ -354,6 +415,8 @@ class menu_user_edit (ssh_menu):
     
     def removeUserDialout(self,selItem:c_menu_item) -> onSelReturn:
         """Odebere uživatele ze skupiny dialout, včetně případů, kdy je dialout primární skupinou."""
+        if (blocked:=self._managed_guard(FIELD_DIALOUT)):
+            return blocked
         import grp, pwd, subprocess
 
         user = self._mData.selectedUser.userName
@@ -387,10 +450,14 @@ class menu_user_edit (ssh_menu):
         """
         Create a new managed SSH key pair.
         """
+        if (blocked:=self._managed_guard(FIELD_AUTHORIZED_KEYS)):
+            return blocked
         return self._mData.selectedUser.createCerKey()
 
     def importPublicKey(self,selItem:c_menu_item) -> onSelReturn:
         """Import an existing public key into SSH Manager without a private key."""
+        if (blocked:=self._managed_guard(FIELD_AUTHORIZED_KEYS)):
+            return blocked
         return sshMng.import_certificate(self._mData.selectedUser.userName)
 
     def deleteKey(self,selItem:c_menu_item) -> onSelReturn:
@@ -432,6 +499,8 @@ class menu_user_edit (ssh_menu):
     
     def lockUserPassword(self,selItem:c_menu_item) -> onSelReturn:
         """Lock Unix password authentication while preserving SSH keys."""
+        if (blocked:=self._managed_guard(FIELD_PASSWORD_STATE)):
+            return blocked
         username=self._mData.selectedUser.userName
         if authorized_key_count(username) < 1:
             return TXT_USER_PWD_LOCK_NO_KEY
@@ -448,6 +517,8 @@ class menu_user_edit (ssh_menu):
 
     def unlockUserPassword(self,selItem:c_menu_item) -> onSelReturn:
         """Unlock the existing Unix password hash."""
+        if (blocked:=self._managed_guard(FIELD_PASSWORD_STATE)):
+            return blocked
         username=self._mData.selectedUser.userName
         if not confirm(TXT_USER_PWD_UNLOCK_CONFIRM.format(user=username)):
             return None
@@ -475,6 +546,8 @@ class menu_user_edit (ssh_menu):
         """
         Remove sudo permissions from user.
         """
+        if (blocked:=self._managed_guard(FIELD_PRIVILEGE)):
+            return blocked
         if self._mData.selectedUser.userName == "root":
             return TXT_ROOT_PROTECTED
         cls()
@@ -492,6 +565,8 @@ class menu_user_edit (ssh_menu):
         """
         Add sudo permissions to user.
         """
+        if (blocked:=self._managed_guard(FIELD_PRIVILEGE)):
+            return blocked
         if self._mData.selectedUser.userName == "root":
             return TXT_ROOT_PROTECTED
         cls()
@@ -508,6 +583,8 @@ class menu_user_edit (ssh_menu):
         """
         Disable sudo without password for user.
         """
+        if (blocked:=self._managed_guard(FIELD_PRIVILEGE)):
+            return blocked
         if self._mData.selectedUser.userName == "root":
             return TXT_ROOT_PROTECTED
         cls()
@@ -523,6 +600,8 @@ class menu_user_edit (ssh_menu):
         """
         Enable sudo without password for user.
         """
+        if (blocked:=self._managed_guard(FIELD_PRIVILEGE)):
+            return blocked
         if self._mData.selectedUser.userName == "root":
             return TXT_ROOT_PROTECTED
         cls()

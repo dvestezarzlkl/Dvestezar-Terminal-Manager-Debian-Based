@@ -151,6 +151,9 @@ jobs:
             libs/app/c_cfg.py \
             tests/test_hub_config_package.py \
             tests/test_hub_schema.py \
+            tests/test_hub_managed_user_profiles.py \
+            tests/test_hub_managed_user_profile_sync.py \
+            tests/test_hub_managed_user_profile_menu.py \
             tests/test_hub_runtime.py \
             tests/test_hub_mysql_integration.py \
             tests/test_settings_package.py \
@@ -181,6 +184,9 @@ jobs:
           python -m unittest -v \
             tests.test_hub_config_package \
             tests.test_hub_schema \
+            tests.test_hub_managed_user_profiles \
+            tests.test_hub_managed_user_profile_sync \
+            tests.test_hub_managed_user_profile_menu \
             tests.test_hub_runtime \
             tests.test_hub_mysql_integration \
             tests.test_settings_package \

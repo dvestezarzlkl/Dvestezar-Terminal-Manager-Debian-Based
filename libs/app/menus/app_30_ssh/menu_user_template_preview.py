@@ -20,6 +20,16 @@ from libs.app.desired_state_executor import (
     render_plan_text,
 )
 from libs.app.desired_state_registry import build_registry
+from libs.app.hub.managed_user_profile_cache import (
+    ManagedUserProfileCacheError,
+    load_cache as load_managed_profile_cache,
+    request_detach as request_managed_profile_detach,
+)
+from libs.app.hub.managed_user_profiles import managed_user_profile_hash
+from libs.app.managed_user_profile_control import (
+    MODE_TEMPLATE_SYNC,
+    managed_profile_control,
+)
 from libs.app.identity_user_template import (
     IdentityUserTemplateError,
     bind_template_document,
@@ -92,6 +102,131 @@ class menu_user_template_preview(ssh_menu):
             )
         return machine_id
 
+    def _hub_audit_state(self, exported):
+        try:
+            cache = load_managed_profile_cache()
+        except ManagedUserProfileCacheError as exc:
+            return (
+                "ERROR",
+                "",
+                0,
+                "UNKNOWN",
+                type(exc).__name__,
+            )
+
+        machine_id = str(
+            getattr(
+                getattr(cfg, "machineInfo", None),
+                "machine_id",
+                "",
+            )
+            or ""
+        ).strip()
+        if cache.machine_id and cache.machine_id != machine_id:
+            return ("ERROR", "", 0, "UNKNOWN", "machine-id mismatch")
+
+        assignment = next(
+            (
+                item for item in cache.assignments
+                if item.username == self._user()
+            ),
+            None,
+        )
+        if assignment is None:
+            return ("LOCAL", "", 0, "LOCAL", "")
+
+        detach_pending = self._user() in cache.detach_requests
+        drift = "UNKNOWN"
+        error = ""
+        if exported is not None:
+            try:
+                observed_sha = managed_user_profile_hash(
+                    exported.document,
+                    require_portable=False,
+                )
+                drift = (
+                    "IN SYNC"
+                    if observed_sha == assignment.state_sha256
+                    else "DRIFT"
+                )
+            except Exception as exc:
+                error = type(exc).__name__
+        return (
+            ("DETACH-PENDING" if detach_pending else assignment.ownership_mode),
+            assignment.profile_key,
+            assignment.revision,
+            drift,
+            error,
+        )
+
+    def _hub_assignment(self):
+        control = managed_profile_control(self._user())
+        if control.mode != MODE_TEMPLATE_SYNC:
+            raise IdentityUserTemplateError(
+                TXT_IDENTITY_TEMPLATE_HUB_SYNC_NOT_ACTIVE
+            )
+        try:
+            cache = load_managed_profile_cache()
+        except ManagedUserProfileCacheError as exc:
+            raise IdentityUserTemplateError(
+                TXT_IDENTITY_TEMPLATE_HUB_CACHE_INVALID.format(
+                    error=type(exc).__name__
+                )
+            ) from exc
+        assignment = next(
+            (
+                item for item in cache.assignments
+                if item.username == self._user()
+            ),
+            None,
+        )
+        if (
+            assignment is None
+            or assignment.profile_key != control.profile_key
+            or assignment.revision != control.revision
+            or assignment.ownership_mode != MODE_TEMPLATE_SYNC
+        ):
+            raise IdentityUserTemplateError(
+                TXT_IDENTITY_TEMPLATE_HUB_CACHE_INVALID.format(
+                    error="assignment mismatch"
+                )
+            )
+        return assignment
+
+    def _plan_hub(self):
+        assignment = self._hub_assignment()
+        raw = assignment.document
+        username = template_username(raw, require_portable=True)
+        if username != self._user():
+            raise IdentityUserTemplateError(
+                TXT_IDENTITY_TEMPLATE_USER_MISMATCH.format(
+                    template=username,
+                    selected=self._user(),
+                )
+            )
+        machine_id = self._machine_id()
+        bound = bind_template_document(raw, machine_id)
+        loaded = loaded_document_from_mapping(
+            bound,
+            source=(
+                f"hub-managed-profile:{assignment.profile_key}"
+                f"@{assignment.revision}"
+            ),
+        )
+        registry = build_registry(
+            identity_acknowledge=lambda token, expires_at: wait_user_access_ack(
+                self._user(),
+                token,
+                expires_at,
+            )
+        )
+        report = build_plan_report(
+            loaded,
+            registry=registry,
+            device_id=machine_id,
+        )
+        return report, registry, assignment
+
     def _plan_stored(self):
         raw, error = self._stored()
         if raw is None:
@@ -158,6 +293,10 @@ class menu_user_template_preview(ssh_menu):
                 en_color.GREEN if exported.portable else en_color.YELLOW
             )
             warning_count = str(len(exported.warnings))
+
+        hub_mode, hub_profile, hub_revision, hub_drift, hub_error = (
+            self._hub_audit_state(exported)
+        )
 
         if stored is not None:
             stored_text = TXT_IDENTITY_TEMPLATE_STORED_READY
@@ -276,6 +415,101 @@ class menu_user_template_preview(ssh_menu):
                         )
                     )
 
+        self.menu.append(
+            c_menu_title_label(TXT_IDENTITY_TEMPLATE_HUB_SECTION)
+        )
+        mode_color = {
+            "LOCAL": en_color.BRIGHT_BLACK,
+            "TEMPLATE-AUDIT": en_color.CYAN,
+            "TEMPLATE-SYNC": en_color.YELLOW,
+            "DETACH-PENDING": en_color.YELLOW,
+            "ERROR": en_color.BRIGHT_RED,
+        }.get(hub_mode, en_color.YELLOW)
+        mode_label = {
+            "LOCAL": TXT_IDENTITY_TEMPLATE_HUB_MODE_LOCAL,
+            "TEMPLATE-AUDIT": TXT_IDENTITY_TEMPLATE_HUB_MODE_AUDIT,
+            "TEMPLATE-SYNC": TXT_IDENTITY_TEMPLATE_HUB_MODE_SYNC,
+            "DETACH-PENDING": TXT_IDENTITY_TEMPLATE_HUB_MODE_DETACH_PENDING,
+            "ERROR": TXT_IDENTITY_TEMPLATE_HUB_MODE_ERROR,
+        }.get(hub_mode, hub_mode)
+        drift_color = {
+            "LOCAL": en_color.BRIGHT_BLACK,
+            "IN SYNC": en_color.GREEN,
+            "DRIFT": en_color.YELLOW,
+            "UNKNOWN": en_color.BRIGHT_BLACK,
+        }.get(hub_drift, en_color.YELLOW)
+        self.menu.extend([
+            c_menu_item(
+                TXT_IDENTITY_TEMPLATE_HUB_MODE,
+                enabled=False,
+                atRight=text_color(mode_label, color=mode_color),
+            ),
+            c_menu_item(
+                TXT_IDENTITY_TEMPLATE_HUB_PROFILE,
+                enabled=False,
+                atRight=(
+                    TXT_IDENTITY_TEMPLATE_HUB_PROFILE_VALUE.format(
+                        profile=hub_profile,
+                        revision=hub_revision,
+                    )
+                    if hub_profile
+                    else TXT_IDENTITY_TEMPLATE_HUB_NONE
+                ),
+            ),
+            c_menu_item(
+                TXT_IDENTITY_TEMPLATE_HUB_DRIFT,
+                enabled=False,
+                atRight=text_color(hub_drift, color=drift_color),
+            ),
+        ])
+        if hub_error:
+            self.menu.append(
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_HUB_ERROR,
+                    enabled=False,
+                    atRight=hub_error,
+                )
+            )
+
+        if hub_mode == "TEMPLATE-SYNC":
+            self.menu.extend([
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_HUB_PREVIEW,
+                    "hub-plan",
+                    self.previewHub,
+                ),
+                c_menu_item(
+                    text_color(
+                        TXT_IDENTITY_TEMPLATE_HUB_APPLY,
+                        color=en_color.BRIGHT_YELLOW,
+                    ),
+                    "hub-apply",
+                    self.applyHub,
+                ),
+            ])
+
+        if (
+            hub_profile
+            and hub_mode in {"TEMPLATE-AUDIT", "TEMPLATE-SYNC"}
+        ):
+            self.menu.append(
+                c_menu_item(
+                    text_color(
+                        TXT_IDENTITY_TEMPLATE_HUB_DETACH,
+                        color=en_color.YELLOW,
+                    ),
+                    "hub-detach",
+                    self.detachHubProfile,
+                )
+            )
+        elif hub_mode == "DETACH-PENDING":
+            self.menu.append(
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_HUB_DETACH_PENDING,
+                    enabled=False,
+                )
+            )
+
         self.menu.append(c_menu_title_label(TXT_IDENTITY_TEMPLATE_ACTIONS))
         if exported is not None:
             self.menu.extend([
@@ -334,6 +568,97 @@ class menu_user_template_preview(ssh_menu):
                     enabled=False,
                 )
             )
+
+    def previewHub(self, selItem: c_menu_item):
+        del selItem
+        try:
+            report, _, assignment = self._plan_hub()
+        except (IdentityUserTemplateError, DesiredStateRunError) as exc:
+            return TXT_IDENTITY_TEMPLATE_HUB_PLAN_ERROR.format(
+                error=str(exc)
+            )
+        cls()
+        print(
+            TXT_IDENTITY_TEMPLATE_HUB_PLAN_TITLE.format(
+                profile=assignment.profile_key,
+                revision=assignment.revision,
+            )
+        )
+        print()
+        print(render_plan_text(report))
+        anyKey()
+        return None
+
+    def applyHub(self, selItem: c_menu_item):
+        del selItem
+        try:
+            report, registry, assignment = self._plan_hub()
+        except (IdentityUserTemplateError, DesiredStateRunError) as exc:
+            return TXT_IDENTITY_TEMPLATE_HUB_PLAN_ERROR.format(
+                error=str(exc)
+            )
+
+        if not report.plan.has_changes:
+            return TXT_IDENTITY_TEMPLATE_HUB_NO_CHANGE
+
+        cls()
+        print(
+            TXT_IDENTITY_TEMPLATE_HUB_PLAN_TITLE.format(
+                profile=assignment.profile_key,
+                revision=assignment.revision,
+            )
+        )
+        print()
+        print(render_plan_text(report))
+        print()
+        if not confirm(
+            TXT_IDENTITY_TEMPLATE_HUB_APPLY_CONFIRM.format(
+                user=self._user(),
+                profile=assignment.profile_key,
+                revision=assignment.revision,
+                count=report.changed_count,
+            )
+        ):
+            return None
+
+        try:
+            with runtime_operation("ssh.identity-template.hub-apply"):
+                result = apply_plan(
+                    report,
+                    registry=registry,
+                    policy=ApplyPolicy(
+                        allow_guarded=True,
+                        allow_destructive=False,
+                    ),
+                )
+        except DesiredStateRunError as exc:
+            return TXT_IDENTITY_TEMPLATE_HUB_APPLY_ERROR.format(
+                error=str(exc)
+            )
+
+        try:
+            self._mData.selectedUser.refresh()
+        except Exception:
+            pass
+        return TXT_IDENTITY_TEMPLATE_HUB_APPLIED.format(
+            run_id=result.run_id,
+            revision=assignment.revision,
+        )
+
+    def detachHubProfile(self, selItem: c_menu_item):
+        del selItem
+        username = self._user()
+        if not confirm(
+            TXT_IDENTITY_TEMPLATE_HUB_DETACH_CONFIRM.format(user=username)
+        ):
+            return None
+        try:
+            request_managed_profile_detach(username)
+        except ManagedUserProfileCacheError as exc:
+            return TXT_IDENTITY_TEMPLATE_HUB_DETACH_ERROR.format(
+                error=type(exc).__name__
+            )
+        return TXT_IDENTITY_TEMPLATE_HUB_DETACH_QUEUED
 
     def showJson(self, selItem: c_menu_item):
         exported = getattr(selItem, "data", None)
