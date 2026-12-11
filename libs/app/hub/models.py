@@ -340,6 +340,12 @@ class HubSshSecurityAccountRecord:
 
 
 @dataclass(frozen=True)
+class HubManagedUserProfileActor:
+    subject: str
+    permissions: tuple[str, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
 class HubManagedUserProfileRevision:
     profile_key: str
     username: str

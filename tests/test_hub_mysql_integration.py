@@ -28,6 +28,8 @@ from libs.app.hub.firewall_policy_admin import (
 )
 from libs.app.hub.models import HubCentralFirewallRule
 from libs.app.hub.network_lists_store import HubNetworkListsConflict
+from libs.app.hub.managed_user_profile_admin import HubManagedUserProfileAdmin
+from libs.app.hub.models import HubManagedUserProfileActor
 from libs.app.hub.policy_decisions import (
     list_policy_decisions,
     sync_policy_decision,
@@ -119,6 +121,102 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             attached=False,
         )
 
+    def test_managed_user_profile_revision_assignment_and_detach(self) -> None:
+        actor = HubManagedUserProfileActor(
+            "ci-admin", ("identity.profile.read", "identity.profile.write")
+        )
+        admin = HubManagedUserProfileAdmin(self.database)
+        self.database.sync_core(self._host("profile-host", "profile-host"))
+        raw = {
+            "format": "jb-desired-state",
+            "version": 1,
+            "metadata": {
+                "kind": "identity.user-template",
+                "template_version": 1,
+                "name": "alice",
+                "portable": True,
+            },
+            "targets": [{
+                "selectors": [{
+                    "kind": "device",
+                    "value": "__template__:identity.user:alice",
+                }],
+                "operations": [{
+                    "id": "identity.user:alice",
+                    "capability": "identity.user",
+                    "action": "ensure",
+                    "subject": "alice",
+                    "params": {
+                        "account": {
+                            "home": "/home/alice",
+                            "shell": "/bin/bash",
+                            "primary_group": "alice",
+                            "groups": {"mode": "ensure", "ensure": []},
+                        },
+                        "privilege": {
+                            "sudo": True,
+                            "sudo_nopasswd_managed": False,
+                            "dialout": False,
+                        },
+                        "password": {
+                            "has_password": True,
+                            "locked": False,
+                            "secret_policy": "keep-local",
+                        },
+                        "totp": {
+                            "mode": "off",
+                            "secret_policy": "keep-local",
+                            "secret_initialized": False,
+                            "secret_safe": False,
+                        },
+                        "ssh": {
+                            "authorized_keys": {"mode": "ensure", "keys": []},
+                            "access": {
+                                "password": {
+                                    "mode": "off", "source_lists": [],
+                                    "sources": [], "resolved_sources": [],
+                                },
+                                "public_key": {
+                                    "mode": "any", "source_lists": [],
+                                    "sources": [], "resolved_sources": [],
+                                },
+                                "password_totp": False,
+                            },
+                        },
+                    },
+                }],
+            }],
+            "resources": {},
+        }
+        revision = admin.put_revision(
+            actor, profile_key="admins", document=raw, expected_revision=0
+        )
+        self.assertEqual(revision.revision, 1)
+        same = admin.put_revision(
+            actor, profile_key="admins", document=raw, expected_revision=1
+        )
+        self.assertEqual(same.revision, 1)
+        admin.assign_host(
+            actor, machine_id="profile-host", profile_key="admins",
+            ownership_mode="TEMPLATE-AUDIT",
+        )
+        state = next(
+            item for item in admin.list_host_states(actor)
+            if item.machine_id == "profile-host" and item.username == "alice"
+        )
+        self.assertEqual(state.ownership_mode, "TEMPLATE-AUDIT")
+        self.assertEqual(state.desired_revision, 1)
+        self.assertEqual(state.desired_sha256, revision.state_sha256)
+        self.assertEqual(state.drift_state, "unknown")
+        admin.detach_host(actor, machine_id="profile-host", username="alice")
+        detached = next(
+            item for item in admin.list_host_states(actor)
+            if item.machine_id == "profile-host" and item.username == "alice"
+        )
+        self.assertEqual(detached.ownership_mode, "LOCAL")
+        self.assertEqual(detached.profile_key, "admins")
+        self.assertEqual(detached.desired_revision, 1)
+        self.assertIsNotNone(detached.detached_at)
     def test_schema_disk_names_and_physical_move_between_hosts(self) -> None:
         first_time = datetime.now(timezone.utc).replace(microsecond=100000)
         second_time = first_time + timedelta(seconds=1)

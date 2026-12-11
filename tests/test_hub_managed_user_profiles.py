@@ -12,7 +12,11 @@ from libs.app.hub.managed_user_profiles import (
     managed_user_profile_hash,
     validate_hub_safe_template,
 )
-from libs.app.hub.models import HubManagedUserProfileHostState
+from libs.app.hub.models import HubManagedUserProfileActor, HubManagedUserProfileHostState
+from libs.app.hub.managed_user_profile_admin import (
+    HubManagedUserProfileAdmin,
+    HubManagedUserProfileAdminError,
+)
 
 
 def _raw(username="alice"):
@@ -229,6 +233,38 @@ class ManagedUserProfileStoreTests(unittest.TestCase):
         self.assertEqual(state.profile_key, "admins")
         self.assertEqual(state.drift_state, "local")
         self.assertIsNotNone(state.detached_at)
+
+
+class ManagedUserProfileAdminPermissionTests(unittest.TestCase):
+    def test_write_permission_is_required_before_database_access(self):
+        class _NoConnectDatabase:
+            pass
+
+        # Constructor must receive the real HubDatabase type; permission helper
+        # itself is still independently fail-closed.
+        with self.assertRaises(PermissionError):
+            HubManagedUserProfileAdmin._actor_subject(
+                HubManagedUserProfileActor("viewer", ("identity.profile.read",)),
+                write=True,
+            )
+
+    def test_sync_enablement_is_reserved_for_later_phase(self):
+        actor = HubManagedUserProfileActor(
+            "admin", ("identity.profile.write",)
+        )
+        with self.assertRaisesRegex(
+            HubManagedUserProfileAdminError,
+            "automatic sync is not enabled",
+        ):
+            # Validation happens before any DB access.
+            admin = object.__new__(HubManagedUserProfileAdmin)
+            admin.assign_host(
+                actor,
+                machine_id="machine-1",
+                profile_key="admins",
+                ownership_mode="TEMPLATE-SYNC",
+                sync_enabled=True,
+            )
 
 
 if __name__ == "__main__":
