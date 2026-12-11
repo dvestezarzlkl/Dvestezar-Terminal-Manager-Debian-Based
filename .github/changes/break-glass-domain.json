@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "commit_message": "Wire break-glass model into CI and document phase-5 invariants",
+  "replacements": [
+    {
+      "path": ".github/workflows/test-sysapps-hub.yml",
+      "old": "      - \"libs/app/hub/**\"\\n",
+      "new": "      - \"libs/app/hub/**\"\\n      - \"libs/app/break_glass.py\"\\n",
+      "expected": 2
+    },
+    {
+      "path": ".github/workflows/test-sysapps-hub.yml",
+      "old": "            libs/app/service_host.py \\\\\\n            libs/app/policy_control.py \\\\\\n",
+      "new": "            libs/app/service_host.py \\\\\\n            libs/app/break_glass.py \\\\\\n            libs/app/policy_control.py \\\\\\n",
+      "expected": 1
+    },
+    {
+      "path": ".github/workflows/test-sysapps-hub.yml",
+      "old": "            tests/test_hub_config_package.py \\\\\\n            tests/test_hub_schema.py \\\\\\n",
+      "new": "            tests/test_hub_config_package.py \\\\\\n            tests/test_hub_break_glass.py \\\\\\n            tests/test_hub_schema.py \\\\\\n",
+      "expected": 1
+    },
+    {
+      "path": ".github/workflows/test-sysapps-hub.yml",
+      "old": "            tests.test_hub_config_package \\\\\\n            tests.test_hub_schema \\\\\\n",
+      "new": "            tests.test_hub_config_package \\\\\\n            tests.test_hub_break_glass \\\\\\n            tests.test_hub_schema \\\\\\n",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "## Unreleased\\n\\n",
+      "new": "## Unreleased\\n\\n- DEV Break-Glass phase 5 starts with a pure typed grant model: host/group/all scope, deterministic 32-character `jb-bg-` username derived from the full 128-bit grant UUID, public-key-only credential with shared SHA256 fingerprint validation, mandatory restricted IPv4/IPv6 CIDR allowlist, bounded mandatory TTL, expiry-before-apply rejection and audit-safe metadata without public key material. Group/all blast radius will be materialized to a host snapshot at issuance rather than expanding dynamically later.\\n\\n",
+      "expected": 1
+    },
+    {
+      "path": "AGENTS.md",
+      "old": "- Desired-State architektura má pevnou hranici: reusable parser/typed model/target matching/resources/handler registry/Plan-diff core patří do `JBLibs-python/desired_state`; `sys_apps` vlastní host orchestration, guarded Apply/verify/rollback/audit, Hub distribuci a konkrétní capability handlery. Hub nesmí Desired-State degradovat na vzdálený shell. Historický `cfg_agent_executor` je pouze legacy vstup/reference a jeho opcodes se překládají explicitně do typed modelu.\\n",
+      "new": "- Desired-State architektura má pevnou hranici: reusable parser/typed model/target matching/resources/handler registry/Plan-diff core patří do `JBLibs-python/desired_state`; `sys_apps` vlastní host orchestration, guarded Apply/verify/rollback/audit, Hub distribuci a konkrétní capability handlery. Hub nesmí Desired-State degradovat na vzdálený shell. Historický `cfg_agent_executor` je pouze legacy vstup/reference a jeho opcodes se překládají explicitně do typed modelu.\\n- Break-Glass je samostatná aditivní bezpečnostní doména, ne varianta Managed User Profile. Grant používá deterministický unikátní účet odvozený z celé 128bit identity grantu, výhradně veřejný SSH klíč, zamčené Unix heslo, povinný omezený CIDR allowlist a konečné TTL. Expirace se musí ověřit před každým Apply a lokální cleanup musí fungovat bez Hubu. `group/all` scope se při vydání materializuje na konkrétní hosty, aby se po potvrzení blast radius aktivní grant nerozšířil na nově přidané členy. Audit smí obsahovat requester/reason/scope/čas/fingerprint, nikdy private key.\\n",
+      "expected": 1
+    }
+  ]
+}
