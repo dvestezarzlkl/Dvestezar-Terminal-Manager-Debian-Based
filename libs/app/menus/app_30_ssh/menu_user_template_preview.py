@@ -26,6 +26,10 @@ from libs.app.hub.managed_user_profile_cache import (
     request_detach as request_managed_profile_detach,
 )
 from libs.app.hub.managed_user_profiles import managed_user_profile_hash
+from libs.app.managed_user_profile_control import (
+    MODE_TEMPLATE_SYNC,
+    managed_profile_control,
+)
 from libs.app.identity_user_template import (
     IdentityUserTemplateError,
     bind_template_document,
@@ -154,6 +158,74 @@ class menu_user_template_preview(ssh_menu):
             drift,
             error,
         )
+
+    def _hub_assignment(self):
+        control = managed_profile_control(self._user())
+        if control.mode != MODE_TEMPLATE_SYNC:
+            raise IdentityUserTemplateError(
+                TXT_IDENTITY_TEMPLATE_HUB_SYNC_NOT_ACTIVE
+            )
+        try:
+            cache = load_managed_profile_cache()
+        except ManagedUserProfileCacheError as exc:
+            raise IdentityUserTemplateError(
+                TXT_IDENTITY_TEMPLATE_HUB_CACHE_INVALID.format(
+                    error=type(exc).__name__
+                )
+            ) from exc
+        assignment = next(
+            (
+                item for item in cache.assignments
+                if item.username == self._user()
+            ),
+            None,
+        )
+        if (
+            assignment is None
+            or assignment.profile_key != control.profile_key
+            or assignment.revision != control.revision
+            or assignment.ownership_mode != MODE_TEMPLATE_SYNC
+        ):
+            raise IdentityUserTemplateError(
+                TXT_IDENTITY_TEMPLATE_HUB_CACHE_INVALID.format(
+                    error="assignment mismatch"
+                )
+            )
+        return assignment
+
+    def _plan_hub(self):
+        assignment = self._hub_assignment()
+        raw = assignment.document
+        username = template_username(raw, require_portable=True)
+        if username != self._user():
+            raise IdentityUserTemplateError(
+                TXT_IDENTITY_TEMPLATE_USER_MISMATCH.format(
+                    template=username,
+                    selected=self._user(),
+                )
+            )
+        machine_id = self._machine_id()
+        bound = bind_template_document(raw, machine_id)
+        loaded = loaded_document_from_mapping(
+            bound,
+            source=(
+                f"hub-managed-profile:{assignment.profile_key}"
+                f"@{assignment.revision}"
+            ),
+        )
+        registry = build_registry(
+            identity_acknowledge=lambda token, expires_at: wait_user_access_ack(
+                self._user(),
+                token,
+                expires_at,
+            )
+        )
+        report = build_plan_report(
+            loaded,
+            registry=registry,
+            device_id=machine_id,
+        )
+        return report, registry, assignment
 
     def _plan_stored(self):
         raw, error = self._stored()
@@ -399,6 +471,23 @@ class menu_user_template_preview(ssh_menu):
                 )
             )
 
+        if hub_mode == "TEMPLATE-SYNC":
+            self.menu.extend([
+                c_menu_item(
+                    TXT_IDENTITY_TEMPLATE_HUB_PREVIEW,
+                    "hub-plan",
+                    self.previewHub,
+                ),
+                c_menu_item(
+                    text_color(
+                        TXT_IDENTITY_TEMPLATE_HUB_APPLY,
+                        color=en_color.BRIGHT_YELLOW,
+                    ),
+                    "hub-apply",
+                    self.applyHub,
+                ),
+            ])
+
         if (
             hub_profile
             and hub_mode in {"TEMPLATE-AUDIT", "TEMPLATE-SYNC"}
@@ -479,6 +568,82 @@ class menu_user_template_preview(ssh_menu):
                     enabled=False,
                 )
             )
+
+    def previewHub(self, selItem: c_menu_item):
+        del selItem
+        try:
+            report, _, assignment = self._plan_hub()
+        except (IdentityUserTemplateError, DesiredStateRunError) as exc:
+            return TXT_IDENTITY_TEMPLATE_HUB_PLAN_ERROR.format(
+                error=str(exc)
+            )
+        cls()
+        print(
+            TXT_IDENTITY_TEMPLATE_HUB_PLAN_TITLE.format(
+                profile=assignment.profile_key,
+                revision=assignment.revision,
+            )
+        )
+        print()
+        print(render_plan_text(report))
+        anyKey()
+        return None
+
+    def applyHub(self, selItem: c_menu_item):
+        del selItem
+        try:
+            report, registry, assignment = self._plan_hub()
+        except (IdentityUserTemplateError, DesiredStateRunError) as exc:
+            return TXT_IDENTITY_TEMPLATE_HUB_PLAN_ERROR.format(
+                error=str(exc)
+            )
+
+        if not report.plan.has_changes:
+            return TXT_IDENTITY_TEMPLATE_HUB_NO_CHANGE
+
+        cls()
+        print(
+            TXT_IDENTITY_TEMPLATE_HUB_PLAN_TITLE.format(
+                profile=assignment.profile_key,
+                revision=assignment.revision,
+            )
+        )
+        print()
+        print(render_plan_text(report))
+        print()
+        if not confirm(
+            TXT_IDENTITY_TEMPLATE_HUB_APPLY_CONFIRM.format(
+                user=self._user(),
+                profile=assignment.profile_key,
+                revision=assignment.revision,
+                count=report.changed_count,
+            )
+        ):
+            return None
+
+        try:
+            with runtime_operation("ssh.identity-template.hub-apply"):
+                result = apply_plan(
+                    report,
+                    registry=registry,
+                    policy=ApplyPolicy(
+                        allow_guarded=True,
+                        allow_destructive=False,
+                    ),
+                )
+        except DesiredStateRunError as exc:
+            return TXT_IDENTITY_TEMPLATE_HUB_APPLY_ERROR.format(
+                error=str(exc)
+            )
+
+        try:
+            self._mData.selectedUser.refresh()
+        except Exception:
+            pass
+        return TXT_IDENTITY_TEMPLATE_HUB_APPLIED.format(
+            run_id=result.run_id,
+            revision=assignment.revision,
+        )
 
     def detachHubProfile(self, selItem: c_menu_item):
         del selItem
