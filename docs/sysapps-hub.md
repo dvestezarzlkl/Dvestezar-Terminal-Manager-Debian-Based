@@ -130,6 +130,20 @@ Volba **timer** z menu vytvoří spravované jednotky `/etc/systemd/system/jb-sy
 
 Pro ruční ověření lze použít `sudo /opt/sys_apps/run.sh --hub-sync` a `systemctl status jb-sysapps-hub.timer` / `journalctl -u jb-sysapps-hub.service`. V reálné instalaci se cesta určí podle umístění aplikace. Při nedostupnosti centrální DB neproběhne schema upgrade ani změna lokální konfigurace.
 
+## Managed User Profiles – schema 014 / první auditní vrstva
+
+Schema 014 připravuje centrální správu běžných (non-root) `identity.user` profilů bez AD-style slepého push. Profil má stabilní `profile_key` a append-only revision historii; každá revision obsahuje kanonický portable `identity.user-template` dokument a jeho SHA-256. Dokument smí obsahovat veřejné SSH klíče, ale password hash, privátní klíč ani TOTP secret do Hubu nepatří. Password/TOTP `secret_policy` musí zůstat `keep-local`.
+
+Per-host stav je oddělený od obsahu profilu a používá ownership režimy:
+
+- **LOCAL** – profil není autoritou; po Detach může zůstat poslední `profile_key`/revision jen jako auditní stopa.
+- **TEMPLATE-AUDIT** – host porovnává lokální efektivní profil s požadovanou revision a hlásí observed SHA; žádná změna účtu se neprovádí.
+- **TEMPLATE-SYNC** – rezervovaný datový režim pro další fázi. Samotné schema 014 ani jeho read-only storage helper nevytváří žádnou Apply cestu.
+
+Drift se odvozuje z SHA požadované revision a hostem reportovaného observed SHA (`unknown` / `in_sync` / `drift`); `LOCAL` se vždy zobrazuje jako lokální ownership. `last_applied_revision` je pouze auditní údaj pro budoucí guarded sync, nikoli povolení k aplikaci.
+
+Důležitá hranice první fáze: **není registrovaný žádný Managed User Profile Hub provider/applier a hodinový Hub sync nemůže uživatele ani sshd měnit**. Nejdřív se ověřuje schema/model/read-only drift kontrakt; delivery, managed-field locking, Detach UI a případný safe auto-apply jsou samostatné další kroky.
+
 ## Headless provider a sběrné pluginy
 
 Samostatné sběrné moduly jsou interní, důvěryhodné soubory v `libs/app/hub/sys_hub_plg/` a neobjevují se jako další terminálová menu. Jeden modul implementuje `HUB_PROVIDER_KEY` a `hub_collect(context)` a vrací `HubProviderSnapshot` pro aktuálně podporovaný `dataset`. Načítání je sdílené v headless i interaktivním režimu. Stávající `app_*` poskytovatelé zůstávají funkční přes `hub_provider.py` a starší `menu.py` kontrakt, včetně oprávnění v PluginRegistry.
