@@ -12,7 +12,8 @@ from libs.app.break_glass import (
     grant_to_document,
 )
 from libs.app.break_glass_store import LocalBreakGlassRecord, STATUS_ACTIVE
-from libs.app.hub.models import HubBreakGlassUpdate
+from libs.app.hub.database import HubDatabase
+from libs.app.hub.models import HubBreakGlassUpdate, HubProviderSnapshot, HubProviderSyncResult
 from libs.app.hub.sys_hub_plg import break_glass as provider
 
 
@@ -108,6 +109,28 @@ class BreakGlassHubProviderTests(unittest.TestCase):
         args = reconcile.call_args.kwargs
         self.assertEqual(args["machine_id"], "machine-1")
         self.assertEqual(args["grants"][0], grant)
+
+
+class BreakGlassHubDatabaseDispatchTests(unittest.TestCase):
+    def test_public_sync_provider_dispatches_break_glass_dataset(self):
+        database = object.__new__(HubDatabase)
+        snapshot = HubProviderSnapshot(
+            "break_glass",
+            "break_glass",
+            (),
+            min_schema_version=15,
+        )
+        expected = HubProviderSyncResult(0)
+        with patch.object(
+            database,
+            "_sync_break_glass_provider",
+            return_value=expected,
+        ) as sync:
+            actual = database.sync_provider("machine-1", snapshot)
+
+        self.assertIs(actual, expected)
+        sync.assert_called_once_with("machine-1", snapshot)
+
 
 
 if __name__ == "__main__":

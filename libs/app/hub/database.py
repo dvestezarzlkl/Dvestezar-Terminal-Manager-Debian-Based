@@ -398,44 +398,6 @@ class HubDatabase:
             return self._sync_firewall_central_policy_provider(machine_id, snapshot)
         if snapshot.dataset == "network_lists":
             return self._sync_network_lists_provider(machine_id, snapshot)
-        if snapshot.dataset == "break_glass":
-            if len(updates) != 1 or not isinstance(
-                updates[0], HubBreakGlassUpdate
-            ):
-                raise ValueError(
-                    "Invalid break-glass delivery acknowledgement."
-                )
-            update = updates[0]
-            if update.machine_id != machine_id:
-                raise ValueError(
-                    "Break-glass delivery belongs to another machine."
-                )
-            targets = table_identifier(
-                self.settings, "break_glass_grant_targets"
-            )
-            now = _utc_now()
-            with self.connect() as connection:
-                try:
-                    with connection.cursor() as cursor:
-                        host_id = self._host_id(cursor, machine_id)
-                        cursor.execute(
-                            f"UPDATE {targets} SET delivered_at=%s "
-                            "WHERE machine_id=%s",
-                            (now, machine_id),
-                        )
-                        self._upsert_source(
-                            cursor,
-                            host_id,
-                            snapshot.source_key,
-                            "ok",
-                            len(update.grants),
-                        )
-                    connection.commit()
-                except Exception:
-                    connection.rollback()
-                    raise
-            return
-
         if snapshot.dataset == "managed_user_profiles":
             return self._sync_managed_user_profiles_provider(machine_id, snapshot)
         if snapshot.dataset == "break_glass":
@@ -1123,6 +1085,44 @@ class HubDatabase:
     ) -> None:
         """Acknowledge delivery only after the local provider applier succeeds."""
         if not updates:
+            return
+
+        if snapshot.dataset == "break_glass":
+            if len(updates) != 1 or not isinstance(
+                updates[0], HubBreakGlassUpdate
+            ):
+                raise ValueError(
+                    "Invalid break-glass delivery acknowledgement."
+                )
+            update = updates[0]
+            if update.machine_id != machine_id:
+                raise ValueError(
+                    "Break-glass delivery belongs to another machine."
+                )
+            targets = table_identifier(
+                self.settings, "break_glass_grant_targets"
+            )
+            now = _utc_now()
+            with self.connect() as connection:
+                try:
+                    with connection.cursor() as cursor:
+                        host_id = self._host_id(cursor, machine_id)
+                        cursor.execute(
+                            f"UPDATE {targets} SET delivered_at=%s "
+                            "WHERE machine_id=%s",
+                            (now, machine_id),
+                        )
+                        self._upsert_source(
+                            cursor,
+                            host_id,
+                            snapshot.source_key,
+                            "ok",
+                            len(update.grants),
+                        )
+                    connection.commit()
+                except Exception:
+                    connection.rollback()
+                    raise
             return
 
         if snapshot.dataset == "managed_user_profiles":
