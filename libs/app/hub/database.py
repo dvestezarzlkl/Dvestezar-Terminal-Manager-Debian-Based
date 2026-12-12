@@ -431,6 +431,45 @@ class HubDatabase:
                 raise ValueError("Invalid break-glass last_error.")
             if not isinstance(item.expires_at, datetime):
                 raise ValueError("Invalid break-glass expiration timestamp.")
+            if item.expires_at.tzinfo is None or item.expires_at.utcoffset() is None:
+                raise ValueError("Break-glass expiration timestamp must be timezone-aware.")
+            for label, value in (
+                ("applied_at", item.applied_at),
+                ("completed_at", item.completed_at),
+            ):
+                if value is not None and (
+                    not isinstance(value, datetime)
+                    or value.tzinfo is None
+                    or value.utcoffset() is None
+                ):
+                    raise ValueError(
+                        f"Break-glass {label} must be timezone-aware datetime/null."
+                    )
+            if item.status in {"pending", "applying"} and (
+                item.applied_at is not None or item.completed_at is not None
+            ):
+                raise ValueError(
+                    "Pending/applying break-glass observation cannot be completed."
+                )
+            if item.status == "active":
+                if item.applied_at is None or item.completed_at is not None:
+                    raise ValueError(
+                        "Active break-glass observation requires applied_at only."
+                    )
+                if item.applied_at >= item.expires_at:
+                    raise ValueError(
+                        "Active break-glass observation cannot start after expiry."
+                    )
+            if item.status == "revoked" and item.completed_at is None:
+                raise ValueError(
+                    "Revoked break-glass observation requires completed_at."
+                )
+            if item.status == "rejected_expired" and (
+                item.applied_at is not None or item.completed_at is None
+            ):
+                raise ValueError(
+                    "Rejected-expired break-glass observation has invalid timestamps."
+                )
             observations[item.grant_id] = item
 
         grants = table_identifier(self.settings, "break_glass_grants")

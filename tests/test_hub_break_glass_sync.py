@@ -13,7 +13,7 @@ from libs.app.break_glass import (
 )
 from libs.app.break_glass_store import LocalBreakGlassRecord, STATUS_ACTIVE
 from libs.app.hub.database import HubDatabase
-from libs.app.hub.models import HubBreakGlassUpdate, HubProviderSnapshot, HubProviderSyncResult
+from libs.app.hub.models import HubBreakGlassObservation, HubBreakGlassUpdate, HubProviderSnapshot, HubProviderSyncResult
 from libs.app.hub.sys_hub_plg import break_glass as provider
 
 
@@ -130,6 +130,56 @@ class BreakGlassHubDatabaseDispatchTests(unittest.TestCase):
 
         self.assertIs(actual, expected)
         sync.assert_called_once_with("machine-1", snapshot)
+
+
+
+    def test_break_glass_observation_status_timestamps_fail_closed_before_db(self):
+        database = object.__new__(HubDatabase)
+        grant = _grant()
+        invalid = (
+            HubBreakGlassObservation(
+                grant_id=grant.grant_id,
+                username=grant.username,
+                key_fingerprint=grant.key_fingerprint,
+                status="active",
+                expires_at=grant.expires_at,
+            ),
+            HubBreakGlassObservation(
+                grant_id=grant.grant_id,
+                username=grant.username,
+                key_fingerprint=grant.key_fingerprint,
+                status="pending",
+                expires_at=grant.expires_at,
+                applied_at=NOW,
+            ),
+            HubBreakGlassObservation(
+                grant_id=grant.grant_id,
+                username=grant.username,
+                key_fingerprint=grant.key_fingerprint,
+                status="revoked",
+                expires_at=grant.expires_at,
+            ),
+            HubBreakGlassObservation(
+                grant_id=grant.grant_id,
+                username=grant.username,
+                key_fingerprint=grant.key_fingerprint,
+                status="rejected_expired",
+                expires_at=grant.expires_at,
+                applied_at=NOW,
+                completed_at=grant.expires_at,
+            ),
+        )
+        for item in invalid:
+            with self.subTest(status=item.status), self.assertRaises(ValueError):
+                database._sync_break_glass_provider(
+                    "machine-1",
+                    HubProviderSnapshot(
+                        "break_glass",
+                        "break_glass",
+                        (item,),
+                        min_schema_version=15,
+                    ),
+                )
 
 
 
