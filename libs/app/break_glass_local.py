@@ -24,6 +24,7 @@ from libs.JBLibs.systemUserManager import (
     ensure_user_group,
     expire_system_user,
     remove_system_user,
+    terminate_system_user_sessions,
     sshMng,
 )
 from libs.app.break_glass import (
@@ -206,6 +207,11 @@ def revoke_record_artifacts(record: LocalBreakGlassRecord) -> None:
         try:
             expire_system_user(username)
             hard_disabled = True
+        except Exception as exc:
+            failures.append(type(exc).__name__)
+
+        try:
+            terminate_system_user_sessions(username)
         except Exception as exc:
             failures.append(type(exc).__name__)
 

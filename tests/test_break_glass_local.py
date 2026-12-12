@@ -136,6 +136,7 @@ class BreakGlassLocalLifecycleTests(unittest.TestCase):
             patch.object(local.os, "geteuid", return_value=0),
             patch.object(local, "userExists", side_effect=[True, False]),
             patch.object(local, "expire_system_user", side_effect=lambda u: events.append("expire") or True),
+            patch.object(local, "terminate_system_user_sessions", side_effect=lambda u: events.append("sessions") or True),
             patch.object(local, "_clear_authorized_keys", side_effect=lambda u: events.append("keys")),
             patch.object(local, "_set_nopasswd", side_effect=lambda u, e: events.append("nopasswd-off")),
             patch.object(local, "remove_system_user", side_effect=lambda *a, **k: events.append("userdel") or True),
@@ -144,7 +145,7 @@ class BreakGlassLocalLifecycleTests(unittest.TestCase):
             local.revoke_record_artifacts(record)
         self.assertEqual(
             events,
-            ["expire", "keys", "nopasswd-off", "userdel", "policy"],
+            ["expire", "sessions", "keys", "nopasswd-off", "userdel", "policy"],
         )
 
     def test_revoke_keeps_restrictive_policy_when_hard_deny_and_delete_fail(self):
@@ -153,6 +154,7 @@ class BreakGlassLocalLifecycleTests(unittest.TestCase):
             patch.object(local.os, "geteuid", return_value=0),
             patch.object(local, "userExists", return_value=True),
             patch.object(local, "expire_system_user", side_effect=RuntimeError("expire")),
+            patch.object(local, "terminate_system_user_sessions"),
             patch.object(local, "_clear_authorized_keys"),
             patch.object(local, "_set_nopasswd"),
             patch.object(local, "remove_system_user", side_effect=RuntimeError("delete")),
