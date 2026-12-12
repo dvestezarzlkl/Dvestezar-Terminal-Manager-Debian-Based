@@ -126,5 +126,34 @@ class BreakGlassHubAdminPureTests(unittest.TestCase):
             )
 
 
+    def test_group_and_all_require_explicit_blast_radius_confirmation(self):
+        admin = object.__new__(HubBreakGlassAdmin)
+        admin.settings = _Settings()
+        admin.database = None
+        actor = HubBreakGlassActor(
+            "issuer",
+            (BREAK_GLASS_WRITE_PERMISSION,),
+        )
+        expected = "a" * 64
+        for scope in (
+            BreakGlassScope("group", group_code="prod"),
+            BreakGlassScope("all"),
+        ):
+            with self.subTest(scope=scope), self.assertRaisesRegex(
+                HubBreakGlassAdminError,
+                "blast-radius confirmation",
+            ):
+                admin.issue_grant(
+                    actor,
+                    scope=scope,
+                    public_key="not reached",
+                    source_cidrs=["10.0.0.0/8"],
+                    reason="not reached",
+                    ttl_seconds=3600,
+                    expected_target_sha256=expected,
+                )
+
+
+
 if __name__ == "__main__":
     unittest.main()

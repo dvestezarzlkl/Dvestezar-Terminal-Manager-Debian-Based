@@ -382,6 +382,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 reason="CI emergency access",
                 ttl_seconds=3600,
                 expected_target_sha256=preview.snapshot_sha256,
+                confirm_blast_radius=True,
             )
         with self.database.connect() as connection:
             with connection.cursor() as cursor:
@@ -414,6 +415,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 reason="CI emergency access",
                 ttl_seconds=3600,
                 expected_target_sha256=confirmed.snapshot_sha256,
+                confirm_blast_radius=True,
             )
 
         self.assertEqual(issued.machine_ids, confirmed.machine_ids)

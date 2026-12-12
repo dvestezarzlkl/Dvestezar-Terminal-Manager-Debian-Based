@@ -210,6 +210,7 @@ class HubBreakGlassAdmin:
         reason: str,
         ttl_seconds: int,
         expected_target_sha256: str,
+        confirm_blast_radius: bool = False,
     ) -> HubBreakGlassIssueResult:
         subject = self._actor_subject(
             actor,
@@ -226,6 +227,18 @@ class HubBreakGlassAdmin:
             )
 
         normalized_scope = normalize_scope(scope)
+        if not isinstance(confirm_blast_radius, bool):
+            raise HubBreakGlassAdminError(
+                "confirm_blast_radius must be boolean."
+            )
+        if (
+            normalized_scope.kind in {"group", "all"}
+            and not confirm_blast_radius
+        ):
+            raise HubBreakGlassAdminError(
+                "Explicit blast-radius confirmation is required for "
+                "group/all break-glass scope."
+            )
         grants = table_identifier(self.settings, "break_glass_grants")
         targets = table_identifier(self.settings, "break_glass_grant_targets")
         now = self._now()
