@@ -428,6 +428,20 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             issued.grant.expires_at,
             issued_at + timedelta(hours=1),
         )
+        audit_rows = admin.list_grants(actor)
+        audit = next(
+            item for item in audit_rows
+            if item.grant_id == issued.grant.grant_id
+        )
+        self.assertEqual(audit.requested_by, "ci-issuer")
+        self.assertEqual(audit.reason, "CI emergency access")
+        self.assertEqual(audit.key_fingerprint, issued.grant.key_fingerprint)
+        self.assertEqual(audit.source_cidrs, ("10.8.88.0/23",))
+        self.assertEqual(
+            tuple(item.machine_id for item in audit.targets),
+            confirmed.machine_ids,
+        )
+        self.assertFalse(hasattr(audit, "public_key"))
         with self.database.connect() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
@@ -482,6 +496,12 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 actor,
                 grant_id=issued.grant.grant_id,
             )
+        revoked_audit = next(
+            item for item in admin.list_grants(actor)
+            if item.grant_id == issued.grant.grant_id
+        )
+        self.assertEqual(revoked_audit.revoked_by, "ci-issuer")
+        self.assertIsNotNone(revoked_audit.revoked_at)
         with self.database.connect() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
