@@ -100,5 +100,5 @@ jobs:
           release = json.loads(Path("release.json").read_text(encoding="utf-8"))
           assert release == {"format": 1, "version": "2.25.9"}
           jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert re.search(r'^__version__ = "1\.2\.60"$', jblibs, re.M)
+          assert re.search(r'^__version__ = "1\.2\.61"$', jblibs, re.M)
           PY
