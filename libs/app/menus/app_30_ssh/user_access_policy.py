@@ -1537,6 +1537,84 @@ def apply_policy(
             clear_pending_ack(token, path=paths.pending_ack)
 
 
+
+def remove_policy_artifacts(
+    username: str,
+    *,
+    paths: UserAccessPolicyPaths = UserAccessPolicyPaths(),
+    runner: Runner = _run,
+) -> None:
+    """Remove SysApps-owned desired/live SSH access policy for one username.
+
+    Unlike normal policy editing this cleanup intentionally does not require the
+    passwd account to still exist, so a higher-level lifecycle can revoke/delete
+    a temporary account first and remove stale SSHD/desired artifacts afterward.
+    """
+    name = str(username or "").strip()
+    if (
+        not name
+        or name == "root"
+        or len(name) > 64
+        or any(ch in name for ch in ("/", "\\", "\x00", "\n", "\r"))
+    ):
+        raise UserAccessPolicyError("Invalid username for SSH policy cleanup.")
+
+    managed_name = f"{MANAGED_PREFIX}{name}.conf"
+    managed_id = f"user-access:{name}"
+    legacy_v1 = paths.sshd_dir / f"{LEGACY_V1_PREFIX}{name}.conf"
+    legacy_90 = paths.sshd_dir / f"{sshMng.SSHD_USER_PREFIX}{name}.conf"
+    desired = paths.desired_dir / f"{name}.json"
+    legacy_desired = paths.legacy_desired_dir / f"{name}.json"
+
+    try:
+        old_v1_snapshot = sshd_cfg.snapshot(legacy_v1)
+        old_90_snapshot = sshd_cfg.snapshot(legacy_90)
+    except sshd_cfg.SshdConfigError as exc:
+        raise UserAccessPolicyError(str(exc)) from exc
+
+    mutation: sshd_cfg.ManagedMutation | None = None
+    try:
+        mutation = sshd_cfg.remove_managed_config(
+            managed_id,
+            managed_name,
+            paths=_shared_paths(paths),
+            runner=runner,
+        )
+        _remove_regular(legacy_v1)
+        _remove_regular(legacy_90)
+        try:
+            sshd_cfg.validate_sshd_config(
+                paths=_shared_paths(paths),
+                runner=runner,
+            )
+        except sshd_cfg.SshdConfigError as exc:
+            raise UserAccessPolicyError(str(exc)) from exc
+        _reload_sshd(runner=runner)
+    except Exception as exc:
+        if mutation is not None:
+            try:
+                sshd_cfg.restore_mutation(mutation)
+            finally:
+                sshd_cfg.restore(old_v1_snapshot)
+                sshd_cfg.restore(old_90_snapshot)
+            try:
+                sshd_cfg.validate_sshd_config(
+                    paths=_shared_paths(paths),
+                    runner=runner,
+                )
+                _reload_sshd(runner=runner)
+            except Exception:
+                pass
+        if isinstance(exc, sshd_cfg.SshdConfigError):
+            raise UserAccessPolicyError(str(exc)) from exc
+        raise
+
+    # Desired files are not part of live sshd. Remove them only after the live
+    # policy is safely gone; a failure here is retryable without widening access.
+    _remove_regular(desired)
+    _remove_regular(legacy_desired)
+
+
 def live_status(
     username: str,
     policy: UserAccessPolicy,

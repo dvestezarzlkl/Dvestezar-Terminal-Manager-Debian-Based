@@ -873,6 +873,77 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
         self.assertIn("admins", result)
         save.assert_not_called()
 
+    def test_remove_policy_artifacts_works_after_account_is_already_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = uap.UserAccessPolicyPaths(
+                desired_dir=root / "desired",
+                legacy_desired_dir=root / "legacy-desired",
+                sshd_main=root / "sshd_config",
+                sshd_dir=root / "sshd_config.d",
+                backups=root / "backups",
+                pending_ack=root / "pending.json",
+            )
+            paths.desired_dir.mkdir()
+            paths.legacy_desired_dir.mkdir()
+            paths.sshd_dir.mkdir()
+            (paths.desired_dir / "bg_test.json").write_text("{}", encoding="utf-8")
+            (paths.legacy_desired_dir / "bg_test.json").write_text("{}", encoding="utf-8")
+            legacy_v1 = paths.sshd_dir / f"{uap.LEGACY_V1_PREFIX}bg_test.conf"
+            legacy_90 = paths.sshd_dir / f"{uap.sshMng.SSHD_USER_PREFIX}bg_test.conf"
+            legacy_v1.write_text("legacy", encoding="utf-8")
+            legacy_90.write_text("legacy", encoding="utf-8")
+            mutation = object()
+
+            with (
+                patch.object(uap.pwd, "getpwnam", side_effect=AssertionError("passwd lookup forbidden")),
+                patch.object(uap.sshd_cfg, "snapshot", side_effect=["v1", "v90"]),
+                patch.object(uap.sshd_cfg, "remove_managed_config", return_value=mutation) as remove,
+                patch.object(uap.sshd_cfg, "validate_sshd_config"),
+                patch.object(uap, "_reload_sshd"),
+            ):
+                uap.remove_policy_artifacts("bg_test", paths=paths)
+
+            remove.assert_called_once()
+            self.assertEqual(remove.call_args.args[:2], (
+                "user-access:bg_test",
+                f"{uap.MANAGED_PREFIX}bg_test.conf",
+            ))
+            self.assertFalse((paths.desired_dir / "bg_test.json").exists())
+            self.assertFalse((paths.legacy_desired_dir / "bg_test.json").exists())
+            self.assertFalse(legacy_v1.exists())
+            self.assertFalse(legacy_90.exists())
+
+    def test_remove_policy_artifacts_restores_live_state_on_validation_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = uap.UserAccessPolicyPaths(
+                desired_dir=root / "desired",
+                legacy_desired_dir=root / "legacy-desired",
+                sshd_main=root / "sshd_config",
+                sshd_dir=root / "sshd_config.d",
+                backups=root / "backups",
+                pending_ack=root / "pending.json",
+            )
+            paths.sshd_dir.mkdir()
+            mutation = object()
+            with (
+                patch.object(uap.sshd_cfg, "snapshot", side_effect=["v1", "v90"]),
+                patch.object(uap.sshd_cfg, "remove_managed_config", return_value=mutation),
+                patch.object(
+                    uap.sshd_cfg,
+                    "validate_sshd_config",
+                    side_effect=[uap.sshd_cfg.SshdConfigError("bad"), None],
+                ),
+                patch.object(uap.sshd_cfg, "restore_mutation") as restore_mutation,
+                patch.object(uap.sshd_cfg, "restore") as restore,
+                patch.object(uap, "_reload_sshd"),
+            ):
+                with self.assertRaises(uap.UserAccessPolicyError):
+                    uap.remove_policy_artifacts("bg_test", paths=paths)
+            restore_mutation.assert_called_once_with(mutation)
+            self.assertEqual(restore.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

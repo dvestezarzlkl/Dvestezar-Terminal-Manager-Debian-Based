@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- SAFE Break-Glass local state is machine-bound, bounded and atomically persisted 0600. A grant is fsync-persisted as `APPLYING` before the first system mutation; an expired `PENDING` grant is rejected without revoke, while expired `APPLYING/ACTIVE` grants use idempotent offline revoke and retain failure state for retry. This makes crash recovery and delayed Hub delivery fail closed before account mutation.
+
+- DEP Break-Glass používá JBLibs 1.2.61 pro striktní non-interactive lifecycle dočasného systémového účtu: vytvoření pouze nového účtu s locked heslem od prvního `useradd`, whole-account expiry, ukončení aktivních logind session + ověřený TERM/KILL procesů podle UID a fail-closed odstranění podle očekávaného home bez adopce existujícího usera.
+
+- DEV Break-Glass phase 5 starts with a pure typed grant model: host/group/all scope, deterministic 32-character `jb-bg-` username derived from the full 128-bit grant UUID, public-key-only credential with shared SHA256 fingerprint validation, mandatory restricted IPv4/IPv6 CIDR allowlist, bounded mandatory TTL, expiry-before-apply rejection and audit-safe metadata without public key material. Group/all blast radius will be materialized to a host snapshot at issuance rather than expanding dynamically later.
+
 - DEV Hub Managed User Profiles phase 4 adds schema 014 with append-only portable `identity.user-template` revisions, exact-document + semantic-state SHA-256, LOCAL / TEMPLATE-AUDIT / TEMPLATE-SYNC ownership, optimistic typed central writer, per-host desired/cache/observed drift, durable host-side Detach requests and a read-only cross-host Hub inventory. Hub/timer transport can only replace the validated local 0600 desired cache, ACK delivery, report live semantic SHA/error and relay Detach ownership; it never mutates identity. TEMPLATE-SYNC locks profile-owned local editors and offers explicit local guarded Desired-State preview/Apply with existing fresh-SSH ACK/rollback. Password/TOTP secrets stay KEEP_LOCAL. Current identity changes are all GUARDED, so `sync_enabled=true` remains fail-closed and unattended identity Apply is not enabled.
 
 - DEV SSH user detail now includes a read-only recent-login view backed by JBLibs 1.2.56. It shows normalized successful login time, source IP/port and authentication method without exposing raw auth/journal lines or key fingerprints; collection runs only when opening the history submenu.

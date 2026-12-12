@@ -52,6 +52,8 @@ Aktuální migrace:
 - `011_ssh_security_accounts.sql`: sanitizovaný per-host/per-user efektivní SSH administrátorský audit a risk metadata bez secrets.
 - `012_policy_host_decisions.sql`: obecná per-host evidence lokálního Apply/Reject rozhodnutí nad konkrétním policy hash+revision.
 - `013_network_lists.sql`: centrálně verzované pojmenované IPv4/IPv6 CIDR seznamy a revision metadata.
+- `014_managed_user_profiles.sql`: revisioned Managed User Profiles, per-host ownership/cache/observed drift a auditní Detach stav.
+- `015_break_glass.sql`: immutable Break-Glass grants a materializovaný per-host target snapshot s delivery/report stavem.
 
 ## Datové sady
 
@@ -153,6 +155,37 @@ V `TEMPLATE-SYNC` používá lokální Identity/User menu cached desired revisio
 Dnešní `identity.user` handler klasifikuje všechny identity změny jako `GUARDED`; nemá žádnou `SAFE` změnu. Proto se `TEMPLATE-SYNC` **nesmí** interpretovat jako unattended Apply z hodinového timeru. Budoucí auto-apply smí vzniknout pouze pro plán, u kterého jsou všechny změny skutečně `SAFE`; žádná `GUARDED` změna se nesmí degradovat na safe jen proto, že profil vlastní Hub.
 
 Hub settings od schema 014 obsahuje read-only cross-host přehled Managed User Profiles: počet profilů, host/user assignment, ownership mode, desired/cache/applied revision, drift a audit error. Lokální CLI actor má pouze `identity.profile.read`. Centrální změny profilu/assignmentu zůstávají za typovaným `HubManagedUserProfileAdmin` a vyžadují autentizovaného caller actor s `identity.profile.write`; lokální read-only menu si write permission samo nepřiděluje.
+
+
+## Emergency / Break-Glass Access – schema 015
+
+Break-Glass je samostatná aditivní bezpečnostní doména, nikoliv Managed User Profile. Vydání grantu vytváří nový unikátní dočasný účet odvozený z celé 128bit identity grantu; existující účet se nikdy neadoptuje ani neupravuje. Účet je od prvního vytvoření password-locked, přístup je pouze jedním veřejným SSH klíčem, public-key cesta má povinný omezený IPv4/IPv6 CIDR allowlist a účet dostává pouze po dobu grantu SysApps-managed sudo NOPASSWD. Private key do Hubu ani lokálního desired dokumentu nepatří.
+
+Centrální issuance používá actor-gated `HubBreakGlassAdmin`:
+
+- `identity.break_glass.read` dovoluje preview scope a sanitizovaný audit,
+- `identity.break_glass.write` vydává immutable grant,
+- `identity.break_glass.revoke` označí grant jako revokovaný; host jej odstraní přes replacement desired set.
+
+Scope `host/group/all` se před vydáním vždy materializuje na konkrétní `machine_id`. Preview vrací target count + SHA-256 snapshotu. Issuance znovu načte scope pod DB lockem a při změně membership failne jako TOCTOU konflikt. Pro `group/all` je navíc povinné explicitní `confirm_blast_radius=True`; samotný snapshot SHA není potvrzení blast radius. Aktivní grant se tedy nikdy automaticky nerozšíří na host přidaný později do skupiny.
+
+TTL je povinné kladné celé číslo a typed model jej omezuje na maximálně 7 dní. Hub neposílá už expirovaný grant. Host navíc před první mutací ověří expiry a pozdně doručený expirovaný grant uloží jen jako `REJECTED_EXPIRED`; účet se nevytvoří.
+
+Lokální lifecycle je crash-safe a nezávislý na dostupnosti Hubu:
+
+1. desired grant se atomicky uloží do machine-bound 0600 store,
+2. před první systémovou mutací se fsyncne stav `APPLYING`,
+3. teprve poté se vytvoří nový locked účet, sudo/NOPASSWD, public key a SSH policy `password=OFF / public_key=CIDR`,
+4. po verify se stav změní na `ACTIVE`,
+5. persistentní systemd scanner běží po bootu i periodicky offline a expiraci/revoke opakuje idempotentně,
+6. revoke nejprve whole-account expiruje, ukončí logind session a zbývající procesy uživatelského UID, odstraní public key/NOPASSWD, smaže přesně vlastněný účet/home a uklidí jeho SysApps SSH policy.
+
+`PENDING` znamená, že žádná systémová mutace nezačala; expirovaný PENDING se pouze odmítne. `APPLYING` znamená možný částečný stav po pádu a po TTL se proto revokuje stejně jako ACTIVE. Neúspěšný cleanup zůstává retryable a lokální stav se nesmí označit jako `REVOKED`, dokud není celý cleanup úspěšný.
+
+Provider dataset `break_glass` vyžaduje schema >=015. Hub posílá vždy jeden **full replacement** desired set pro konkrétní host; prázdný set znamená, že všechny dříve lokálně živé granty mají být revokovány. Provider ACK se provede až po úspěšném lokálním reconcile. Hub sync a offline expiry timer používají stejný lifecycle lock, takže store/account cleanup nemůže probíhat souběžně.
+
+Sanitizovaný audit přes `HubBreakGlassAdmin.list_grants()` vrací grant ID, username, původní scope, requester, reason, CIDR, key fingerprint, created/expires/revoke metadata a per-host delivery/report/applied/completed stav. **Nevrací public key ani žádný private key material.** Při čtení se ověřuje také target count a snapshot SHA proti materializovaným targetům; nekonzistentní auditní DB stav failne.
+
 
 ## Headless provider a sběrné pluginy
 

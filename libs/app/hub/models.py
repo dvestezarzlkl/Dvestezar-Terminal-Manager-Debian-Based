@@ -340,6 +340,25 @@ class HubSshSecurityAccountRecord:
 
 
 @dataclass(frozen=True)
+class HubBreakGlassObservation:
+    grant_id: str
+    username: str
+    key_fingerprint: str
+    status: str
+    expires_at: datetime
+    applied_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    last_error: str = ""
+
+
+@dataclass(frozen=True)
+class HubBreakGlassUpdate:
+    machine_id: str
+    generated_at: datetime
+    grants: tuple[Mapping[str, Any], ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
 class HubManagedUserProfileActor:
     subject: str
     permissions: tuple[str, ...] = field(default_factory=tuple)
@@ -428,12 +447,14 @@ HubProviderItem = (
     | HubNetworkListsStatus
     | HubSshSecurityAccount
     | HubManagedUserProfileObservation
+    | HubBreakGlassObservation
 )
 HubRemoteUpdate = (
     HubDiskNameUpdate
     | HubFirewallPolicyUpdate
     | HubNetworkListsUpdate
     | HubManagedUserProfilesUpdate
+    | HubBreakGlassUpdate
 )
 
 

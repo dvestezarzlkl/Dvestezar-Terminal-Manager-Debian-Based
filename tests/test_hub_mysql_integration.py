@@ -4,7 +4,17 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import os
 import unittest
+from unittest.mock import patch
 
+from libs.app.break_glass import BreakGlassScope
+from libs.app.hub.break_glass_admin import (
+    BREAK_GLASS_READ_PERMISSION,
+    BREAK_GLASS_REVOKE_PERMISSION,
+    BREAK_GLASS_WRITE_PERMISSION,
+    HubBreakGlassActor,
+    HubBreakGlassAdmin,
+    HubBreakGlassScopeConflict,
+)
 from libs.app.hub.database import HubDatabase
 from libs.app.hub.models import (
     HubDisk,
@@ -63,8 +73,8 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 cursor.execute(f"DROP DATABASE IF EXISTS `{cls.settings.database}`")
             connection.commit()
         version = cls.database.initialize_or_upgrade_schema()
-        if version != 14:
-            raise AssertionError(f"Expected schema version 14, got {version}")
+        if version != 15:
+            raise AssertionError(f"Expected schema version 15, got {version}")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -313,6 +323,196 @@ class HubMySqlIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(central_detached.ownership_mode, "LOCAL")
 
+    def test_break_glass_scope_snapshot_issue_and_revoke(self) -> None:
+        for machine_id in ("bg-a", "bg-b", "bg-c"):
+            self.database.sync_core(self._host(machine_id, machine_id))
+
+        hosts = table_identifier(self.settings, "hosts")
+        groups = table_identifier(self.settings, "host_groups")
+        grants = table_identifier(self.settings, "break_glass_grants")
+        targets = table_identifier(self.settings, "break_glass_grant_targets")
+        with self.database.connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"INSERT INTO {groups} (code,name,description) "
+                    "VALUES (%s,%s,%s)",
+                    ("bg-prod", "BG prod", "break-glass test"),
+                )
+                group_id = cursor.lastrowid
+                cursor.execute(
+                    f"UPDATE {hosts} SET group_id=%s "
+                    "WHERE machine_id IN (%s,%s)",
+                    (group_id, "bg-a", "bg-b"),
+                )
+            connection.commit()
+
+        actor = HubBreakGlassActor(
+            "ci-issuer",
+            (
+                BREAK_GLASS_READ_PERMISSION,
+                BREAK_GLASS_WRITE_PERMISSION,
+                BREAK_GLASS_REVOKE_PERMISSION,
+            ),
+        )
+        admin = HubBreakGlassAdmin(self.database)
+        scope = BreakGlassScope("group", group_code="bg-prod")
+        preview = admin.preview_scope(actor, scope)
+        self.assertEqual(preview.machine_ids, ("bg-a", "bg-b"))
+        self.assertEqual(preview.target_count, 2)
+
+        # Change group membership after confirmation. Issuance must fail rather
+        # than silently widen the blast radius.
+        with self.database.connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"UPDATE {hosts} SET group_id=%s WHERE machine_id=%s",
+                    (group_id, "bg-c"),
+                )
+            connection.commit()
+        with self.assertRaises(HubBreakGlassScopeConflict):
+            admin.issue_grant(
+                actor,
+                scope=scope,
+                public_key=(
+                    "ssh-ed25519 "
+                    "AAAAC3NzaC1lZDI1NTE5AAAAITestPayload "
+                    "breakglass@example"
+                ),
+                source_cidrs=["10.8.88.10/23"],
+                reason="CI emergency access",
+                ttl_seconds=3600,
+                expected_target_sha256=preview.snapshot_sha256,
+                confirm_blast_radius=True,
+            )
+        with self.database.connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(f"SELECT COUNT(*) FROM {grants}")
+                self.assertEqual(cursor.fetchone()[0], 0)
+
+        confirmed = admin.preview_scope(actor, scope)
+        self.assertEqual(
+            confirmed.machine_ids,
+            ("bg-a", "bg-b", "bg-c"),
+        )
+        issued_at = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+        with (
+            patch.object(admin, "_now", return_value=issued_at),
+            patch.object(
+                admin,
+                "_new_grant_id",
+                return_value="123456781234567890abcdef12345678",
+            ),
+        ):
+            issued = admin.issue_grant(
+                actor,
+                scope=scope,
+                public_key=(
+                    "ssh-ed25519 "
+                    "AAAAC3NzaC1lZDI1NTE5AAAAITestPayload "
+                    "breakglass@example"
+                ),
+                source_cidrs=["10.8.88.10/23"],
+                reason="CI emergency access",
+                ttl_seconds=3600,
+                expected_target_sha256=confirmed.snapshot_sha256,
+                confirm_blast_radius=True,
+            )
+
+        self.assertEqual(issued.machine_ids, confirmed.machine_ids)
+        self.assertEqual(issued.grant.requested_by, "ci-issuer")
+        self.assertEqual(
+            issued.grant.source_cidrs,
+            ("10.8.88.0/23",),
+        )
+        self.assertEqual(
+            issued.grant.expires_at,
+            issued_at + timedelta(hours=1),
+        )
+        audit_rows = admin.list_grants(actor)
+        audit = next(
+            item for item in audit_rows
+            if item.grant_id == issued.grant.grant_id
+        )
+        self.assertEqual(audit.requested_by, "ci-issuer")
+        self.assertEqual(audit.reason, "CI emergency access")
+        self.assertEqual(audit.key_fingerprint, issued.grant.key_fingerprint)
+        self.assertEqual(audit.source_cidrs, ("10.8.88.0/23",))
+        self.assertEqual(
+            tuple(item.machine_id for item in audit.targets),
+            confirmed.machine_ids,
+        )
+        self.assertFalse(hasattr(audit, "public_key"))
+        with self.database.connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT scope_kind,scope_ref,target_count,"
+                    "target_snapshot_sha256,revoked_at "
+                    f"FROM {grants} WHERE grant_id=%s",
+                    (issued.grant.grant_id,),
+                )
+                self.assertEqual(
+                    cursor.fetchone(),
+                    (
+                        "group",
+                        "bg-prod",
+                        3,
+                        confirmed.snapshot_sha256,
+                        None,
+                    ),
+                )
+                cursor.execute(
+                    f"SELECT machine_id FROM {targets} "
+                    "WHERE grant_id=%s ORDER BY machine_id",
+                    (issued.grant.grant_id,),
+                )
+                self.assertEqual(
+                    tuple(row[0] for row in cursor.fetchall()),
+                    confirmed.machine_ids,
+                )
+
+                # Target audit survives later host-catalog deletion.
+                cursor.execute(
+                    f"DELETE FROM {hosts} WHERE machine_id=%s",
+                    ("bg-c",),
+                )
+            connection.commit()
+        with self.database.connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT host_id,machine_id FROM {targets} "
+                    "WHERE grant_id=%s AND machine_id=%s",
+                    (issued.grant.grant_id, "bg-c"),
+                )
+                self.assertEqual(cursor.fetchone(), (None, "bg-c"))
+
+        revoked_at = issued_at + timedelta(minutes=5)
+        with patch.object(admin, "_now", return_value=revoked_at):
+            admin.revoke_grant(
+                actor,
+                grant_id=issued.grant.grant_id,
+            )
+            # Idempotent retry preserves the first revoke actor/time.
+            admin.revoke_grant(
+                actor,
+                grant_id=issued.grant.grant_id,
+            )
+        revoked_audit = next(
+            item for item in admin.list_grants(actor)
+            if item.grant_id == issued.grant.grant_id
+        )
+        self.assertEqual(revoked_audit.revoked_by, "ci-issuer")
+        self.assertIsNotNone(revoked_audit.revoked_at)
+        with self.database.connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT revoked_at,revoked_by FROM {grants} "
+                    "WHERE grant_id=%s",
+                    (issued.grant.grant_id,),
+                )
+                row = cursor.fetchone()
+                self.assertIsNotNone(row[0])
+                self.assertEqual(row[1], "ci-issuer")
+
     def test_schema_disk_names_and_physical_move_between_hosts(self) -> None:
         first_time = datetime.now(timezone.utc).replace(microsecond=100000)
         second_time = first_time + timedelta(seconds=1)
@@ -389,7 +589,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                     ("host-a.example.test", "service.host-a.example.test"),
                 )
                 cursor.execute(f"SELECT MAX(version) FROM {migrations}")
-                self.assertEqual(cursor.fetchone()[0], 14)
+                self.assertEqual(cursor.fetchone()[0], 15)
 
     def test_upgrade_003_to_004_preserves_existing_hosts(self) -> None:
         old_settings = replace(
@@ -627,7 +827,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             before = db.check_status()
             self.assertEqual(before.state, HubState.READY)
             self.assertEqual(before.schema_version, 4)
-            self.assertEqual(before.latest_schema_version, 14)
+            self.assertEqual(before.latest_schema_version, 15)
             self.assertEqual(before.message, "ready")
             db.sync_core(self._host("new-host", "new-host"))
 
@@ -707,7 +907,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 check = HubSchemaManager(old_settings).check(connection)
                 self.assertFalse(check.current)
                 self.assertEqual(check.current_version, 3)
-                self.assertEqual(check.latest_version, 14)
+                self.assertEqual(check.latest_version, 15)
             db.initialize_or_upgrade_schema()
             migrations = table_identifier(old_settings, "schema_migrations")
             with db.connect() as connection:
