@@ -440,49 +440,27 @@ def apply_staged_grant(
         )
 
 
-def revoke_local_grant(
+def _revoke_local_grant_locked(
     *,
     machine_id: str,
     grant_id: str,
     now: datetime,
     store_path: Path | None = None,
 ) -> BreakGlassLocalApplyResult:
-    """Revoke one local grant immediately; terminal states are idempotent."""
+    """Revoke one local grant while the caller owns break_glass_lock()."""
     _require_root()
-    with break_glass_lock():
-        record = get_record(
-            machine_id=machine_id,
-            grant_id=grant_id,
-            path=store_path,
+    record = get_record(
+        machine_id=machine_id,
+        grant_id=grant_id,
+        path=store_path,
+    )
+    if record.status in {"revoked", "rejected_expired"}:
+        return BreakGlassLocalApplyResult(
+            "NO_CHANGE",
+            record.grant.grant_id,
+            record.grant.username,
         )
-        if record.status in {"revoked", "rejected_expired"}:
-            return BreakGlassLocalApplyResult(
-                "NO_CHANGE",
-                record.grant.grant_id,
-                record.grant.username,
-            )
-        if record.status == STATUS_PENDING:
-            mark_revoked(
-                machine_id=machine_id,
-                grant_id=grant_id,
-                completed_at=now,
-                path=store_path,
-            )
-            return BreakGlassLocalApplyResult(
-                "REVOKED",
-                record.grant.grant_id,
-                record.grant.username,
-            )
-        try:
-            revoke_record_artifacts(record)
-        except Exception as exc:
-            mark_live_error(
-                machine_id=machine_id,
-                grant_id=grant_id,
-                error_type=type(exc).__name__,
-                path=store_path,
-            )
-            raise
+    if record.status == STATUS_PENDING:
         mark_revoked(
             machine_id=machine_id,
             grant_id=grant_id,
@@ -493,4 +471,43 @@ def revoke_local_grant(
             "REVOKED",
             record.grant.grant_id,
             record.grant.username,
+        )
+    try:
+        revoke_record_artifacts(record)
+    except Exception as exc:
+        mark_live_error(
+            machine_id=machine_id,
+            grant_id=grant_id,
+            error_type=type(exc).__name__,
+            path=store_path,
+        )
+        raise
+    mark_revoked(
+        machine_id=machine_id,
+        grant_id=grant_id,
+        completed_at=now,
+        path=store_path,
+    )
+    return BreakGlassLocalApplyResult(
+        "REVOKED",
+        record.grant.grant_id,
+        record.grant.username,
+    )
+
+
+def revoke_local_grant(
+    *,
+    machine_id: str,
+    grant_id: str,
+    now: datetime,
+    store_path: Path | None = None,
+) -> BreakGlassLocalApplyResult:
+    """Revoke one local grant immediately; terminal states are idempotent."""
+    _require_root()
+    with break_glass_lock():
+        return _revoke_local_grant_locked(
+            machine_id=machine_id,
+            grant_id=grant_id,
+            now=now,
+            store_path=store_path,
         )

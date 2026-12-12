@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import unittest
@@ -48,13 +49,19 @@ class BreakGlassDeliveryTests(unittest.TestCase):
             status=STATUS_PENDING,
         )
         with (
+            patch.object(delivery, "ensure_expiry_timer") as timer,
+            patch.object(
+                delivery,
+                "break_glass_lock",
+                return_value=nullcontext(),
+            ) as lifecycle_lock,
             patch.object(
                 delivery,
                 "reconcile_expired",
                 return_value=SimpleNamespace(failed=0),
             ),
             patch.object(delivery, "stage_grant", return_value=pending) as stage,
-            patch.object(delivery, "apply_staged_grant") as apply,
+            patch.object(delivery, "_apply_staged_grant_locked") as apply,
             patch.object(
                 delivery,
                 "load_store",
@@ -66,6 +73,8 @@ class BreakGlassDeliveryTests(unittest.TestCase):
                 grants=(grant,),
                 now=NOW + timedelta(minutes=1),
             )
+        timer.assert_called_once_with()
+        lifecycle_lock.assert_called_once_with()
         stage.assert_called_once()
         apply.assert_called_once()
 
@@ -77,13 +86,19 @@ class BreakGlassDeliveryTests(unittest.TestCase):
             SimpleNamespace(grant=terminal, status=STATUS_REVOKED),
         ))
         with (
+            patch.object(delivery, "ensure_expiry_timer") as timer,
+            patch.object(
+                delivery,
+                "break_glass_lock",
+                return_value=nullcontext(),
+            ) as lifecycle_lock,
             patch.object(
                 delivery,
                 "reconcile_expired",
                 return_value=SimpleNamespace(failed=0),
             ),
             patch.object(delivery, "load_store", return_value=store),
-            patch.object(delivery, "revoke_local_grant") as revoke,
+            patch.object(delivery, "_revoke_local_grant_locked") as revoke,
         ):
             delivery.reconcile_desired_grants(
                 machine_id="machine-1",
@@ -100,7 +115,10 @@ class BreakGlassDeliveryTests(unittest.TestCase):
         grant = _grant(
             scope=BreakGlassScope("host", machine_id="machine-2")
         )
-        with patch.object(delivery, "stage_grant") as stage:
+        with (
+            patch.object(delivery, "stage_grant") as stage,
+            patch.object(delivery, "ensure_expiry_timer") as timer,
+        ):
             with self.assertRaisesRegex(
                 delivery.BreakGlassDeliveryError,
                 "another machine",
@@ -111,10 +129,17 @@ class BreakGlassDeliveryTests(unittest.TestCase):
                     now=NOW,
                 )
         stage.assert_not_called()
+        timer.assert_not_called()
 
     def test_expiry_cleanup_failure_blocks_new_desired_apply(self):
         grant = _grant()
         with (
+            patch.object(delivery, "ensure_expiry_timer") as timer,
+            patch.object(
+                delivery,
+                "break_glass_lock",
+                return_value=nullcontext(),
+            ) as lifecycle_lock,
             patch.object(
                 delivery,
                 "reconcile_expired",
@@ -131,6 +156,8 @@ class BreakGlassDeliveryTests(unittest.TestCase):
                     grants=(grant,),
                     now=NOW,
                 )
+        timer.assert_called_once_with()
+        lifecycle_lock.assert_called_once_with()
         stage.assert_not_called()
 
 
