@@ -155,5 +155,30 @@ class BreakGlassHubAdminPureTests(unittest.TestCase):
 
 
 
+    def test_ttl_seconds_requires_real_positive_integer(self):
+        admin = object.__new__(HubBreakGlassAdmin)
+        admin.settings = _Settings()
+        admin.database = None
+        actor = HubBreakGlassActor(
+            "issuer",
+            (BREAK_GLASS_WRITE_PERMISSION,),
+        )
+        for value in (True, 0, -1, 3600.5, "3600"):
+            with self.subTest(value=value), self.assertRaisesRegex(
+                HubBreakGlassAdminError,
+                "positive integer",
+            ):
+                admin.issue_grant(
+                    actor,
+                    scope=BreakGlassScope("host", machine_id="machine-1"),
+                    public_key="not reached",
+                    source_cidrs=["10.0.0.0/8"],
+                    reason="not reached",
+                    ttl_seconds=value,
+                    expected_target_sha256="a" * 64,
+                )
+
+
+
 if __name__ == "__main__":
     unittest.main()

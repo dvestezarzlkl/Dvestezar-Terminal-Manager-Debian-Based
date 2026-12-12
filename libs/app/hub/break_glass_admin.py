@@ -221,9 +221,13 @@ class HubBreakGlassAdmin:
             raise HubBreakGlassAdminError(
                 "Valid expected break-glass target snapshot SHA-256 is required."
             )
-        if isinstance(ttl_seconds, bool) or int(ttl_seconds) <= 0:
+        if (
+            isinstance(ttl_seconds, bool)
+            or not isinstance(ttl_seconds, int)
+            or ttl_seconds <= 0
+        ):
             raise HubBreakGlassAdminError(
-                "Break-glass ttl_seconds must be positive."
+                "Break-glass ttl_seconds must be a positive integer."
             )
 
         normalized_scope = normalize_scope(scope)
