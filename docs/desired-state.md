@@ -29,7 +29,8 @@ SysApps desired_state_executor
             v
 concrete capability handlers
   identity/user (guarded local Apply)
-  files/services/firewall/... (future)
+  filesystem.file / filesystem.directory (guarded local transaction backend)
+  services/firewall/... (future)
 ```
 
 Hub integration is a later distribution/revision layer. The Hub provides desired
@@ -91,6 +92,34 @@ and managed SSH access are explicit guarded state. Before mutation the handler
 also proves that the resulting account retains at least one supported SSH login
 path. Any stale precondition, failed verification, fresh-session timeout or
 audit failure enters the generic reverse rollback.
+
+## Filesystem capability pack
+
+The first phase-6 capability pack adds `filesystem.file` and
+`filesystem.directory`. Both capabilities expose only `action="ensure"` and
+are always classified as `GUARDED`.
+
+The contract is intentionally narrow:
+
+- the subject is one absolute, non-root path;
+- parent directories must already exist and symlinked parent/leaf paths fail
+  closed;
+- `mode`, `owner` and `group` are explicit required desired state;
+- files reference a named Desired-State resource; inline text/base64 resources
+  are supported, while external references are rejected until a dedicated
+  resolver is available;
+- plan state stores only kind/mode/uid/gid and, for files, SHA-256 + size. File
+  contents are not retained in Change before/after state;
+- Apply composes JBLibs `managed_fs` bounded snapshot + atomic replacement
+  primitives;
+- rollback restores the exact prior file bytes/metadata or removes only a leaf
+  that was originally absent. Directory rollback is deliberately non-recursive
+  and fails if external content appeared.
+
+There is no delete action, recursive tree mirroring, implicit parent creation,
+remote shell, or automatic headless Apply. The existing executor lock,
+precondition, explicit guarded policy, verify, reverse rollback and redacted
+audit invariants remain authoritative.
 
 ## Audit safety
 

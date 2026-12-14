@@ -6,8 +6,11 @@ on:
       - "libs/JBLibs"
       - "libs/app/desired_state_executor.py"
       - "libs/app/desired_state_headless.py"
+      - "libs/app/desired_state_registry.py"
+      - "libs/app/filesystem_desired_state_handler.py"
       - "tests/test_desired_state_executor.py"
       - "tests/test_desired_state_headless.py"
+      - "tests/test_filesystem_desired_state_handler.py"
       - "venv_run.py"
       - "docs/desired-state.md"
       - ".github/workflows/test-desired-state-executor.yml"
@@ -18,8 +21,11 @@ on:
       - "libs/JBLibs"
       - "libs/app/desired_state_executor.py"
       - "libs/app/desired_state_headless.py"
+      - "libs/app/desired_state_registry.py"
+      - "libs/app/filesystem_desired_state_handler.py"
       - "tests/test_desired_state_executor.py"
       - "tests/test_desired_state_headless.py"
+      - "tests/test_filesystem_desired_state_handler.py"
       - "venv_run.py"
       - "docs/desired-state.md"
       - ".github/workflows/test-desired-state-executor.yml"
@@ -49,11 +55,14 @@ jobs:
           python -m py_compile \
             libs/app/desired_state_executor.py \
             libs/app/desired_state_headless.py \
+            libs/app/desired_state_registry.py \
+            libs/app/filesystem_desired_state_handler.py \
             tests/test_desired_state_executor.py \
-            tests/test_desired_state_headless.py
+            tests/test_desired_state_headless.py \
+            tests/test_filesystem_desired_state_handler.py
 
       - name: Run executor tests
-        run: PYTHONPATH=. python -m unittest -v tests.test_desired_state_executor tests.test_desired_state_headless
+        run: PYTHONPATH=. python -m unittest -v tests.test_desired_state_executor tests.test_desired_state_headless tests.test_filesystem_desired_state_handler
 
       - name: Verify development/release boundary
         run: |
@@ -63,5 +72,5 @@ jobs:
           release = json.loads(Path("release.json").read_text(encoding="utf-8"))
           assert release == {"format": 1, "version": "2.25.9"}
           jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert '__version__ = "1.2.61"' in jblibs
+          assert '__version__ = "1.2.62"' in jblibs
           PY
