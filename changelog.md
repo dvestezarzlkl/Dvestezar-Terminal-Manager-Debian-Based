@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- DEV Desired-State phase 6 adds the first capability pack: `filesystem.file` and `filesystem.directory`. Both are guarded ensure-only handlers backed by JBLibs 1.2.62 `managed_fs`: fd-based no-follow parent traversal, bounded exact snapshots, atomic file replacement, explicit file/directory ownership+mode, SHA-only plan state, TOCTOU precondition, verify and exact/non-recursive rollback. No generic delete/tree-sync/shell path and no unattended Apply are introduced.
+
 - DEV Standard non-VPN Firewall rules can reference the same named source networks as Node-RED and SSH. Shared read-only local materialization uses one catalog snapshot, preserves rule order and identity/collision checks, and blocks unresolved enabled references before compilation. Hub host-local report remains concrete; no automatic Apply or schema migration.
 
 - ADD Firewall Manager 0.15.0 / firewall.json v4: Node-RED port bindings accept shared named IPv4/IPv6 `source_lists` references from the existing SSH/Hub network-list catalog, alongside direct CIDRs or explicit ANY. One catalog snapshot is resolved through the shared resolver before Preview/Apply/Hub publish. Missing/empty/invalid references, /0 in referenced sources and excessive expansion fail closed; an effective-source change after Preview cancels guarded Apply. Legacy v1/v2/v3 configs migrate in memory; older clients reject saved v4. No Hub migration or automatic SSH/UFW Apply.
