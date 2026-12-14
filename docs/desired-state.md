@@ -31,7 +31,8 @@ concrete capability handlers
   identity/user (guarded local Apply)
   filesystem.file / filesystem.directory (guarded local transaction backend)
   systemd.service / systemd.timer (guarded existing-unit state)
-  firewall/... (future)
+  firewall.policy (guarded existing Firewall Manager desired state)
+  Node-RED/... (future)
 ```
 
 Hub integration is a later distribution/revision layer. The Hub provides desired
@@ -152,6 +153,46 @@ precondition, verify and rollback use the exact reversible state pair.
 
 There is no implicit unit creation, unit-file mutation, restart action, generic
 systemctl command channel or unattended headless Apply.
+
+## Firewall capability pack
+
+The third phase-6 capability is `firewall.policy`. It is deliberately a
+bridge to the existing Firewall Manager, not another firewall configuration or
+UFW backend.
+
+The Desired-State operation does **not** carry firewall rules, VPN servers,
+named source lists or the cached central policy. Those remain owned by
+Firewall Manager `firewall.json`, the shared network-list catalog and the
+existing Hub central-policy cache/composition. The operation has:
+
+- subject exactly `local`;
+- `action="ensure"`;
+- one parameter `expected_policy_hash`, a lowercase SHA-256 identity of the
+  exact compiled managed IPv4/IPv6 candidate already materialized from the
+  current local + cached central desired state;
+- risk always `GUARDED`.
+
+Planning uses Firewall Manager's existing
+`effective_config -> composition -> compiler -> build_candidate` path and
+stores only hashes/status in the public Change state. A source change that
+produces a different effective compiled candidate fails against
+`expected_policy_hash` instead of silently applying newer rules.
+
+Mutation remains exclusively in `app_40_firewall/apply.py`. The bridge adds a
+read-only inspection API and a verified public restore of the backup already
+created by `apply_local_config()`; it does not add another UFW writer.
+Desired-State rollback therefore reuses the same backup and previous
+active/inactive state if a later capability or final audit persistence fails.
+
+The production registry intentionally wires `firewall.policy` with no
+acknowledgement callback by default. Planning works, but Apply fails closed
+unless a specific **local guarded UI** explicitly supplies the live
+acknowledgement callback. Hub sync, timers, web/remote callbacks and the
+headless Desired-State CLI remain unable to confirm or automatically activate
+UFW.
+
+This capability is separate from Redmine #3834 WAN SSH port rotation; it does
+not invent, rotate or schedule SSH ports.
 
 ## Audit safety
 

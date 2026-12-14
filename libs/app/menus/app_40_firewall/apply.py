@@ -89,6 +89,14 @@ class ApplyResult:
 
 
 @dataclass(frozen=True)
+class FirewallApplyInspection:
+    plan: ApplyPlan
+    service_status: str
+    before4_hash: str
+    before6_hash: str
+
+
+@dataclass(frozen=True)
 class UfwNumberedRule:
     number: int
     text: str
@@ -445,6 +453,36 @@ def build_apply_plan(
     return ApplyPlan(compiled, ipv4, ipv6)
 
 
+def inspect_local_config(
+    config: FirewallConfig,
+    *,
+    paths: ApplyPaths = ApplyPaths(),
+) -> FirewallApplyInspection:
+    """Inspect the exact local UFW candidate without mutating runtime state."""
+    status = inspect_ufw_service()
+    if not status.detected:
+        raise FirewallApplyError("UFW is not installed.")
+    if status.status not in {"active", "inactive"}:
+        raise FirewallApplyError(
+            f"UFW status is not safe to inspect for Apply: {status.status}"
+        )
+
+    before4 = _read_regular(paths.before4, required=True)
+    before6 = _read_regular(paths.before6, required=False)
+    assert before4 is not None
+    plan = build_apply_plan(config, before4=before4, before6=before6)
+    return FirewallApplyInspection(
+        plan=plan,
+        service_status=status.status,
+        before4_hash=sha256(before4.encode("utf-8")).hexdigest(),
+        before6_hash=(
+            sha256(before6.encode("utf-8")).hexdigest()
+            if before6 is not None
+            else ""
+        ),
+    )
+
+
 def _atomic_replace(path: Path, content: str) -> None:
     if path.is_symlink() or not path.is_file():
         raise FirewallApplyError(f"Refusing non-regular UFW file: {path}")
@@ -719,6 +757,118 @@ def _restore_backup(
         check=False,
         timeout=30,
     )
+
+
+def restore_apply_backup(
+    backup_dir: str,
+    *,
+    touched_ipv4: bool,
+    touched_ipv6: bool,
+    paths: ApplyPaths = ApplyPaths(),
+    runner: Runner = _run,
+) -> None:
+    """Restore one backup created by apply_local_config and verify runtime state."""
+    backup = Path(str(backup_dir))
+    if not backup.is_absolute() or backup.is_symlink() or not backup.is_dir():
+        raise FirewallApplyError("Invalid firewall Apply backup directory.")
+
+    try:
+        root = paths.backups.resolve(strict=True)
+        resolved = backup.resolve(strict=True)
+    except OSError as exc:
+        raise FirewallApplyError("Cannot resolve firewall Apply backup.") from exc
+    if resolved.parent != root:
+        raise FirewallApplyError("Firewall Apply backup is outside the managed backup root.")
+
+    metadata_path = resolved / "metadata.json"
+    if (
+        metadata_path.is_symlink()
+        or not metadata_path.is_file()
+    ):
+        raise FirewallApplyError("Firewall Apply backup metadata is invalid.")
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise FirewallApplyError("Cannot read firewall Apply backup metadata.") from exc
+    if not isinstance(metadata, dict):
+        raise FirewallApplyError("Firewall Apply backup metadata is invalid.")
+
+    was_active = metadata.get("was_active")
+    files = metadata.get("files")
+    if type(was_active) is not bool or not isinstance(files, dict):
+        raise FirewallApplyError("Firewall Apply backup metadata is incomplete.")
+    if set(files) != {"before4", "before6"} or any(
+        type(files[key]) is not bool for key in ("before4", "before6")
+    ):
+        raise FirewallApplyError("Firewall Apply backup file metadata is invalid.")
+
+    existed = {
+        "before4": files["before4"],
+        "before6": files["before6"],
+    }
+    touched = {
+        "before4": bool(touched_ipv4),
+        "before6": bool(touched_ipv6),
+    }
+    targets = {
+        "before4": paths.before4,
+        "before6": paths.before6,
+    }
+    for key, name in (("before4", "before.rules"), ("before6", "before6.rules")):
+        source = resolved / name
+        target = targets[key]
+        if touched[key] and existed[key] and (
+            source.is_symlink() or not source.is_file()
+        ):
+            raise FirewallApplyError(
+                f"Firewall Apply backup is missing required file: {name}"
+            )
+        if touched[key] and (
+            target.is_symlink()
+            or (target.exists() and not target.is_file())
+        ):
+            raise FirewallApplyError(
+                f"Refusing unsafe firewall rollback target: {target}"
+            )
+
+    ufw = _binary("ufw")
+    _restore_backup(
+        paths,
+        resolved,
+        existed,
+        touched,
+        ufw=ufw,
+        was_active=was_active,
+        runner=runner,
+    )
+
+    expected_status = "active" if was_active else "inactive"
+    actual_status = inspect_ufw_service().status
+    if actual_status != expected_status:
+        raise FirewallApplyError(
+            "Firewall backup restore did not recover the previous UFW state."
+        )
+
+    for key, name, target in (
+        ("before4", "before.rules", paths.before4),
+        ("before6", "before6.rules", paths.before6),
+    ):
+        if not touched[key]:
+            continue
+        source = resolved / name
+        if existed[key]:
+            if (
+                target.is_symlink()
+                or not target.is_file()
+                or _file_hash(target) != _file_hash(source)
+            ):
+                raise FirewallApplyError(
+                    f"Firewall backup restore did not recover {target}."
+                )
+        elif target.exists():
+            raise FirewallApplyError(
+                f"Firewall backup restore did not remove {target}."
+            )
 
 
 def _assert_source_unchanged(path: Path, expected: str) -> None:

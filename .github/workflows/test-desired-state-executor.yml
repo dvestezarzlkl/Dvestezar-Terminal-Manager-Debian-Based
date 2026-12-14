@@ -9,10 +9,13 @@ on:
       - "libs/app/desired_state_registry.py"
       - "libs/app/filesystem_desired_state_handler.py"
       - "libs/app/systemd_desired_state_handler.py"
+      - "libs/app/firewall_desired_state_handler.py"
+      - "libs/app/menus/app_40_firewall/apply.py"
       - "tests/test_desired_state_executor.py"
       - "tests/test_desired_state_headless.py"
       - "tests/test_filesystem_desired_state_handler.py"
       - "tests/test_systemd_desired_state_handler.py"
+      - "tests/test_firewall_desired_state_handler.py"
       - "venv_run.py"
       - "docs/desired-state.md"
       - ".github/workflows/test-desired-state-executor.yml"
@@ -26,10 +29,13 @@ on:
       - "libs/app/desired_state_registry.py"
       - "libs/app/filesystem_desired_state_handler.py"
       - "libs/app/systemd_desired_state_handler.py"
+      - "libs/app/firewall_desired_state_handler.py"
+      - "libs/app/menus/app_40_firewall/apply.py"
       - "tests/test_desired_state_executor.py"
       - "tests/test_desired_state_headless.py"
       - "tests/test_filesystem_desired_state_handler.py"
       - "tests/test_systemd_desired_state_handler.py"
+      - "tests/test_firewall_desired_state_handler.py"
       - "venv_run.py"
       - "docs/desired-state.md"
       - ".github/workflows/test-desired-state-executor.yml"
@@ -54,6 +60,14 @@ jobs:
         with:
           python-version: "3.10"
 
+      - name: Install project runtime requirements
+        run: python -m pip install -r requirements.txt
+
+      - name: Prepare application log directory
+        run: |
+          sudo mkdir -p /var/log/jb_sys_apps
+          sudo chown "$(id -u):$(id -g)" /var/log/jb_sys_apps
+
       - name: Compile
         run: |
           python -m py_compile \
@@ -62,13 +76,16 @@ jobs:
             libs/app/desired_state_registry.py \
             libs/app/filesystem_desired_state_handler.py \
             libs/app/systemd_desired_state_handler.py \
+            libs/app/firewall_desired_state_handler.py \
+            libs/app/menus/app_40_firewall/apply.py \
             tests/test_desired_state_executor.py \
             tests/test_desired_state_headless.py \
             tests/test_filesystem_desired_state_handler.py \
-            tests/test_systemd_desired_state_handler.py
+            tests/test_systemd_desired_state_handler.py \
+            tests/test_firewall_desired_state_handler.py
 
       - name: Run executor tests
-        run: PYTHONPATH=. python -m unittest -v tests.test_desired_state_executor tests.test_desired_state_headless tests.test_filesystem_desired_state_handler tests.test_systemd_desired_state_handler
+        run: PYTHONPATH=. python -m unittest -v tests.test_desired_state_executor tests.test_desired_state_headless tests.test_filesystem_desired_state_handler tests.test_systemd_desired_state_handler tests.test_firewall_desired_state_handler
 
       - name: Verify development/release boundary
         run: |
