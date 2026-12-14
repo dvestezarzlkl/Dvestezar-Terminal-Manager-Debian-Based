@@ -209,6 +209,21 @@ def _mutate(
             raise SystemdHandlerError("Systemd runtime-state mutation did not verify.")
 
 
+def read_reversible_unit_state(unit: Any) -> SystemdUnitState:
+    """Return exact reversible enabled/runtime state for an existing unit."""
+    return _state(unit)
+
+
+def mutate_reversible_unit_state(
+    unit: Any,
+    target: SystemdUnitState,
+    *,
+    recover_failed: bool = False,
+) -> None:
+    """Mutate an existing unit through the verified reversible-state backend."""
+    _mutate(unit, target, recover_failed=recover_failed)
+
+
 class _BaseSystemdHandler:
     capability = ""
 

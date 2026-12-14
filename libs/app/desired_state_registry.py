@@ -352,6 +352,84 @@ class _LazyFirewallHandler:
         )
 
 
+class _LazyNodeRedHandler:
+    capability = "node_red.instance"
+
+    def __init__(self) -> None:
+        self._delegate = None
+
+    def _handler(self):
+        if self._delegate is None:
+            from libs.app.node_red_desired_state_handler import NodeRedInstanceHandler
+            self._delegate = NodeRedInstanceHandler()
+        return self._delegate
+
+    def plan(self, operation, *, context, resources):
+        return self._handler().plan(
+            operation,
+            context=context,
+            resources=resources,
+        )
+
+    def snapshot(self, operation, change, *, context, resources):
+        return self._handler().snapshot(
+            operation,
+            change,
+            context=context,
+            resources=resources,
+        )
+
+    def precondition(
+        self,
+        operation,
+        change,
+        snapshot,
+        *,
+        context,
+        resources,
+    ):
+        return self._handler().precondition(
+            operation,
+            change,
+            snapshot,
+            context=context,
+            resources=resources,
+        )
+
+    def apply(self, operation, change, *, context, resources):
+        return self._handler().apply(
+            operation,
+            change,
+            context=context,
+            resources=resources,
+        )
+
+    def verify(self, operation, change, *, context, resources):
+        return self._handler().verify(
+            operation,
+            change,
+            context=context,
+            resources=resources,
+        )
+
+    def rollback(
+        self,
+        operation,
+        change,
+        snapshot,
+        *,
+        context,
+        resources,
+    ):
+        return self._handler().rollback(
+            operation,
+            change,
+            snapshot,
+            context=context,
+            resources=resources,
+        )
+
+
 def build_registry(
     *,
     identity_acknowledge=None,
@@ -370,4 +448,5 @@ def build_registry(
     registry.register(_LazySystemdHandler("systemd.service"))
     registry.register(_LazySystemdHandler("systemd.timer"))
     registry.register(_LazyFirewallHandler(acknowledge=firewall_acknowledge))
+    registry.register(_LazyNodeRedHandler())
     return registry
