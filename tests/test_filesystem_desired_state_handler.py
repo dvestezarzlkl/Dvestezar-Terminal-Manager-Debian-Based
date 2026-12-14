@@ -93,6 +93,8 @@ class FilesystemDesiredStateHandlerTests(unittest.TestCase):
                 "filesystem.directory",
                 "filesystem.file",
                 "identity.user",
+                "systemd.service",
+                "systemd.timer",
             ),
         )
 
