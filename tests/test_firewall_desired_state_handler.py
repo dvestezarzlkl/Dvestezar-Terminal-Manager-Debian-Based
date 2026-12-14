@@ -437,6 +437,53 @@ class FirewallApplyBridgeTests(unittest.TestCase):
             )
             self.assertEqual(calls, [["/usr/sbin/ufw", "disable"]])
 
+    def test_restore_rejects_symlink_target_before_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = self._paths(root)
+            paths.backups.mkdir()
+            outside_target = root / "outside.rules"
+            outside_target.write_text("outside\n", encoding="utf-8")
+            paths.before4.symlink_to(outside_target)
+            paths.before6.write_text("before6\n", encoding="utf-8")
+
+            backup = paths.backups / "20261214-symlink"
+            backup.mkdir()
+            (backup / "before.rules").write_text("old4\n", encoding="utf-8")
+            (backup / "before6.rules").write_text("old6\n", encoding="utf-8")
+            (backup / "metadata.json").write_text(
+                json.dumps(
+                    {
+                        "created_at": "2026-12-14T00:00:00+01:00",
+                        "was_active": True,
+                        "files": {"before4": True, "before6": True},
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            calls: list[list[str]] = []
+
+            with patch.object(
+                firewall_apply,
+                "_binary",
+                return_value="/usr/sbin/ufw",
+            ):
+                with self.assertRaisesRegex(
+                    firewall_apply.FirewallApplyError,
+                    "unsafe firewall rollback target",
+                ):
+                    restore_apply_backup(
+                        str(backup),
+                        touched_ipv4=True,
+                        touched_ipv6=False,
+                        paths=paths,
+                        runner=lambda argv, **kwargs: calls.append(list(argv)),
+                    )
+
+            self.assertEqual(outside_target.read_text(encoding="utf-8"), "outside\n")
+            self.assertEqual(calls, [])
+
     def test_restore_rejects_backup_outside_managed_root(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
