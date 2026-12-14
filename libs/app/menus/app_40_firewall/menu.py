@@ -686,6 +686,7 @@ class menu(c_menu):
                     acknowledge=self._acknowledge_live_apply,
                 )
         except (
+            OSError,
             FirewallConfigError,
             FirewallPolicyError,
             FirewallApplyError,

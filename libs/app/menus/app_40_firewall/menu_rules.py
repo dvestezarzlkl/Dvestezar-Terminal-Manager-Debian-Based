@@ -215,10 +215,11 @@ class FirewallRulesMenu(c_menu):
                 return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
         if action == "toggle":
             try:
-                return self._save(
-                    replace_rule(cfg, replace(rule, enabled=not rule.enabled))
-                )
-            except FirewallConfigError as exc:
+                updated = replace(rule, enabled=not rule.enabled)
+                if updated.enabled and updated.source_lists:
+                    resolve_local_firewall_config(FirewallConfig(rules=(updated,)))
+                return self._save(replace_rule(cfg, updated))
+            except (FirewallConfigError, OSError) as exc:
                 return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
 
         edited = self._edit_standard(rule)

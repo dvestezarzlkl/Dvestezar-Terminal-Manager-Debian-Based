@@ -154,6 +154,20 @@ class FirewallNodeRedAccessTests(unittest.TestCase):
         self.assertIn("192.0.2.0/24", compiled.ipv4[-1].rules[0])
         self.assertIn("2001:db8::/64", compiled.ipv6[-1].rules[0])
 
+    def test_standard_reference_ids_fail_closed_on_collision(self):
+        cfg = FirewallConfig(rules=(
+            FirewallRule("a" * 32, "standard", source_lists=("work",),
+                         protocol="tcp", dst_ports="443"),
+        ))
+        catalog = NetworkLists({"work": ("192.0.2.0/24", "2001:db8::/64")})
+        effective = resolve_local_firewall_config(cfg, network_lists=catalog)
+        collision = FirewallRule(effective.rules[1].rule_id, "standard")
+        with self.assertRaisesRegex(FirewallConfigError, "collision"):
+            resolve_local_firewall_config(
+                FirewallConfig(rules=(*cfg.rules, collision)),
+                network_lists=catalog,
+            )
+
     def test_standard_refs_never_compile_as_any(self):
         cfg = FirewallConfig(rules=(
             FirewallRule("a" * 32, "standard", source_lists=("work",),
