@@ -121,6 +121,7 @@ class SystemdDesiredStateHandlerTests(unittest.TestCase):
             (
                 "filesystem.directory",
                 "filesystem.file",
+                "firewall.policy",
                 "identity.user",
                 "systemd.service",
                 "systemd.timer",
