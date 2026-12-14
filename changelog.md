@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- DEV Desired-State phase 6 adds `systemd.service` and `systemd.timer` for existing non-template units. Both are guarded ensure-only handlers with explicit enabled/running booleans, raw reversible-state planning (`enabled|disabled` x `active|inactive`), TOCTOU precondition, read-back after every existing JBLibs systemdService mutation, verify and exact rollback. Static/masked/failed/transitional states, unit-file mutation, restart/generic systemctl and unattended Apply fail closed or remain out of scope.
+- DEV Desired-State phase 6 adds `systemd.service` and `systemd.timer` for existing non-template units. Both are guarded ensure-only handlers with explicit enabled/running booleans, raw reversible-state planning (`enabled|disabled` x `active|inactive`), TOCTOU precondition, read-back after every existing JBLibs systemdService mutation, verify and exact rollback. JBLibs 1.2.63 `resetFailed()` is used only when rollback must recover a failed state caused by the attempted Apply. Static/masked/failed/transitional input states, unit-file mutation, restart/generic systemctl and unattended Apply fail closed or remain out of scope.
 
 - DEV Desired-State phase 6 adds the first capability pack: `filesystem.file` and `filesystem.directory`. Both are guarded ensure-only handlers backed by JBLibs 1.2.62 `managed_fs`: fd-based no-follow parent traversal, bounded exact snapshots, atomic file replacement, explicit file/directory ownership+mode, SHA-only plan state, TOCTOU precondition, verify and exact/non-recursive rollback. No generic delete/tree-sync/shell path and no unattended Apply are introduced.
 
