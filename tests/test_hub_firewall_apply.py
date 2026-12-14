@@ -166,6 +166,10 @@ class FirewallCompilerTests(unittest.TestCase):
         )
         self.assertFalse(any(rule[1] == "ufw-before-input" for rule in standard6))
 
+        expired = compile_firewall(config(), on_date=date(2026, 12, 13))
+        self.assertEqual(len(expired.ipv4[0].rules), 0)
+        self.assertEqual(expired.expired_bans, 1)
+
     def test_multiple_source_and_destination_ports_expand_deterministically(self):
         cfg = FirewallConfig(rules=(
             FirewallRule(
