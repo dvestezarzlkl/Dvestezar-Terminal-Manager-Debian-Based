@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "commit_message": "Verify stale shared-source preview guard and collision safety",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_40_firewall/menu_rules.py",
+      "old": "                return self._save(\n                    replace_rule(cfg, replace(rule, enabled=not rule.enabled))\n                )\n            except FirewallConfigError as exc:",
+      "new": "                updated = replace(rule, enabled=not rule.enabled)\n                if updated.enabled and updated.source_lists:\n                    resolve_local_firewall_config(FirewallConfig(rules=(updated,)))\n                return self._save(replace_rule(cfg, updated))\n            except (FirewallConfigError, OSError) as exc:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "            FirewallConfigError,\n            FirewallPolicyError,\n            FirewallApplyError,\n            FirewallCentralPolicyError,\n        ) as exc:\n            self._record_central_apply_result(",
+      "new": "            OSError,\n            FirewallConfigError,\n            FirewallPolicyError,\n            FirewallApplyError,\n            FirewallCentralPolicyError,\n        ) as exc:\n            self._record_central_apply_result(",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "from libs.app.hub.models import HubContext",
+      "new": "from libs.app.hub.models import HubContext\nfrom libs.app.network_lists import NetworkLists",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "    def test_menu_blocks_unknown_and_absent_states(self):",
+      "new": "    def test_apply_aborts_if_shared_network_list_changed_after_preview(self):\n        screen = firewall_menu.menu()\n        cfg = FirewallConfig(rules=(\n            FirewallRule(\"a\" * 32, \"standard\", source_lists=(\"work\",),\n                         protocol=\"tcp\", dst_ports=\"443\"),\n        ))\n        before = NetworkLists({\"work\": (\"192.0.2.0/24\",)})\n        after = NetworkLists({\"work\": (\"198.51.100.0/24\",)})\n        with patch.object(\n            firewall_menu, \"inspect_ufw_service\",\n            return_value=SimpleNamespace(\n                detected=True, status=\"active\", version=\"0.36\",\n            ),\n        ), patch.object(\n            firewall_menu, \"load_config\", return_value=cfg,\n        ), patch.object(\n            firewall_menu, \"load_central_policy_update\", return_value=None,\n        ), patch(\n            \"libs.app.menus.app_40_firewall.effective_config.load_network_lists\",\n            side_effect=(before, after),\n        ) as load, patch.object(\n            screen, \"_build_preview_for_config\",\n            return_value=(None, SimpleNamespace(changed=True), None),\n        ), patch.object(\n            screen, \"_print_preview\",\n        ), patch.object(\n            screen, \"_print_pending_diff\",\n        ), patch.object(\n            firewall_menu, \"confirm\", return_value=True,\n        ), patch.object(\n            firewall_menu, \"apply_local_config\",\n        ) as apply:\n            result = screen.apply_rules(None)\n\n        self.assertEqual(load.call_count, 2)\n        apply.assert_not_called()\n        self.assertFalse(result.ok)\n        self.assertIn(firewall_menu.TXT_FW_APPLY_NODE_RED_CHANGED, str(result.err))\n\n    def test_menu_blocks_unknown_and_absent_states(self):",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_hub_firewall_node_red.py",
+      "old": "    def test_standard_refs_never_compile_as_any(self):",
+      "new": "    def test_standard_reference_ids_fail_closed_on_collision(self):\n        cfg = FirewallConfig(rules=(\n            FirewallRule(\"a\" * 32, \"standard\", source_lists=(\"work\",),\n                         protocol=\"tcp\", dst_ports=\"443\"),\n        ))\n        catalog = NetworkLists({\"work\": (\"192.0.2.0/24\", \"2001:db8::/64\")})\n        effective = resolve_local_firewall_config(cfg, network_lists=catalog)\n        collision = FirewallRule(effective.rules[1].rule_id, \"standard\")\n        with self.assertRaisesRegex(FirewallConfigError, \"collision\"):\n            resolve_local_firewall_config(\n                FirewallConfig(rules=(*cfg.rules, collision)),\n                network_lists=catalog,\n            )\n\n    def test_standard_refs_never_compile_as_any(self):",
+      "expected": 1
+    }
+  ]
+}
