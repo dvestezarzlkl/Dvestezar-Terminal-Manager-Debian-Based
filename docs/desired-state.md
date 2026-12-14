@@ -32,7 +32,7 @@ concrete capability handlers
   filesystem.file / filesystem.directory (guarded local transaction backend)
   systemd.service / systemd.timer (guarded existing-unit state)
   firewall.policy (guarded existing Firewall Manager desired state)
-  Node-RED/... (future)
+  node_red.instance (guarded existing instance config/runtime state)
 ```
 
 Hub integration is a later distribution/revision layer. The Hub provides desired
@@ -193,6 +193,44 @@ UFW.
 
 This capability is separate from Redmine #3834 WAN SSH port rotation; it does
 not invent, rotate or schedule SSH ports.
+
+## Node-RED capability pack
+
+The fourth phase-6 capability is `node_red.instance`. It manages only the
+reversible operational state of an **existing** SysApps-owned Node-RED instance
+and composes the existing Node-RED Manager classes instead of parsing or
+rewriting instance files independently.
+
+The subject is the instance system user. The typed params are exactly:
+
+- `title`: printable instance title, max 160 characters;
+- `port`: integer 1..65535, rejected if another known Node-RED instance owns it;
+- `enabled`: systemd enable state;
+- `running`: runtime state.
+
+The handler is always `GUARDED`. It loads/saves configuration only through
+`cfg_data`, and service state only through the existing `c_service_node`
+adapter plus the shared reversible systemd-state helpers. Because
+`cfg_data.save()` restarts the instance by design, the handler always restores
+the exact desired enabled/running pair after a config Save.
+
+Rollback captures only title, port and reversible service state. If title/port
+changed, rollback writes them back through `cfg_data.save()`, then restores the
+captured service state and verifies exact equality. Port collisions detected
+during rollback fail closed rather than overwriting another instance's binding.
+
+The capability intentionally does **not** carry or modify:
+
+- Node-RED editor users or bcrypt hashes;
+- HTTP-node/UI authentication credentials;
+- arbitrary `muj-node-config.js` content;
+- HTTPS private material;
+- firewall bindings;
+- install/remove/update actions;
+- Node.js/npm lifecycle.
+
+Those remain under their existing SysApps owners and can receive separate typed
+capabilities only when they have an explicit safe rollback contract.
 
 ## Audit safety
 
