@@ -30,7 +30,8 @@ SysApps desired_state_executor
 concrete capability handlers
   identity/user (guarded local Apply)
   filesystem.file / filesystem.directory (guarded local transaction backend)
-  services/firewall/... (future)
+  systemd.service / systemd.timer (guarded existing-unit state)
+  firewall/... (future)
 ```
 
 Hub integration is a later distribution/revision layer. The Hub provides desired
@@ -120,6 +121,34 @@ There is no delete action, recursive tree mirroring, implicit parent creation,
 remote shell, or automatic headless Apply. The existing executor lock,
 precondition, explicit guarded policy, verify, reverse rollback and redacted
 audit invariants remain authoritative.
+
+## Systemd capability pack
+
+The second phase-6 capability pack adds `systemd.service` and
+`systemd.timer`. It intentionally manages only the runtime/enable state of an
+already existing non-template unit. Unit-file bytes remain owned by
+`filesystem.file`; the systemd handler does not create, edit, remove or
+daemon-reload unit files.
+
+Each operation is `action="ensure"`, always `GUARDED`, and requires explicit
+boolean `enabled` and `running` fields. Planning reads the raw state already
+exposed by JBLibs `systemdService` rather than collapsing it to booleans:
+
+- only `enabled` / `disabled` unit-file states are accepted;
+- only `active` / `inactive` runtime states are accepted;
+- `static`, `masked`, `indirect`, `failed`, `activating`,
+  `deactivating` and other states fail closed because exact rollback is not
+  guaranteed by the current contract;
+- template/instance subjects are intentionally excluded from the first version.
+
+Enable state and runtime state are independent, so a service may deliberately
+be disabled but currently running. Apply uses existing JBLibs
+`enable/disable/start/stop` methods and verifies the raw state after every
+mutation instead of trusting legacy return-value conventions. Snapshot,
+precondition, verify and rollback use the exact reversible state pair.
+
+There is no implicit unit creation, unit-file mutation, restart action, generic
+systemctl command channel or unattended headless Apply.
 
 ## Audit safety
 
