@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- DEV Desired-State phase 6 adds the first capability pack: `filesystem.file` and `filesystem.directory`. Both are guarded ensure-only handlers backed by JBLibs 1.2.62 `managed_fs`: fd-based no-follow parent traversal, bounded exact snapshots, atomic file replacement, explicit file/directory ownership+mode, SHA-only plan state, TOCTOU precondition, verify and exact/non-recursive rollback. No generic delete/tree-sync/shell path and no unattended Apply are introduced.
+
 - SAFE Break-Glass local state is machine-bound, bounded and atomically persisted 0600. A grant is fsync-persisted as `APPLYING` before the first system mutation; an expired `PENDING` grant is rejected without revoke, while expired `APPLYING/ACTIVE` grants use idempotent offline revoke and retain failure state for retry. This makes crash recovery and delayed Hub delivery fail closed before account mutation.
 
 - DEP Break-Glass používá JBLibs 1.2.61 pro striktní non-interactive lifecycle dočasného systémového účtu: vytvoření pouze nového účtu s locked heslem od prvního `useradd`, whole-account expiry, ukončení aktivních logind session + ověřený TERM/KILL procesů podle UID a fail-closed odstranění podle očekávaného home bez adopce existujícího usera.
