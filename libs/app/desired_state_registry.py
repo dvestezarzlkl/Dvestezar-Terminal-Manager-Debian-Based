@@ -181,6 +181,96 @@ class _LazyFilesystemHandler:
         )
 
 
+class _LazySystemdHandler:
+    def __init__(self, capability: str) -> None:
+        self.capability = capability
+        self._delegate = None
+
+    def _handler(self):
+        if self._delegate is None:
+            from libs.app.systemd_desired_state_handler import (
+                SystemdServiceHandler,
+                SystemdTimerHandler,
+            )
+            handlers = {
+                "systemd.service": SystemdServiceHandler,
+                "systemd.timer": SystemdTimerHandler,
+            }
+            try:
+                factory = handlers[self.capability]
+            except KeyError as exc:
+                raise RuntimeError(
+                    f"Unsupported systemd capability: {self.capability}"
+                ) from exc
+            self._delegate = factory()
+        return self._delegate
+
+    def plan(self, operation, *, context, resources):
+        return self._handler().plan(
+            operation,
+            context=context,
+            resources=resources,
+        )
+
+    def snapshot(self, operation, change, *, context, resources):
+        return self._handler().snapshot(
+            operation,
+            change,
+            context=context,
+            resources=resources,
+        )
+
+    def precondition(
+        self,
+        operation,
+        change,
+        snapshot,
+        *,
+        context,
+        resources,
+    ):
+        return self._handler().precondition(
+            operation,
+            change,
+            snapshot,
+            context=context,
+            resources=resources,
+        )
+
+    def apply(self, operation, change, *, context, resources):
+        return self._handler().apply(
+            operation,
+            change,
+            context=context,
+            resources=resources,
+        )
+
+    def verify(self, operation, change, *, context, resources):
+        return self._handler().verify(
+            operation,
+            change,
+            context=context,
+            resources=resources,
+        )
+
+    def rollback(
+        self,
+        operation,
+        change,
+        snapshot,
+        *,
+        context,
+        resources,
+    ):
+        return self._handler().rollback(
+            operation,
+            change,
+            snapshot,
+            context=context,
+            resources=resources,
+        )
+
+
 def build_registry(
     *,
     identity_acknowledge=None,
@@ -195,4 +285,6 @@ def build_registry(
     )
     registry.register(_LazyFilesystemHandler("filesystem.file"))
     registry.register(_LazyFilesystemHandler("filesystem.directory"))
+    registry.register(_LazySystemdHandler("systemd.service"))
+    registry.register(_LazySystemdHandler("systemd.timer"))
     return registry
