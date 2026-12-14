@@ -71,6 +71,12 @@ class FakeUnit:
         # verify by read-back instead of trusting this return value.
         return False
 
+    def resetFailed(self):
+        self.calls.append("reset-failed")
+        if self.active_state == "failed":
+            self.active_state = "inactive"
+        return True
+
 
 class FakeFactory:
     def __init__(self) -> None:
@@ -208,6 +214,42 @@ class SystemdDesiredStateHandlerTests(unittest.TestCase):
         self.assertIn("start", unit.calls)
         self.assertIn("disable:False", unit.calls)
         self.assertIn("stop", unit.calls)
+
+    def test_rollback_recovers_failed_state_before_exact_restore(self):
+        factory = FakeFactory()
+        unit = factory.add(
+            SERVICE_CAPABILITY,
+            "demo.service",
+            FakeUnit(enabled_state="disabled", active_state="inactive"),
+        )
+        handler = SystemdServiceHandler(unit_factory=factory)
+        operation = op(SERVICE_CAPABILITY, "demo.service")
+        change = handler.plan(
+            operation,
+            context=self.context,
+            resources=self.resources,
+        )[0]
+        snapshot = handler.snapshot(
+            operation,
+            change,
+            context=SimpleNamespace(run_id="run"),
+            resources=self.resources,
+        )
+
+        # Simulate a partial Apply that enabled the unit but a subsequent start
+        # left systemd in FAILED.
+        unit.enabled_state = "enabled"
+        unit.active_state = "failed"
+        handler.rollback(
+            operation,
+            change,
+            snapshot,
+            context=SimpleNamespace(run_id="run"),
+            resources=self.resources,
+        )
+
+        self.assertEqual((unit.enabled_state, unit.active_state), ("disabled", "inactive"))
+        self.assertEqual(unit.calls, ["reset-failed", "disable:False"])
 
     def test_running_disabled_is_valid_independent_state(self):
         factory = FakeFactory()
