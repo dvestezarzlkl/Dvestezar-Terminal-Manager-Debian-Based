@@ -104,6 +104,7 @@ class FirewallDesiredStateHandlerTests(unittest.TestCase):
                 "filesystem.file",
                 "firewall.policy",
                 "identity.user",
+                "node_red.instance",
                 "systemd.service",
                 "systemd.timer",
             ),
