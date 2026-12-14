@@ -52,6 +52,7 @@ class ComposedFirewallPolicy:
     rule_sources: tuple[PolicySource, ...]
     central_generated_at: str = ""
     central_group_id: Optional[int] = None
+    central_group_ids: tuple[int, ...] = ()
 
     def rule_count(self, source_key: str) -> int:
         return sum(1 for item in self.rule_sources if item.key == source_key)
@@ -137,6 +138,7 @@ def compose_firewall_policy(
         )
 
     selected_servers: dict[str, tuple[FirewallVpnServer, PolicySource]] = {}
+    scoped_server_ids: set[tuple[str, str]] = set()
     for item in sorted(
         central.vpn_servers,
         key=lambda value: (
@@ -146,6 +148,10 @@ def compose_firewall_policy(
     ):
         if item.target_kind not in _SCOPE_RANK:
             raise FirewallCompositionError("Unsupported central VPN server scope.")
+        scoped_id = (item.target_kind, item.server_uid)
+        if scoped_id in scoped_server_ids:
+            raise FirewallCompositionError("Ambiguous central VPN server identity.")
+        scoped_server_ids.add(scoped_id)
         server = _central_server(item)
         source = PolicySource("central", item.target_kind, 0)
         selected_servers[item.server_uid] = (server, source)
@@ -233,4 +239,5 @@ def compose_firewall_policy(
         rule_sources=tuple(rule_sources),
         central_generated_at=central.generated_at.isoformat(),
         central_group_id=central.group_id,
+        central_group_ids=central.group_ids or ((central.group_id,) if central.group_id is not None else ()),
     )

@@ -13,7 +13,7 @@ import re
 from typing import Any
 
 from .database import HubDatabase
-from .firewall_policy_store import load_effective_central_policy, sync_policy_host_state
+from .firewall_policy_store import current_policy_revision, load_effective_central_policy, sync_policy_host_state
 from .host_groups import host_group_ids, multigroup_active
 from .schema import table_identifier
 
@@ -192,7 +192,6 @@ class HubHostGroupAdmin:
             or len(group_codes) != len(set(group_codes))
         ):
             raise HubHostGroupError("Invalid or duplicate group codes.")
-        groups = table_identifier(self.settings, "host_groups")
         members = table_identifier(self.settings, "host_group_memberships")
         hosts = table_identifier(self.settings, "hosts")
         meta = table_identifier(self.settings, "firewall_policy_meta")
@@ -200,6 +199,7 @@ class HubHostGroupAdmin:
         with self.database.connect() as connection:
             try:
                 with connection.cursor() as cursor:
+                    revision = current_policy_revision(cursor, self.settings, lock=True)
                     self._require_active(cursor)
                     # Serialize catalog/membership changes with group-scoped
                     # Break-Glass issuance. Never mutate issued grant targets.
@@ -216,11 +216,11 @@ class HubHostGroupAdmin:
                         connection.commit()
                         return current
 
-                    cursor.execute(f"SELECT revision FROM {meta} WHERE id=1 FOR UPDATE")
-                    revision_row = cursor.fetchone()
-                    if revision_row is None:
-                        raise RuntimeError("Central firewall policy metadata is missing.")
-                    revision = int(revision_row[0])
+                    revision += 1
+                    cursor.execute(
+                        f"UPDATE {meta} SET revision=%s,updated_at=%s,updated_by=%s WHERE id=1",
+                        (revision, now.replace(tzinfo=None), actor.subject.strip()),
+                    )
                     group_ids = tuple(sorted(by_code[code] for code in desired.group_codes))
                     cursor.execute(f"DELETE FROM {members} WHERE host_id=%s", (host_id,))
                     if group_ids:

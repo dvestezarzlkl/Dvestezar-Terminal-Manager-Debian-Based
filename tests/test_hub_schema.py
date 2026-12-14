@@ -24,7 +24,7 @@ class HubSchemaTests(unittest.TestCase):
 
     def test_migrations_use_only_validated_prefix_placeholder(self):
         migrations = load_migrations()
-        self.assertEqual([item.version for item in migrations], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+        self.assertEqual([item.version for item in migrations], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
         initial = migrations[0].render(self.settings.prefix)
         disks = migrations[1].render(self.settings.prefix)
         service_host = migrations[2].render(self.settings.prefix)
@@ -40,6 +40,10 @@ class HubSchemaTests(unittest.TestCase):
         network_lists = migrations[12].render(self.settings.prefix)
         managed_profiles = migrations[13].render(self.settings.prefix)
         break_glass = migrations[14].render(self.settings.prefix)
+        memberships = migrations[15].render(self.settings.prefix)
+        self.assertEqual(len(memberships), 2)
+        self.assertIn("PRIMARY KEY (`host_id`, `group_id`)", memberships[0])
+        self.assertIn("INSERT IGNORE INTO `hub_host_group_memberships`", memberships[1])
         self.assertIn('ADD COLUMN `src_ports`', firewall_ports[0])
         self.assertIn('ADD COLUMN `dst_ports`', firewall_ports[0])
         self.assertEqual(len(firewall_vpn), 2)
@@ -143,7 +147,7 @@ class HubSchemaTests(unittest.TestCase):
             )
         )
 
-    def test_only_known_additive_migrations_005_to_015_may_be_pending(self):
+    def test_only_known_additive_migrations_005_to_016_may_be_pending(self):
         from libs.app.hub.schema import HubSchemaManager
 
         class Cursor:
@@ -180,13 +184,13 @@ class HubSchemaTests(unittest.TestCase):
         self.assertTrue(pending_005_006.current)
         self.assertEqual(
             (pending_005_006.current_version, pending_005_006.latest_version),
-            (4, 15),
+            (4, 16),
         )
         pending_006 = manager.check(Connection({
             k: v for k, v in known.items() if k <= 5
         }))
         self.assertTrue(pending_006.current)
-        self.assertEqual((pending_006.current_version, pending_006.latest_version), (5, 15))
+        self.assertEqual((pending_006.current_version, pending_006.latest_version), (5, 16))
 
         missing_mandatory_004 = manager.check(Connection({
             k: v for k, v in known.items() if k <= 3
@@ -194,7 +198,7 @@ class HubSchemaTests(unittest.TestCase):
         self.assertFalse(missing_mandatory_004.current)
 
         unexpected_future = manager.check(Connection({
-            **known, 16: "0" * 64
+            **known, 17: "0" * 64
         }))
         self.assertFalse(unexpected_future.current)
         self.assertIn("Unsupported schema migrations", unexpected_future.error)

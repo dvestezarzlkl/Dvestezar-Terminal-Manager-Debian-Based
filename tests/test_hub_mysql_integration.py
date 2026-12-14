@@ -329,6 +329,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
 
         hosts = table_identifier(self.settings, "hosts")
         groups = table_identifier(self.settings, "host_groups")
+        memberships = table_identifier(self.settings, "host_group_memberships")
         grants = table_identifier(self.settings, "break_glass_grants")
         targets = table_identifier(self.settings, "break_glass_grant_targets")
         with self.database.connect() as connection:
@@ -340,8 +341,8 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 )
                 group_id = cursor.lastrowid
                 cursor.execute(
-                    f"UPDATE {hosts} SET group_id=%s "
-                    "WHERE machine_id IN (%s,%s)",
+                    f"INSERT INTO {memberships} (host_id,group_id) "
+                    f"SELECT id,%s FROM {hosts} WHERE machine_id IN (%s,%s)",
                     (group_id, "bg-a", "bg-b"),
                 )
             connection.commit()
@@ -365,7 +366,8 @@ class HubMySqlIntegrationTests(unittest.TestCase):
         with self.database.connect() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    f"UPDATE {hosts} SET group_id=%s WHERE machine_id=%s",
+                    f"INSERT INTO {memberships} (host_id,group_id) "
+                    f"SELECT id,%s FROM {hosts} WHERE machine_id=%s",
                     (group_id, "bg-c"),
                 )
             connection.commit()
@@ -589,7 +591,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                     ("host-a.example.test", "service.host-a.example.test"),
                 )
                 cursor.execute(f"SELECT MAX(version) FROM {migrations}")
-                self.assertEqual(cursor.fetchone()[0], 15)
+                self.assertEqual(cursor.fetchone()[0], 16)
 
     def test_upgrade_003_to_004_preserves_existing_hosts(self) -> None:
         old_settings = replace(
@@ -827,7 +829,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             before = db.check_status()
             self.assertEqual(before.state, HubState.READY)
             self.assertEqual(before.schema_version, 4)
-            self.assertEqual(before.latest_schema_version, 15)
+            self.assertEqual(before.latest_schema_version, 16)
             self.assertEqual(before.message, "ready")
             db.sync_core(self._host("new-host", "new-host"))
 
@@ -907,7 +909,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 check = HubSchemaManager(old_settings).check(connection)
                 self.assertFalse(check.current)
                 self.assertEqual(check.current_version, 3)
-                self.assertEqual(check.latest_version, 15)
+                self.assertEqual(check.latest_version, 16)
             db.initialize_or_upgrade_schema()
             migrations = table_identifier(old_settings, "schema_migrations")
             with db.connect() as connection:
@@ -1179,6 +1181,16 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                     (host.machine_id,),
                 )
                 host_id = cursor.fetchone()[0]
+                memberships = table_identifier(self.settings, "host_group_memberships")
+                cursor.execute(
+                    f"INSERT INTO {groups} (code,name,description) VALUES (%s,%s,%s)",
+                    ("secondary-policy", "Secondary policy", ""),
+                )
+                second_group_id = cursor.lastrowid
+                cursor.executemany(
+                    f"INSERT INTO {memberships} (host_id,group_id) VALUES (%s,%s)",
+                    [(host_id, group_id), (host_id, second_group_id)],
+                )
 
                 cursor.executemany(
                     f"INSERT INTO {rules} "
@@ -1192,6 +1204,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                         ("1" * 32, "all", 20, None, None, "all-20", "80"),
                         ("2" * 32, "all", 10, None, None, "all-10", "443"),
                         ("3" * 32, "group", 5, None, group_id, "group-5", "8080"),
+                        ("5" * 32, "group", 6, None, second_group_id, "group-6", "8081"),
                         ("4" * 32, "host", 1, host_id, None, "host-1", "22"),
                     ),
                 )
@@ -1213,17 +1226,19 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 min_schema_version=10,
             ),
         )
-        self.assertEqual(result.item_count, 5)
+        self.assertEqual(result.item_count, 6)
         self.assertEqual(len(result.remote_updates), 1)
         update = result.remote_updates[0]
         self.assertIsInstance(update, HubFirewallPolicyUpdate)
         self.assertEqual(update.group_id, group_id)
+        self.assertEqual(update.group_ids, tuple(sorted((group_id, second_group_id))))
         self.assertEqual(
             [(item.target_kind, item.position, item.name) for item in update.rules],
             [
                 ("all", 10, "all-10"),
                 ("all", 20, "all-20"),
                 ("group", 5, "group-5"),
+                ("group", 6, "group-6"),
                 ("host", 1, "host-1"),
             ],
         )
