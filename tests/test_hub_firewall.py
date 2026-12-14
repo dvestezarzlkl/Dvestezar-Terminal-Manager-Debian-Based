@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from libs.app.hub.models import HubContext
+from libs.app.network_lists import NetworkLists
 from libs.app.menus.app_40_firewall import hub_provider
 from libs.app.menus.app_40_firewall import menu as firewall_menu
 from libs.app.menus.app_40_firewall.compiler import build_candidate, compile_firewall
@@ -72,7 +73,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
     def test_active_menu_prioritizes_edit_and_explicit_guarded_runtime_actions(self):
         self.assertEqual(firewall_menu._HUB_PROVIDER_KEY_, "ufw")
         self.assertTrue(callable(firewall_menu.hub_collect))
-        self.assertEqual(firewall_menu.menu._VERSION_, "0.14.1")
+        self.assertEqual(firewall_menu.menu._VERSION_, "0.15.0")
         screen = firewall_menu.menu()
         with patch.object(
             firewall_menu,
@@ -178,7 +179,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
             ctx.fnPrefix = kwargs["fnPrefix"]
             header_rows = list(kwargs["header"](ctx))
             self.assertIn(
-                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.14.1"), "c"),
+                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.15.0"), "c"),
                 header_rows,
             )
             self.assertIn(
@@ -399,6 +400,45 @@ class HubFirewallCollectorTests(unittest.TestCase):
             screen.apply_rules(None)
 
         apply.assert_not_called()
+
+    def test_apply_aborts_if_shared_network_list_changed_after_preview(self):
+        screen = firewall_menu.menu()
+        cfg = FirewallConfig(rules=(
+            FirewallRule("a" * 32, "standard", source_lists=("work",),
+                         protocol="tcp", dst_ports="443"),
+        ))
+        before = NetworkLists({"work": ("192.0.2.0/24",)})
+        after = NetworkLists({"work": ("198.51.100.0/24",)})
+        with patch.object(
+            firewall_menu, "inspect_ufw_service",
+            return_value=SimpleNamespace(
+                detected=True, status="active", version="0.36",
+            ),
+        ), patch.object(
+            firewall_menu, "load_config", return_value=cfg,
+        ), patch.object(
+            firewall_menu, "load_central_policy_update", return_value=None,
+        ), patch(
+            "libs.app.menus.app_40_firewall.effective_config.load_network_lists",
+            side_effect=(before, after),
+        ) as load, patch.object(
+            screen, "_build_preview_for_config",
+            return_value=(None, SimpleNamespace(changed=True), None),
+        ), patch.object(
+            screen, "_print_preview",
+        ), patch.object(
+            screen, "_print_pending_diff",
+        ), patch.object(
+            firewall_menu, "confirm", return_value=True,
+        ), patch.object(
+            firewall_menu, "apply_local_config",
+        ) as apply:
+            result = screen.apply_rules(None)
+
+        self.assertEqual(load.call_count, 2)
+        apply.assert_not_called()
+        self.assertFalse(result.ok)
+        self.assertIn(firewall_menu.TXT_FW_APPLY_NODE_RED_CHANGED, str(result.err))
 
     def test_menu_blocks_unknown_and_absent_states(self):
         for detected, status in (

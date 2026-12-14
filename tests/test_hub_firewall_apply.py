@@ -1,6 +1,7 @@
 """Guarded Firewall Manager compiler/apply regression tests."""
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 import subprocess
@@ -122,7 +123,8 @@ def config() -> FirewallConfig:
 
 class FirewallCompilerTests(unittest.TestCase):
     def test_compile_user_vm_config_to_v4_v6_and_vpn_blocks(self):
-        compiled = compile_firewall(config())
+        # The fixture ban ends on 2026-12-12; do not make CI depend on today.
+        compiled = compile_firewall(config(), on_date=date(2026, 12, 12))
         self.assertEqual(
             [block.kind for block in compiled.ipv4],
             ["openvpn", "hard_sources", "standard"],

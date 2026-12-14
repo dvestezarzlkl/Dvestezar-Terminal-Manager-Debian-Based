@@ -190,6 +190,8 @@ def compile_firewall(
 ) -> CompiledFirewall:
     """Compile local desired state into deterministic IPv4/IPv6 managed blocks."""
     cfg = normalize_config(config)
+    if any(rule.enabled and rule.source_lists for rule in cfg.rules):
+        raise FirewallPolicyError("Unresolved firewall network-list source policy.")
     managed_ids = managed_standard_rule_ids(cfg)
 
     ipv4: list[DesiredBlock] = []

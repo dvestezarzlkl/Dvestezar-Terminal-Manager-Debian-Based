@@ -50,7 +50,10 @@ class NetworkLists:
             ref = normalize_name(raw_ref)
             if ref not in self.lists:
                 raise NetworkListError(f"Unknown network list: {ref}")
-            for network in self.lists[ref]:
+            if not self.lists[ref]:
+                raise NetworkListError(f"Network list {ref} must not be empty.")
+            for raw_network in self.lists[ref]:
+                network = normalize_network(raw_network)
                 if network not in seen:
                     seen.add(network)
                     values.append(network)
@@ -60,6 +63,23 @@ class NetworkLists:
                 seen.add(network)
                 values.append(network)
         return tuple(values)
+
+    def resolve_restricted(
+        self,
+        refs: tuple[str, ...] | list[str] = (),
+        direct: tuple[str, ...] | list[str] = (),
+        *,
+        max_networks: int = 256,
+    ) -> tuple[str, ...]:
+        """Resolve a bounded, explicitly restricted source policy."""
+        values = self.resolve(refs=refs, direct=direct)
+        if not values:
+            raise NetworkListError("Restricted source policy must not be empty.")
+        if any(ip_network(value).prefixlen == 0 for value in values):
+            raise NetworkListError("Restricted source policy must not contain /0.")
+        if len(values) > max_networks:
+            raise NetworkListError("Too many resolved source networks.")
+        return values
 
 
 def from_dict(raw: object) -> NetworkLists:

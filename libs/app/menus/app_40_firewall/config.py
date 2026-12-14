@@ -20,13 +20,14 @@ from uuid import uuid4
 
 from libs.JBLibs.helper import getConfigPath
 from libs.app import g_def as defs
+from libs.app.network_lists import NetworkListError, normalize_name
 
 from .policy import FirewallPolicyError, UfwInspection, read_legacy_config
 
 CONFIG_NAME = "firewall.json"
-CONFIG_VERSION = 3
+CONFIG_VERSION = 4
 _LEGACY_CONFIG_VERSION = 1
-_PREVIOUS_CONFIG_VERSION = 2
+_PREVIOUS_CONFIG_VERSIONS = (2, 3)
 _RULE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _SERVER_ID_RE = _RULE_ID_RE
 _IFACE_RE = re.compile(r"^[a-zA-Z0-9_.+-]{1,15}$")
@@ -69,6 +70,7 @@ class FirewallRule:
     interface: str = ""
     ban_to: str = ""
     vpn_server_id: str = ""
+    source_lists: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,7 @@ class FirewallNodeRedAccess:
     enabled: bool = False
     allow_any: bool = False
     sources: tuple[str, ...] = field(default_factory=tuple)
+    source_lists: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -156,6 +159,22 @@ def normalize_port_spec(value: object, label: str) -> str:
     return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in ranges)
 
 
+def normalize_source_lists(raw: object) -> tuple[str, ...]:
+    if (
+        not isinstance(raw, (list, tuple))
+        or len(raw) > _MAX_NODE_RED_SOURCES
+        or any(not isinstance(value, str) for value in raw)
+    ):
+        raise FirewallConfigError("Invalid network-list references.")
+    try:
+        refs = tuple(normalize_name(value) for value in raw)
+    except NetworkListError as exc:
+        raise FirewallConfigError(str(exc)) from exc
+    if len(refs) != len(set(refs)):
+        raise FirewallConfigError("Duplicate network-list reference.")
+    return refs
+
+
 def normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:
     raw = asdict(data) if isinstance(data, FirewallRule) else dict(data)
     rule_id = str(raw.get("rule_id") or "").strip().lower()
@@ -174,6 +193,10 @@ def normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:
     vpn_server_id = str(raw.get("vpn_server_id") or "").strip().lower()
     if vpn_server_id and not _SERVER_ID_RE.fullmatch(vpn_server_id):
         raise FirewallConfigError("Invalid VPN server ID.")
+
+    source_lists = normalize_source_lists(raw.get("source_lists", ()))
+    if source_lists and (kind != "standard" or vpn_server_id):
+        raise FirewallConfigError("Network-list references require a non-VPN standard rule.")
 
     if kind == "vpn_ban":
         if not vpn_server_id:
@@ -240,7 +263,7 @@ def normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:
         destination_invert=destination_invert, direction=direction,
         action=action, protocol=protocol, port_from=None, port_to=None,
         src_ports=src_ports, dst_ports=dst_ports, interface=interface,
-        vpn_server_id=vpn_server_id,
+        vpn_server_id=vpn_server_id, source_lists=source_lists,
     )
 
 
@@ -307,11 +330,13 @@ def normalize_node_red_access(
         seen.add(source)
         sources.append(source)
 
-    if allow_any and sources:
+    refs = normalize_source_lists(raw.get("source_lists", ()))
+
+    if allow_any and (sources or refs):
         raise FirewallConfigError(
-            "Node-RED ANY source cannot be combined with CIDR sources."
+            "Node-RED ANY source cannot be combined with CIDR sources or lists."
         )
-    if enabled and not allow_any and not sources:
+    if enabled and not allow_any and not (sources or refs):
         raise FirewallConfigError(
             "Enabled Node-RED firewall binding requires an explicit source policy."
         )
@@ -321,6 +346,7 @@ def normalize_node_red_access(
         enabled=enabled,
         allow_any=allow_any,
         sources=tuple(sources),
+        source_lists=refs,
     )
 
 
@@ -414,7 +440,7 @@ def normalize_config(data: Mapping[str, Any] | FirewallConfig) -> FirewallConfig
     version = raw.get("version", _LEGACY_CONFIG_VERSION)
     if version == _LEGACY_CONFIG_VERSION:
         raw = _migrate_v1(raw)
-    elif version == _PREVIOUS_CONFIG_VERSION:
+    elif version in _PREVIOUS_CONFIG_VERSIONS:
         raw = {
             **raw,
             "version": CONFIG_VERSION,

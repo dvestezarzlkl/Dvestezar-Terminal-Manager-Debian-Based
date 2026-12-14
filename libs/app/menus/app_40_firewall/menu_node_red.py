@@ -16,6 +16,7 @@ from libs.JBLibs.c_menu import (
 )
 from libs.JBLibs.input import confirm, get_input, select, select_item
 from libs.JBLibs.term import en_color, text_color
+from libs.app.network_lists import NetworkListError, load as load_network_lists
 
 from .config import (
     FirewallConfig,
@@ -33,6 +34,7 @@ from .node_red_access import (
     discover_node_red_instances,
     node_red_access,
     node_red_instance,
+    resolve_node_red_access,
 )
 
 
@@ -41,6 +43,8 @@ def _mode(access: FirewallNodeRedAccess | None) -> str:
         return TXT_FW_NODE_RED_NOT_CONFIGURED
     if access.allow_any:
         return TXT_FW_NODE_RED_MODE_ANY
+    if access.source_lists:
+        return TXT_FW_NODE_RED_MODE_LISTS
     if access.sources:
         return TXT_FW_NODE_RED_MODE_CIDR
     return TXT_FW_NODE_RED_MODE_NONE
@@ -57,7 +61,7 @@ def _sources(access: FirewallNodeRedAccess | None) -> str:
         return "-"
     if access.allow_any:
         return "*"
-    return ", ".join(access.sources) or "-"
+    return ", ".join((*access.sources, *(f"@{name}" for name in access.source_lists))) or "-"
 
 
 def node_red_firewall_status(system_user: str) -> str:
@@ -224,6 +228,17 @@ class NodeRedFirewallInstanceMenu(c_menu):
                     self.remove_cidr,
                 ))
             self.menu.append(c_menu_item(
+                TXT_FW_NODE_RED_ADD_LIST,
+                "l",
+                self.add_source_list,
+            ))
+            if access is not None and access.source_lists:
+                self.menu.append(c_menu_item(
+                    TXT_FW_NODE_RED_REMOVE_LIST,
+                    "lr",
+                    self.remove_source_list,
+                ))
+            self.menu.append(c_menu_item(
                 text_color(TXT_FW_NODE_RED_SET_ANY, en_color.BRIGHT_RED),
                 "any",
                 self.set_any,
@@ -253,13 +268,18 @@ class NodeRedFirewallInstanceMenu(c_menu):
             if enabled:
                 if instance is None:
                     raise FirewallConfigError(TXT_FW_NODE_RED_MISSING)
-                if not access.allow_any and not access.sources:
+                if not access.allow_any and not (access.sources or access.source_lists):
                     raise FirewallConfigError(
                         TXT_FW_NODE_RED_SOURCE_REQUIRED
                     )
             updated = normalize_node_red_access(
                 replace(access, enabled=enabled)
             )
+            if enabled and updated.source_lists:
+                resolve_node_red_access(
+                    FirewallConfig(node_red_access=(updated,)),
+                    instances=(instance,),
+                )
             return self._save(set_node_red_access(cfg, updated))
         except (OSError, FirewallConfigError) as exc:
             return onSelReturn().errRet(
@@ -324,7 +344,7 @@ class NodeRedFirewallInstanceMenu(c_menu):
             sources = tuple(item for item in access.sources if item != source)
             updated = normalize_node_red_access(replace(
                 access,
-                enabled=access.enabled and bool(sources),
+                enabled=access.enabled and bool(sources or access.source_lists),
                 sources=sources,
             ))
             return self._save(set_node_red_access(cfg, updated))
@@ -332,6 +352,66 @@ class NodeRedFirewallInstanceMenu(c_menu):
             return onSelReturn().errRet(
                 TXT_FW_FAIL.format(reason=str(exc))
             )
+
+    def add_source_list(self, selItem: c_menu_item) -> onSelReturn:
+        del selItem
+        try:
+            cfg, access, instance = self._load()
+            if instance is None:
+                raise FirewallConfigError(TXT_FW_NODE_RED_MISSING)
+            catalog = load_network_lists()
+            current = access or FirewallNodeRedAccess(
+                system_user=self.system_user, enabled=True,
+            )
+            available = sorted(set(catalog.lists) - set(current.source_lists))
+            if not available:
+                return onSelReturn().errRet(TXT_FW_NODE_RED_NO_LISTS)
+            selected = select(
+                TXT_FW_NODE_RED_ADD_LIST,
+                [select_item(name, data=name) for name in available],
+                self.minMenuWidth,
+            ).item
+            if selected is None:
+                return onSelReturn().errRet(TXT_FW_CANCELLED)
+            updated = normalize_node_red_access(replace(
+                current,
+                allow_any=False,
+                sources=() if current.allow_any else current.sources,
+                source_lists=(*current.source_lists, str(selected.data)),
+            ))
+            # Validate the selected reference through the exact shared
+            # materialization path, even when editing a disabled binding.
+            resolve_node_red_access(
+                FirewallConfig(node_red_access=(replace(updated, enabled=True),)),
+                instances=(instance,),
+                network_lists=catalog,
+            )
+            return self._save(set_node_red_access(cfg, updated))
+        except (OSError, FirewallConfigError, NetworkListError) as exc:
+            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
+
+    def remove_source_list(self, selItem: c_menu_item) -> onSelReturn:
+        del selItem
+        try:
+            cfg, access, _ = self._load()
+            if access is None or not access.source_lists:
+                return onSelReturn().errRet(TXT_FW_NODE_RED_SOURCE_REQUIRED)
+            selected = select(
+                TXT_FW_NODE_RED_REMOVE_LIST,
+                [select_item(name, data=name) for name in access.source_lists],
+                self.minMenuWidth,
+            ).item
+            if selected is None:
+                return onSelReturn().errRet(TXT_FW_CANCELLED)
+            refs = tuple(name for name in access.source_lists if name != selected.data)
+            updated = normalize_node_red_access(replace(
+                access,
+                enabled=access.enabled and bool(access.sources or refs),
+                source_lists=refs,
+            ))
+            return self._save(set_node_red_access(cfg, updated))
+        except (OSError, FirewallConfigError) as exc:
+            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
 
     def set_any(self, selItem: c_menu_item) -> onSelReturn:
         if not confirm(
@@ -351,7 +431,7 @@ class NodeRedFirewallInstanceMenu(c_menu):
                     sources=(),
                 )
                 if access is None
-                else replace(access, allow_any=True, sources=())
+                else replace(access, allow_any=True, sources=(), source_lists=())
             )
             updated = normalize_node_red_access(candidate)
             return self._save(set_node_red_access(cfg, updated))
