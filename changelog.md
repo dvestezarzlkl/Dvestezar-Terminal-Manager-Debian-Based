@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- ADD Firewall Manager 0.15.0 / firewall.json v4: Node-RED port bindings accept shared named IPv4/IPv6 `source_lists` references from the existing SSH/Hub network-list catalog, alongside direct CIDRs or explicit ANY. One catalog snapshot is resolved through the shared resolver before Preview/Apply/Hub publish. Missing/empty/invalid references, /0 in referenced sources and excessive expansion fail closed; an effective-source change after Preview cancels guarded Apply. Legacy v1/v2/v3 configs migrate in memory; older clients reject saved v4. No Hub migration or automatic SSH/UFW Apply.
+
 - SAFE Break-Glass local state is machine-bound, bounded and atomically persisted 0600. A grant is fsync-persisted as `APPLYING` before the first system mutation; an expired `PENDING` grant is rejected without revoke, while expired `APPLYING/ACTIVE` grants use idempotent offline revoke and retain failure state for retry. This makes crash recovery and delayed Hub delivery fail closed before account mutation.
 
 - DEP Break-Glass používá JBLibs 1.2.61 pro striktní non-interactive lifecycle dočasného systémového účtu: vytvoření pouze nového účtu s locked heslem od prvního `useradd`, whole-account expiry, ukončení aktivních logind session + ověřený TERM/KILL procesů podle UID a fail-closed odstranění podle očekávaného home bez adopce existujícího usera.

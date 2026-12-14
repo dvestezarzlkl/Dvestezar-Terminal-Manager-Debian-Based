@@ -50,7 +50,10 @@ class NetworkLists:
             ref = normalize_name(raw_ref)
             if ref not in self.lists:
                 raise NetworkListError(f"Unknown network list: {ref}")
-            for network in self.lists[ref]:
+            if not self.lists[ref]:
+                raise NetworkListError(f"Network list {ref} must not be empty.")
+            for raw_network in self.lists[ref]:
+                network = normalize_network(raw_network)
                 if network not in seen:
                     seen.add(network)
                     values.append(network)

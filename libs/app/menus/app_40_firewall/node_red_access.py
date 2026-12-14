@@ -3,11 +3,14 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+from ipaddress import ip_network
 
 from libs.app.appHelper import getSysUsers
 from libs.app.c_cfg import cfg_data
+from libs.app.network_lists import NetworkListError, NetworkLists, load as load_network_lists
 
 from .config import (
+    _MAX_NODE_RED_SOURCES,
     FirewallConfig,
     FirewallConfigError,
     FirewallNodeRedAccess,
@@ -87,6 +90,7 @@ def resolve_node_red_access(
     config: FirewallConfig,
     *,
     instances: tuple[NodeRedInstance, ...] | None = None,
+    network_lists: NetworkLists | None = None,
 ) -> FirewallConfig:
     """Materialize enabled Node-RED bindings into standard TCP rules.
 
@@ -97,6 +101,14 @@ def resolve_node_red_access(
     enabled = tuple(item for item in cfg.node_red_access if item.enabled)
     if not enabled:
         return cfg
+
+    # Read the shared SSH/Firewall catalog once per materialization. A missing
+    # or corrupt catalog matters only when an enabled binding references it.
+    if any(item.source_lists for item in enabled):
+        try:
+            network_lists = load_network_lists() if network_lists is None else network_lists
+        except NetworkListError as exc:
+            raise FirewallConfigError(str(exc)) from exc
 
     current = discover_node_red_instances() if instances is None else tuple(instances)
     instance_map: dict[str, NodeRedInstance] = {}
@@ -122,7 +134,26 @@ def resolve_node_red_access(
                 "Enabled Node-RED firewall binding references a missing "
                 f"instance: {access.system_user}."
             )
-        sources = ("",) if access.allow_any else access.sources
+        if access.allow_any:
+            sources = ("",)
+        elif access.source_lists:
+            if network_lists is None:
+                raise FirewallConfigError("Node-RED network-list catalog is missing.")
+            try:
+                sources = network_lists.resolve(
+                    refs=access.source_lists, direct=access.sources
+                )
+            except NetworkListError as exc:
+                raise FirewallConfigError(str(exc)) from exc
+            # A reference must not turn a restricted policy into ANY.
+            if any(ip_network(source).prefixlen == 0 for source in sources):
+                raise FirewallConfigError(
+                    "Node-RED network-list sources must not contain /0; use explicit ANY."
+                )
+            if len(sources) > _MAX_NODE_RED_SOURCES:
+                raise FirewallConfigError("Too many resolved Node-RED source networks.")
+        else:
+            sources = access.sources
         if not sources:
             raise FirewallConfigError(
                 f"Enabled Node-RED firewall binding {access.system_user} "

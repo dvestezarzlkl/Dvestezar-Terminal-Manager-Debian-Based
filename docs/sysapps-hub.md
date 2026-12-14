@@ -106,6 +106,8 @@ Reject není vzdálený bezpečnostní zásah. Nevolá UFW, sshd, PAM ani rollba
 
 Schema 013 drží jednu centrální revision pojmenovaných IPv4/IPv6 CIDR seznamů, například `work`, `home` a `vpn`. Runtime konzumenti dál čtou lokální `/etc/jb_sys_apps/network_lists.json`; Hub synchronizace pouze bezpečně aktualizuje tuto cache a samostatná metadata `network_lists_hub_state.json`.
 
+Firewall Manager config v4 používá stejný katalog pro Node-RED firewall bindings: `source_lists` jsou pojmenované reference vedle přímých CIDR, ne kopie jejich obsahu. Enabled binding rozbalí reference přes existující NetworkLists resolver, jednou načtenou cache a aktuální port instance před Preview, chráněným Apply i publikací host-local pravidel. Neznámý/prázdný/neplatný seznam nebo /0 v rozbalené referenční politice blokuje kandidáta; ANY je samostatná explicitní volba. Po změně rozbalených zdrojů je Apply pending; změna po Preview zruší Apply. Běžná firewall source-list pravidla a dynamické host groups zůstávají navazující etapou #3693.
+
 Lokální edit seznamu nejprve uloží funkční lokální konfiguraci, označí ji jako `dirty` a best-effort ji publikuje do Hubu s `expected_revision`. Pokud mezitím centrální revision pokročila, publish skončí konfliktem a **nepřepíše** ani novější Hub data ani lokální neodeslanou změnu. Explicitní `Sync now` synchronizuje pouze dataset síťových seznamů, nikoli celý Hub.
 
 Změna nebo synchronizace seznamu sama nikdy neaktivuje root SSH source-policy ani UFW pravidla. Tyto subsystémy pouze následně uvidí změněný desired vstup a jejich vlastní lokální preview/guarded Apply zůstává povinný.

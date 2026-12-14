@@ -20,13 +20,14 @@ from uuid import uuid4
 
 from libs.JBLibs.helper import getConfigPath
 from libs.app import g_def as defs
+from libs.app.network_lists import NetworkListError, normalize_name
 
 from .policy import FirewallPolicyError, UfwInspection, read_legacy_config
 
 CONFIG_NAME = "firewall.json"
-CONFIG_VERSION = 3
+CONFIG_VERSION = 4
 _LEGACY_CONFIG_VERSION = 1
-_PREVIOUS_CONFIG_VERSION = 2
+_PREVIOUS_CONFIG_VERSIONS = (2, 3)
 _RULE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _SERVER_ID_RE = _RULE_ID_RE
 _IFACE_RE = re.compile(r"^[a-zA-Z0-9_.+-]{1,15}$")
@@ -77,6 +78,7 @@ class FirewallNodeRedAccess:
     enabled: bool = False
     allow_any: bool = False
     sources: tuple[str, ...] = field(default_factory=tuple)
+    source_lists: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -307,11 +309,25 @@ def normalize_node_red_access(
         seen.add(source)
         sources.append(source)
 
-    if allow_any and sources:
+    refs_raw = raw.get("source_lists", ())
+    if (
+        not isinstance(refs_raw, (list, tuple))
+        or len(refs_raw) > _MAX_NODE_RED_SOURCES
+        or any(not isinstance(value, str) for value in refs_raw)
+    ):
+        raise FirewallConfigError("Invalid Node-RED network-list references.")
+    try:
+        refs = tuple(normalize_name(value) for value in refs_raw)
+    except NetworkListError as exc:
+        raise FirewallConfigError(str(exc)) from exc
+    if len(refs) != len(set(refs)):
+        raise FirewallConfigError("Duplicate Node-RED network-list reference.")
+
+    if allow_any and (sources or refs):
         raise FirewallConfigError(
-            "Node-RED ANY source cannot be combined with CIDR sources."
+            "Node-RED ANY source cannot be combined with CIDR sources or lists."
         )
-    if enabled and not allow_any and not sources:
+    if enabled and not allow_any and not (sources or refs):
         raise FirewallConfigError(
             "Enabled Node-RED firewall binding requires an explicit source policy."
         )
@@ -321,6 +337,7 @@ def normalize_node_red_access(
         enabled=enabled,
         allow_any=allow_any,
         sources=tuple(sources),
+        source_lists=refs,
     )
 
 
@@ -414,7 +431,7 @@ def normalize_config(data: Mapping[str, Any] | FirewallConfig) -> FirewallConfig
     version = raw.get("version", _LEGACY_CONFIG_VERSION)
     if version == _LEGACY_CONFIG_VERSION:
         raw = _migrate_v1(raw)
-    elif version == _PREVIOUS_CONFIG_VERSION:
+    elif version in _PREVIOUS_CONFIG_VERSIONS:
         raw = {
             **raw,
             "version": CONFIG_VERSION,
