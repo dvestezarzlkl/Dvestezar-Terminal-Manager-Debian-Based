@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hub schema 016: additive N:M host group memberships with legacy backfill, shared firewall/Break-Glass scope resolution and actor-gated optimistic membership replacement. Existing issued grants remain immutable; membership updates refresh desired policy only.
+
 - ADD Firewall Manager 0.16.0 / Desired-State phase 6: `firewall.policy` je pouze GUARDED bridge na existující efektivní local+central policy. Desired-State nepřenáší pravidla ani druhý config; nese jen `expected_policy_hash` přesně zkompilovaného managed IPv4/IPv6 candidate. `apply.py` nově nabízí read-only inspection a ověřené obnovení vlastního Apply backupu pro transakční rollback. Default registry nemá firewall acknowledgement callback, takže Headless/Hub/timer/web umí plánovat, ale UFW Apply bez explicitního lokálního guarded wiring fail-closed. #3834 WAN SSH port rotation zůstává samostatný workstream.
 
 - DEV Desired-State phase 6 adds `systemd.service` and `systemd.timer` for existing non-template units. Both are guarded ensure-only handlers with explicit enabled/running booleans, raw reversible-state planning (`enabled|disabled` x `active|inactive`), TOCTOU precondition, read-back after every existing JBLibs systemdService mutation, verify and exact rollback. JBLibs 1.2.63 `resetFailed()` is used only when rollback must recover a failed state caused by the attempted Apply. Static/masked/failed/transitional input states, unit-file mutation, restart/generic systemctl and unattended Apply fail closed or remain out of scope.

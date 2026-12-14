@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .firewall_policy import firewall_policy_hash, valid_firewall_policy_hash
+from .host_groups import host_group_ids
 from .models import (
     HubCentralFirewallRule,
     HubCentralFirewallVpnServer,
@@ -24,9 +25,9 @@ def _aware(value: datetime | None) -> datetime | None:
     return value.astimezone(timezone.utc)
 
 
-def current_policy_revision(cursor: Any, settings: HubSettings) -> int:
+def current_policy_revision(cursor: Any, settings: HubSettings, *, lock: bool = False) -> int:
     meta = table_identifier(settings, "firewall_policy_meta")
-    cursor.execute(f"SELECT revision FROM {meta} WHERE id=1")
+    cursor.execute(f"SELECT revision FROM {meta} WHERE id=1" + (" FOR UPDATE" if lock else ""))
     row = cursor.fetchone()
     if row is None:
         raise RuntimeError("Central firewall policy metadata row is missing.")
@@ -50,14 +51,18 @@ def load_effective_central_policy(
         if revision is None else int(revision)
     )
 
+    group_ids = host_group_ids(
+        cursor, settings, host_id=host_id, legacy_group_id=group_id,
+    )
+    group_placeholders = ",".join(["%s"] * len(group_ids)) or "NULL"
     scope_sql = (
         "origin=%s AND ("
         "(target_kind='all' AND host_id IS NULL AND group_id IS NULL) OR "
         "(target_kind='host' AND host_id=%s AND group_id IS NULL) OR "
-        "(target_kind='group' AND host_id IS NULL AND group_id=%s)"
+        f"(target_kind='group' AND host_id IS NULL AND group_id IN ({group_placeholders}))"
         ")"
     )
-    scope_params = ("central", host_id, group_id)
+    scope_params = ("central", host_id, *group_ids)
 
     cursor.execute(
         f"SELECT server_uid,target_kind,name,server_ip,server_mask,"
@@ -117,7 +122,8 @@ def load_effective_central_policy(
 
     base = HubFirewallPolicyUpdate(
         machine_id=machine_id,
-        group_id=group_id,
+        group_id=group_id if group_id in group_ids else None,
+        group_ids=group_ids,
         generated_at=generated_at,
         policy_revision=policy_revision,
         vpn_servers=vpn_servers,
@@ -126,6 +132,7 @@ def load_effective_central_policy(
     return HubFirewallPolicyUpdate(
         machine_id=base.machine_id,
         group_id=base.group_id,
+        group_ids=base.group_ids,
         generated_at=base.generated_at,
         policy_hash=firewall_policy_hash(base),
         policy_revision=base.policy_revision,

@@ -22,6 +22,7 @@ _ALLOWED_TABLES = frozenset({
     "disks",
     "host_disks",
     "host_groups",
+    "host_group_memberships",
     "firewall_rules",
     "firewall_vpn_servers",
     "firewall_policy_meta",
@@ -37,10 +38,10 @@ _ALLOWED_TABLES = frozenset({
     "break_glass_grant_targets",
 })
 
-# Migrations 005-015 are additive. New clients can continue syncing core and
+# Migrations 005-016 are additive. New clients can continue syncing core and
 # older datasets while these tables are pending; providers declare the minimum
 # schema they require. Never accept unknown future migrations.
-_OPTIONAL_ADDITIVE_MIGRATIONS = frozenset({5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15})
+_OPTIONAL_ADDITIVE_MIGRATIONS = frozenset({5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
 
 
 @dataclass(frozen=True)

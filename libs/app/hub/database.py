@@ -43,6 +43,7 @@ from .models import (
 )
 from .firewall_policy_store import (
     acknowledge_policy_delivery,
+    current_policy_revision,
     list_policy_host_states,
     load_effective_central_policy,
     sync_policy_host_state,
@@ -1066,6 +1067,7 @@ class HubDatabase:
         with self.connect() as connection:
             try:
                 with connection.cursor() as cursor:
+                    current_policy_revision(cursor, self.settings, lock=True)
                     host_id = self._host_id(cursor, machine_id)
                     cursor.execute(
                         f"SELECT group_id FROM {hosts} WHERE id=%s",
