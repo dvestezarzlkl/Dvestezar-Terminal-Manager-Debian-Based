@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from hashlib import sha256
-from ipaddress import ip_network
 
 from libs.app.appHelper import getSysUsers
 from libs.app.c_cfg import cfg_data
@@ -11,6 +10,7 @@ from libs.app.network_lists import NetworkListError, NetworkLists, load as load_
 
 from .config import (
     _MAX_NODE_RED_SOURCES,
+    _MAX_RULES,
     FirewallConfig,
     FirewallConfigError,
     FirewallNodeRedAccess,
@@ -140,18 +140,12 @@ def resolve_node_red_access(
             if network_lists is None:
                 raise FirewallConfigError("Node-RED network-list catalog is missing.")
             try:
-                sources = network_lists.resolve(
-                    refs=access.source_lists, direct=access.sources
+                sources = network_lists.resolve_restricted(
+                    refs=access.source_lists, direct=access.sources,
+                    max_networks=_MAX_NODE_RED_SOURCES,
                 )
             except NetworkListError as exc:
                 raise FirewallConfigError(str(exc)) from exc
-            # A reference must not turn a restricted policy into ANY.
-            if any(ip_network(source).prefixlen == 0 for source in sources):
-                raise FirewallConfigError(
-                    "Node-RED network-list sources must not contain /0; use explicit ANY."
-                )
-            if len(sources) > _MAX_NODE_RED_SOURCES:
-                raise FirewallConfigError("Too many resolved Node-RED source networks.")
         else:
             sources = access.sources
         if not sources:
@@ -159,6 +153,8 @@ def resolve_node_red_access(
                 f"Enabled Node-RED firewall binding {access.system_user} "
                 "has no source policy."
             )
+        if len(cfg.rules) + len(generated) + len(sources) > _MAX_RULES:
+            raise FirewallConfigError("Too many effective firewall rules.")
         for source in sources:
             rule_id = _rule_id(access.system_user, source)
             if rule_id in existing_ids or rule_id in generated_ids:

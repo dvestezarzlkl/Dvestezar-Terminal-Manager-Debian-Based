@@ -11,7 +11,7 @@ from ipaddress import ip_network
 
 from libs.app.network_lists import NetworkListError, NetworkLists, load as load_network_lists
 
-from .config import FirewallConfig, FirewallConfigError, normalize_config
+from .config import _MAX_RULES, FirewallConfig, FirewallConfigError, normalize_config
 from .node_red_access import NodeRedInstance, resolve_node_red_access
 
 
@@ -39,6 +39,8 @@ def resolve_local_firewall_config(
     for rule in cfg.rules:
         if not rule.enabled or not rule.source_lists:
             rules.append(rule)
+            if len(rules) > _MAX_RULES:
+                raise FirewallConfigError("Too many effective firewall rules.")
             continue
         if network_lists is None:
             raise FirewallConfigError("Missing firewall network-list catalog.")
@@ -59,6 +61,8 @@ def resolve_local_firewall_config(
         # Preserve the original ID for the first concrete rule. This retains
         # the established local/central logical-ID collision check. Remaining
         # entries get deterministic IDs and preserve the original rule order.
+        if len(rules) + len(sources) > _MAX_RULES:
+            raise FirewallConfigError("Too many effective firewall rules.")
         for index, source in enumerate(sources):
             if index == 0:
                 rule_id = rule.rule_id

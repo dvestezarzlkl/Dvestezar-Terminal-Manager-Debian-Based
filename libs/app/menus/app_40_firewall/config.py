@@ -70,6 +70,7 @@ class FirewallRule:
     interface: str = ""
     ban_to: str = ""
     vpn_server_id: str = ""
+    source_lists: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -158,6 +159,22 @@ def normalize_port_spec(value: object, label: str) -> str:
     return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in ranges)
 
 
+def normalize_source_lists(raw: object) -> tuple[str, ...]:
+    if (
+        not isinstance(raw, (list, tuple))
+        or len(raw) > _MAX_NODE_RED_SOURCES
+        or any(not isinstance(value, str) for value in raw)
+    ):
+        raise FirewallConfigError("Invalid network-list references.")
+    try:
+        refs = tuple(normalize_name(value) for value in raw)
+    except NetworkListError as exc:
+        raise FirewallConfigError(str(exc)) from exc
+    if len(refs) != len(set(refs)):
+        raise FirewallConfigError("Duplicate network-list reference.")
+    return refs
+
+
 def normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:
     raw = asdict(data) if isinstance(data, FirewallRule) else dict(data)
     rule_id = str(raw.get("rule_id") or "").strip().lower()
@@ -176,6 +193,10 @@ def normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:
     vpn_server_id = str(raw.get("vpn_server_id") or "").strip().lower()
     if vpn_server_id and not _SERVER_ID_RE.fullmatch(vpn_server_id):
         raise FirewallConfigError("Invalid VPN server ID.")
+
+    source_lists = normalize_source_lists(raw.get("source_lists", ()))
+    if source_lists and (kind != "standard" or vpn_server_id):
+        raise FirewallConfigError("Network-list references require a non-VPN standard rule.")
 
     if kind == "vpn_ban":
         if not vpn_server_id:
@@ -242,7 +263,7 @@ def normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:
         destination_invert=destination_invert, direction=direction,
         action=action, protocol=protocol, port_from=None, port_to=None,
         src_ports=src_ports, dst_ports=dst_ports, interface=interface,
-        vpn_server_id=vpn_server_id,
+        vpn_server_id=vpn_server_id, source_lists=source_lists,
     )
 
 
@@ -309,19 +330,7 @@ def normalize_node_red_access(
         seen.add(source)
         sources.append(source)
 
-    refs_raw = raw.get("source_lists", ())
-    if (
-        not isinstance(refs_raw, (list, tuple))
-        or len(refs_raw) > _MAX_NODE_RED_SOURCES
-        or any(not isinstance(value, str) for value in refs_raw)
-    ):
-        raise FirewallConfigError("Invalid Node-RED network-list references.")
-    try:
-        refs = tuple(normalize_name(value) for value in refs_raw)
-    except NetworkListError as exc:
-        raise FirewallConfigError(str(exc)) from exc
-    if len(refs) != len(set(refs)):
-        raise FirewallConfigError("Duplicate Node-RED network-list reference.")
+    refs = normalize_source_lists(raw.get("source_lists", ()))
 
     if allow_any and (sources or refs):
         raise FirewallConfigError(

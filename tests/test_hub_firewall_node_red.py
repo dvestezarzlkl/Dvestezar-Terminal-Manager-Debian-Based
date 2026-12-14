@@ -19,6 +19,9 @@ from libs.app.menus.app_40_firewall.config import (
     load_config,
     save_config,
 )
+from libs.app.menus.app_40_firewall.compiler import compile_firewall
+from libs.app.menus.app_40_firewall.effective_config import resolve_local_firewall_config
+from libs.app.menus.app_40_firewall.policy import FirewallPolicyError
 from libs.app.menus.app_40_firewall.node_red_access import (
     NodeRedInstance,
     resolve_node_red_access,
@@ -117,6 +120,80 @@ class FirewallNodeRedAccessTests(unittest.TestCase):
         ) as load:
             self.assertEqual(resolve_node_red_access(cfg).rules, ())
         load.assert_not_called()
+
+    def test_standard_and_node_red_share_one_catalog_snapshot(self):
+        cfg = FirewallConfig(
+            rules=(
+                FirewallRule("a" * 32, "standard", source_lists=("work",),
+                             protocol="tcp", dst_ports="443"),
+                FirewallRule("b" * 32, "standard", protocol="tcp", dst_ports="80"),
+            ),
+            node_red_access=(
+                FirewallNodeRedAccess("node1", True, False, (), ("work",)),
+            ),
+        )
+        catalog = NetworkLists({"work": ("192.0.2.0/24", "2001:db8::/64")})
+        with patch(
+            "libs.app.menus.app_40_firewall.effective_config.load_network_lists",
+            return_value=catalog,
+        ) as load:
+            resolved = resolve_local_firewall_config(
+                cfg, instances=(NodeRedInstance("node1", "Hall", 1880),),
+            )
+        load.assert_called_once()
+        self.assertEqual(len(resolved.rules), 5)
+        self.assertEqual(resolved.rules[0].rule_id, "a" * 32)
+        self.assertEqual(resolved.rules[2].rule_id, "b" * 32)
+        self.assertEqual(tuple(rule.source for rule in resolved.rules),
+                         ("192.0.2.0/24", "2001:db8::/64", "",
+                          "192.0.2.0/24", "2001:db8::/64"))
+        self.assertTrue(all(not rule.source_lists for rule in resolved.rules))
+        self.assertEqual(cfg.rules[0].source_lists, ("work",))
+        compiled = compile_firewall(resolved)
+        self.assertTrue(compiled.explicit_ipv6)
+        self.assertIn("192.0.2.0/24", compiled.ipv4[-1].rules[0])
+        self.assertIn("2001:db8::/64", compiled.ipv6[-1].rules[0])
+
+    def test_standard_refs_never_compile_as_any(self):
+        cfg = FirewallConfig(rules=(
+            FirewallRule("a" * 32, "standard", source_lists=("work",),
+                         protocol="tcp", dst_ports="443"),
+        ))
+        with self.assertRaisesRegex(FirewallPolicyError, "Unresolved"):
+            compile_firewall(cfg)
+        for catalog in ({}, {"work": ()}, {"work": ("0.0.0.0/0",)}):
+            with self.subTest(catalog=catalog), self.assertRaises(FirewallConfigError):
+                resolve_local_firewall_config(
+                    cfg, network_lists=NetworkLists(catalog),
+                )
+
+    def test_standard_refs_keep_direct_source_and_reject_mixed_destination_family(self):
+        cfg = FirewallConfig(rules=(
+            FirewallRule("a" * 32, "standard", source="198.51.100.1",
+                         source_lists=("work",), protocol="tcp", dst_ports="443"),
+        ))
+        catalog = NetworkLists({"work": ("192.0.2.0/24", "2001:db8::/64")})
+        result = resolve_local_firewall_config(cfg, network_lists=catalog)
+        self.assertEqual(tuple(rule.source for rule in result.rules),
+                         ("192.0.2.0/24", "2001:db8::/64", "198.51.100.1/32"))
+        with self.assertRaisesRegex(FirewallConfigError, "families"):
+            resolve_local_firewall_config(FirewallConfig(rules=(
+                FirewallRule("a" * 32, "standard", destination="192.0.2.1",
+                             source_lists=("work",), protocol="tcp", dst_ports="443"),
+            )), network_lists=catalog)
+
+    def test_disabled_standard_ref_does_not_read_catalog_or_compile_any(self):
+        cfg = FirewallConfig(rules=(
+            FirewallRule("a" * 32, "standard", enabled=False,
+                         source_lists=("missing",), protocol="tcp", dst_ports="443"),
+        ))
+        with patch(
+            "libs.app.menus.app_40_firewall.effective_config.load_network_lists"
+        ) as load:
+            resolved = resolve_local_firewall_config(cfg)
+        load.assert_not_called()
+        self.assertEqual(compile_firewall(resolved).ipv4[-1].rules, ())
+        self.assertEqual(compile_firewall(resolved).ipv6[-1].rules, ())
 
     def test_enabled_binding_requires_explicit_source_or_any(self):
         with self.assertRaisesRegex(FirewallConfigError, "source policy"):
@@ -256,7 +333,7 @@ class FirewallNodeRedAccessTests(unittest.TestCase):
         )
         with patch.object(firewall_rules, "load_config", return_value=cfg), patch.object(
             firewall_rules,
-            "resolve_node_red_access",
+            "resolve_local_firewall_config",
             return_value=resolved,
         ):
             snapshot = firewall_rules.hub_collect(

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- DEV Standard non-VPN Firewall rules can reference the same named source networks as Node-RED and SSH. Shared read-only local materialization uses one catalog snapshot, preserves rule order and identity/collision checks, and blocks unresolved enabled references before compilation. Hub host-local report remains concrete; no automatic Apply or schema migration.
+
 - ADD Firewall Manager 0.15.0 / firewall.json v4: Node-RED port bindings accept shared named IPv4/IPv6 `source_lists` references from the existing SSH/Hub network-list catalog, alongside direct CIDRs or explicit ANY. One catalog snapshot is resolved through the shared resolver before Preview/Apply/Hub publish. Missing/empty/invalid references, /0 in referenced sources and excessive expansion fail closed; an effective-source change after Preview cancels guarded Apply. Legacy v1/v2/v3 configs migrate in memory; older clients reject saved v4. No Hub migration or automatic SSH/UFW Apply.
 
 - SAFE Break-Glass local state is machine-bound, bounded and atomically persisted 0600. A grant is fsync-persisted as `APPLYING` before the first system mutation; an expired `PENDING` grant is rejected without revoke, while expired `APPLYING/ACTIVE` grants use idempotent offline revoke and retain failure state for retry. This makes crash recovery and delayed Hub delivery fail closed before account mutation.

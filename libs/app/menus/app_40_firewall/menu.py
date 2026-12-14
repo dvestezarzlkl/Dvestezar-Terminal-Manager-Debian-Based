@@ -73,7 +73,7 @@ from .hub_sync import (
 )
 from .menu_rules import FirewallRulesMenu
 from .menu_node_red import NodeRedFirewallListMenu
-from .node_red_access import resolve_node_red_access
+from .effective_config import resolve_local_firewall_config
 from .policy import FirewallPolicyError, inspect_before_rules
 from .ufw_console import (
     UfwAddPort,
@@ -97,7 +97,7 @@ class menu(c_menu):
     def _apply_runtime_state(self) -> str:
         """Compare effective desired policy with the currently loaded UFW files."""
         try:
-            local = resolve_node_red_access(load_config())
+            local = resolve_local_firewall_config(load_config())
             central = load_central_policy_update()
             machine_id = str(
                 getattr(getattr(app_cfg, "machineInfo", None), "machine_id", "")
@@ -332,7 +332,7 @@ class menu(c_menu):
         CandidateResult | None,
     ]:
         cfg = load_config()
-        effective = resolve_node_red_access(cfg)
+        effective = resolve_local_firewall_config(cfg)
         compiled, result4, result6 = self._build_preview_for_config(effective)
         return cfg, compiled, result4, result6
 
@@ -375,7 +375,7 @@ class menu(c_menu):
     def preview_composed_policy(self, selItem: c_menu_item) -> onSelReturn:
         """Preview central + host-local effective desired state without Apply."""
         try:
-            local = resolve_node_red_access(load_config())
+            local = resolve_local_firewall_config(load_config())
             central = load_central_policy_update()
             machine_id = str(
                 getattr(getattr(app_cfg, "machineInfo", None), "machine_id", "")
@@ -500,7 +500,7 @@ class menu(c_menu):
     def preview_pending_changes(self, selItem: c_menu_item) -> onSelReturn:
         del selItem
         try:
-            local = resolve_node_red_access(load_config())
+            local = resolve_local_firewall_config(load_config())
             central = load_central_policy_update()
             machine_id = str(
                 getattr(getattr(app_cfg, "machineInfo", None), "machine_id", "")
@@ -612,7 +612,7 @@ class menu(c_menu):
         central = None
         try:
             local_cfg = load_config()
-            resolved_local_cfg = resolve_node_red_access(local_cfg)
+            resolved_local_cfg = resolve_local_firewall_config(local_cfg)
             central = load_central_policy_update()
             machine_id = str(
                 getattr(getattr(app_cfg, "machineInfo", None), "machine_id", "")
@@ -666,7 +666,7 @@ class menu(c_menu):
             # Both sources the operator confirmed must still be identical.
             if load_config() != local_cfg:
                 return onSelReturn().errRet(TXT_FW_APPLY_CONFIG_CHANGED)
-            if resolve_node_red_access(local_cfg) != resolved_local_cfg:
+            if resolve_local_firewall_config(local_cfg) != resolved_local_cfg:
                 return onSelReturn().errRet(TXT_FW_APPLY_NODE_RED_CHANGED)
             current_central = load_central_policy_update()
             current_identity = (
