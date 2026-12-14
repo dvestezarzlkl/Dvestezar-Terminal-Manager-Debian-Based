@@ -137,8 +137,11 @@ exposed by JBLibs `systemdService` rather than collapsing it to booleans:
 - only `enabled` / `disabled` unit-file states are accepted;
 - only `active` / `inactive` runtime states are accepted;
 - `static`, `masked`, `indirect`, `failed`, `activating`,
-  `deactivating` and other states fail closed because exact rollback is not
-  guaranteed by the current contract;
+  `deactivating` and other states fail closed during planning because exact
+  rollback is not guaranteed from an externally supplied state;
+- if an attempted Apply itself leaves `ActiveState=failed`, rollback may use
+  JBLibs 1.2.63 `resetFailed()` solely to clear that failed marker before
+  restoring the captured reversible state;
 - template/instance subjects are intentionally excluded from the first version.
 
 Enable state and runtime state are independent, so a service may deliberately
