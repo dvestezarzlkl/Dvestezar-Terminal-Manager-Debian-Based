@@ -157,23 +157,30 @@ def _mutate(unit: Any, target: SystemdUnitState) -> None:
 
     if current.enabled != target.enabled:
         try:
-            ok = unit.enable(False) if target.enabled else unit.disable(False)
+            if target.enabled:
+                unit.enable(False)
+            else:
+                unit.disable(False)
         except Exception as exc:
             raise SystemdHandlerError(
                 f"Systemd enable-state mutation failed: {type(exc).__name__}"
             ) from exc
-        if ok is not True:
+        current = _state(unit)
+        if current.enabled != target.enabled:
             raise SystemdHandlerError("Systemd enable-state mutation did not verify.")
 
-    current = _state(unit)
     if current.running != target.running:
         try:
-            ok = unit.start() if target.running else unit.stop()
+            if target.running:
+                unit.start()
+            else:
+                unit.stop()
         except Exception as exc:
             raise SystemdHandlerError(
                 f"Systemd runtime-state mutation failed: {type(exc).__name__}"
             ) from exc
-        if ok is not True:
+        current = _state(unit)
+        if current.running != target.running:
             raise SystemdHandlerError("Systemd runtime-state mutation did not verify.")
 
 
