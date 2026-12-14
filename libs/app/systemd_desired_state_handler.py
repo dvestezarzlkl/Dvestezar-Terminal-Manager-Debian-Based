@@ -117,7 +117,7 @@ def _default_unit_factory(capability: str, name: str):
     raise SystemdHandlerError(f"Unsupported systemd capability: {capability}")
 
 
-def _state(unit: Any) -> SystemdUnitState:
+def _raw_state(unit: Any) -> SystemdUnitState:
     try:
         exists = bool(unit.exists())
     except Exception as exc:
@@ -132,28 +132,53 @@ def _state(unit: Any) -> SystemdUnitState:
     try:
         unit_file = unit.unit_file
         status = unit.status()
+        if unit_file is None or status is None:
+            raise ValueError("missing systemd status")
         enabled_state = str(unit_file.enabled_str).strip().lower()
         active_state = str(status.ActiveState).strip().lower()
     except Exception as exc:
         raise SystemdHandlerError(
             f"Cannot inspect systemd unit state: {type(exc).__name__}"
         ) from exc
-
-    if enabled_state not in _REVERSIBLE_ENABLED:
-        raise SystemdHandlerError(
-            "Systemd unit enable state is not safely reversible "
-            f"({enabled_state or 'unknown'})."
-        )
-    if active_state not in _REVERSIBLE_ACTIVE:
-        raise SystemdHandlerError(
-            "Systemd unit active state is not safely reversible "
-            f"({active_state or 'unknown'})."
-        )
     return SystemdUnitState(enabled_state, active_state)
 
 
-def _mutate(unit: Any, target: SystemdUnitState) -> None:
-    current = _state(unit)
+def _validated_state(state: SystemdUnitState) -> SystemdUnitState:
+    if state.enabled_state not in _REVERSIBLE_ENABLED:
+        raise SystemdHandlerError(
+            "Systemd unit enable state is not safely reversible "
+            f"({state.enabled_state or 'unknown'})."
+        )
+    if state.active_state not in _REVERSIBLE_ACTIVE:
+        raise SystemdHandlerError(
+            "Systemd unit active state is not safely reversible "
+            f"({state.active_state or 'unknown'})."
+        )
+    return state
+
+
+def _state(unit: Any, *, recover_failed: bool = False) -> SystemdUnitState:
+    state = _raw_state(unit)
+    if recover_failed and state.active_state == "failed":
+        try:
+            ok = unit.resetFailed()
+        except Exception as exc:
+            raise SystemdHandlerError(
+                f"Systemd failed-state recovery failed: {type(exc).__name__}"
+            ) from exc
+        if ok is not True:
+            raise SystemdHandlerError("Systemd failed-state recovery did not verify.")
+        state = _raw_state(unit)
+    return _validated_state(state)
+
+
+def _mutate(
+    unit: Any,
+    target: SystemdUnitState,
+    *,
+    recover_failed: bool = False,
+) -> None:
+    current = _state(unit, recover_failed=recover_failed)
 
     if current.enabled != target.enabled:
         try:
@@ -165,7 +190,7 @@ def _mutate(unit: Any, target: SystemdUnitState) -> None:
             raise SystemdHandlerError(
                 f"Systemd enable-state mutation failed: {type(exc).__name__}"
             ) from exc
-        current = _state(unit)
+        current = _state(unit, recover_failed=recover_failed)
         if current.enabled != target.enabled:
             raise SystemdHandlerError("Systemd enable-state mutation did not verify.")
 
@@ -179,7 +204,7 @@ def _mutate(unit: Any, target: SystemdUnitState) -> None:
             raise SystemdHandlerError(
                 f"Systemd runtime-state mutation failed: {type(exc).__name__}"
             ) from exc
-        current = _state(unit)
+        current = _state(unit, recover_failed=recover_failed)
         if current.running != target.running:
             raise SystemdHandlerError("Systemd runtime-state mutation did not verify.")
 
@@ -294,7 +319,11 @@ class _BaseSystemdHandler:
     ) -> None:
         if not isinstance(snapshot, SystemdUnitState):
             raise SystemdHandlerError("Invalid systemd rollback snapshot.")
-        _mutate(self._unit(operation), snapshot)
+        _mutate(
+            self._unit(operation),
+            snapshot,
+            recover_failed=True,
+        )
 
 
 class SystemdServiceHandler(_BaseSystemdHandler):
