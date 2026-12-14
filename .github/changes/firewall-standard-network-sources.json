@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "commit_message": "Integrate shared named source lists into ordinary firewall rules (#3693)",
+  "replacements": [
+    {
+      "path": "libs/app/network_lists.py",
+      "old": "        return tuple(values)\n\n\ndef from_dict",
+      "new": "        return tuple(values)\n\n    def resolve_restricted(\n        self,\n        refs: tuple[str, ...] | list[str] = (),\n        direct: tuple[str, ...] | list[str] = (),\n        *,\n        max_networks: int = 256,\n    ) -> tuple[str, ...]:\n        \"\"\"Resolve a bounded, explicitly restricted source policy.\"\"\"\n        values = self.resolve(refs=refs, direct=direct)\n        if not values:\n            raise NetworkListError(\"Restricted source policy must not be empty.\")\n        if any(ip_network(value).prefixlen == 0 for value in values):\n            raise NetworkListError(\"Restricted source policy must not contain /0.\")\n        if len(values) > max_networks:\n            raise NetworkListError(\"Too many resolved source networks.\")\n        return values\n\n\ndef from_dict",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/config.py",
+      "old": "    vpn_server_id: str = \"\"\n\n\n@dataclass(frozen=True)\nclass FirewallNodeRedAccess:",
+      "new": "    vpn_server_id: str = \"\"\n    source_lists: tuple[str, ...] = field(default_factory=tuple)\n\n\n@dataclass(frozen=True)\nclass FirewallNodeRedAccess:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/config.py",
+      "old": "def normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:",
+      "new": "def normalize_source_lists(raw: object) -> tuple[str, ...]:\n    if (\n        not isinstance(raw, (list, tuple))\n        or len(raw) > _MAX_NODE_RED_SOURCES\n        or any(not isinstance(value, str) for value in raw)\n    ):\n        raise FirewallConfigError(\"Invalid network-list references.\")\n    try:\n        refs = tuple(normalize_name(value) for value in raw)\n    except NetworkListError as exc:\n        raise FirewallConfigError(str(exc)) from exc\n    if len(refs) != len(set(refs)):\n        raise FirewallConfigError(\"Duplicate network-list reference.\")\n    return refs\n\n\ndef normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/config.py",
+      "old": "    if kind == \"vpn_ban\":\n        if not vpn_server_id:",
+      "new": "    source_lists = normalize_source_lists(raw.get(\"source_lists\", ()))\n    if source_lists and (kind != \"standard\" or vpn_server_id):\n        raise FirewallConfigError(\"Network-list references require a non-VPN standard rule.\")\n\n    if kind == \"vpn_ban\":\n        if not vpn_server_id:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/config.py",
+      "old": "        src_ports=src_ports, dst_ports=dst_ports, interface=interface,\n        vpn_server_id=vpn_server_id,\n    )",
+      "new": "        src_ports=src_ports, dst_ports=dst_ports, interface=interface,\n        vpn_server_id=vpn_server_id, source_lists=source_lists,\n    )",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/config.py",
+      "old": "    refs_raw = raw.get(\"source_lists\", ())\n    if (\n        not isinstance(refs_raw, (list, tuple))\n        or len(refs_raw) > _MAX_NODE_RED_SOURCES\n        or any(not isinstance(value, str) for value in refs_raw)\n    ):\n        raise FirewallConfigError(\"Invalid Node-RED network-list references.\")\n    try:\n        refs = tuple(normalize_name(value) for value in refs_raw)\n    except NetworkListError as exc:\n        raise FirewallConfigError(str(exc)) from exc\n    if len(refs) != len(set(refs)):\n        raise FirewallConfigError(\"Duplicate Node-RED network-list reference.\")",
+      "new": "    refs = normalize_source_lists(raw.get(\"source_lists\", ()))",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/node_red_access.py",
+      "old": "from ipaddress import ip_network\n",
+      "new": "",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/node_red_access.py",
+      "old": "                sources = network_lists.resolve(\n                    refs=access.source_lists, direct=access.sources\n                )\n            except NetworkListError as exc:\n                raise FirewallConfigError(str(exc)) from exc\n            # A reference must not turn a restricted policy into ANY.\n            if any(ip_network(source).prefixlen == 0 for source in sources):\n                raise FirewallConfigError(\n                    \"Node-RED network-list sources must not contain /0; use explicit ANY.\"\n                )\n            if len(sources) > _MAX_NODE_RED_SOURCES:\n                raise FirewallConfigError(\"Too many resolved Node-RED source networks.\")",
+      "new": "                sources = network_lists.resolve_restricted(\n                    refs=access.source_lists, direct=access.sources,\n                    max_networks=_MAX_NODE_RED_SOURCES,\n                )\n            except NetworkListError as exc:\n                raise FirewallConfigError(str(exc)) from exc",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/compiler.py",
+      "old": "    cfg = normalize_config(config)\n    managed_ids = managed_standard_rule_ids(cfg)",
+      "new": "    cfg = normalize_config(config)\n    if any(rule.enabled and rule.source_lists for rule in cfg.rules):\n        raise FirewallPolicyError(\"Unresolved firewall network-list source policy.\")\n    managed_ids = managed_standard_rule_ids(cfg)",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "from .node_red_access import resolve_node_red_access",
+      "new": "from .effective_config import resolve_local_firewall_config",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "resolve_node_red_access(",
+      "new": "resolve_local_firewall_config(",
+      "expected": 6
+    },
+    {
+      "path": "libs/app/hub/sys_hub_plg/firewall_rules.py",
+      "old": "from libs.app.menus.app_40_firewall.node_red_access import resolve_node_red_access",
+      "new": "from libs.app.menus.app_40_firewall.effective_config import resolve_local_firewall_config",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/sys_hub_plg/firewall_rules.py",
+      "old": "cfg = resolve_node_red_access(load_config())",
+      "new": "cfg = resolve_local_firewall_config(load_config())",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/sys_hub_plg/firewall_rules.py",
+      "old": "        for rule in cfg.rules\n    )",
+      "new": "        # The existing concrete-rule dataset cannot represent disabled\n        # unresolved references; keep their desired definition on the host.\n        for rule in cfg.rules if not rule.source_lists\n    )",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_hub_firewall_node_red.py",
+      "old": "            \"resolve_node_red_access\",\n            return_value=resolved,",
+      "new": "            \"resolve_local_firewall_config\",\n            return_value=resolved,",
+      "expected": 1
+    },
+    {
+      "path": ".github/workflows/test-sysapps-hub.yml",
+      "old": "            libs/app/menus/app_40_firewall/config.py \\\n",
+      "new": "            libs/app/menus/app_40_firewall/config.py \\\n            libs/app/menus/app_40_firewall/effective_config.py \\\n",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "## Unreleased\n",
+      "new": "## Unreleased\n\n- DEV Standard non-VPN Firewall rules can reference the same named source networks as Node-RED and SSH. Shared read-only local materialization uses one catalog snapshot, preserves rule order and identity/collision checks, and blocks unresolved enabled references before compilation. Hub host-local report remains concrete; no automatic Apply or schema migration.\n",
+      "expected": 1
+    }
+  ]
+}
