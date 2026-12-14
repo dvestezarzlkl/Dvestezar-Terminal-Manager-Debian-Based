@@ -810,13 +810,25 @@ def restore_apply_backup(
         "before4": bool(touched_ipv4),
         "before6": bool(touched_ipv6),
     }
+    targets = {
+        "before4": paths.before4,
+        "before6": paths.before6,
+    }
     for key, name in (("before4", "before.rules"), ("before6", "before6.rules")):
         source = resolved / name
+        target = targets[key]
         if touched[key] and existed[key] and (
             source.is_symlink() or not source.is_file()
         ):
             raise FirewallApplyError(
                 f"Firewall Apply backup is missing required file: {name}"
+            )
+        if touched[key] and (
+            target.is_symlink()
+            or (target.exists() and not target.is_file())
+        ):
+            raise FirewallApplyError(
+                f"Refusing unsafe firewall rollback target: {target}"
             )
 
     ufw = _binary("ufw")
