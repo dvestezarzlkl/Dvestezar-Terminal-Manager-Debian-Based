@@ -16,6 +16,9 @@ from libs.app.hub.break_glass_admin import (
     HubBreakGlassScopeConflict,
 )
 from libs.app.hub.database import HubDatabase
+from libs.app.hub.host_group_admin import (
+    HOST_GROUP_WRITE_PERMISSION, HubHostGroupActor, HubHostGroupAdmin, HubHostGroupConflict,
+)
 from libs.app.hub.models import (
     HubDisk,
     HubNetworkList,
@@ -73,8 +76,8 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 cursor.execute(f"DROP DATABASE IF EXISTS `{cls.settings.database}`")
             connection.commit()
         version = cls.database.initialize_or_upgrade_schema()
-        if version != 15:
-            raise AssertionError(f"Expected schema version 15, got {version}")
+        if version != 16:
+            raise AssertionError(f"Expected schema version 16, got {version}")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -860,8 +863,28 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                     )
                 connection.commit()
 
+            # Upgrade real legacy membership, then verify the typed N:M writer.
+            self.assertEqual(db.initialize_or_upgrade_schema(), 16)
+            group_admin = HubHostGroupAdmin(db)
+            group_actor = HubHostGroupActor("fixture", (HOST_GROUP_WRITE_PERMISSION,))
+            initial = group_admin.get_memberships(group_actor, "new-host")
+            self.assertEqual(initial.group_codes, ("production",))
+            group_admin.create_group(group_actor, code="proxy", name="Proxy")
+            changed = group_admin.replace_memberships(
+                group_actor, machine_id="new-host",
+                group_codes=("production", "proxy"),
+                expected_snapshot_sha256=initial.snapshot_sha256,
+            )
+            self.assertEqual(changed.group_codes, ("production", "proxy"))
+            with self.assertRaises(HubHostGroupConflict):
+                group_admin.replace_memberships(
+                    group_actor, machine_id="new-host", group_codes=("production",),
+                    expected_snapshot_sha256=initial.snapshot_sha256,
+                )
+
             # Neither core sync nor a later hostname change may reset group_id.
             db.sync_core(self._host("new-host", "renamed-host"))
+            self.assertEqual(group_admin.get_memberships(group_actor, "new-host"), changed)
             db.sync_core(self._host("fresh-host", "fresh-host"))
             with db.connect() as connection:
                 with connection.cursor() as cursor:
@@ -882,6 +905,10 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                         ("new-host",),
                     )
                     self.assertEqual(cursor.fetchone(), (None,))
+            self.assertEqual(
+                group_admin.get_memberships(group_actor, "new-host").group_codes,
+                ("proxy",),
+            )
         finally:
             with db.connect(include_database=False) as connection:
                 with connection.cursor() as cursor:
