@@ -34,7 +34,7 @@ from libs.JBLibs.managed_fs import (
 
 FILE_CAPABILITY = "filesystem.file"
 DIRECTORY_CAPABILITY = "filesystem.directory"
-_MODE_RE = re.compile(r"^[0-7]{3,4}$")
+_MODE_RE = re.compile(r"^0[0-7]{3}$")
 
 
 class FilesystemHandlerError(RuntimeError):
