@@ -28,8 +28,8 @@
     },
     {
       "path": "libs/app/identity_user_handler.py",
-      "old": "        desired = _desired_identity(operation, resources)\n        current = _plan_state(desired.username)",
-      "new": "        desired = _desired_identity(operation, resources)\n        from libs.app.user_access_profiles import terminal_restricted\n        if terminal_restricted(desired.username):\n            raise IdentityUserHandlerError(\"SMB-only identity cannot be changed by a terminal access template.\")\n        current = _plan_state(desired.username)",
+      "old": "        desired = _desired_identity(operation, resources)\n        current = _plan_state(desired.username)\n        diff = _differences(current, desired)",
+      "new": "        desired = _desired_identity(operation, resources)\n        from libs.app.user_access_profiles import terminal_restricted\n        if terminal_restricted(desired.username):\n            raise IdentityUserHandlerError(\"SMB-only identity cannot be changed by a terminal access template.\")\n        current = _plan_state(desired.username)\n        diff = _differences(current, desired)",
       "expected": 1
     },
     {
