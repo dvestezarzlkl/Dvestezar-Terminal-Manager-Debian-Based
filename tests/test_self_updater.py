@@ -309,6 +309,65 @@ class SelfUpdaterTests(unittest.TestCase):
         )
         self.assertTrue(self.updater.report.core_changed)
 
+    def test_scheduled_release_gate_runs_before_fast_forward(self) -> None:
+        from libs.app.hub.release_compatibility import ReleaseCompatibilityError
+
+        before = "a" * 40
+        target = ReleaseTarget("2.25.0", "b" * 40, "sys-apps-v2.25.0")
+        for allowed in (False, True):
+            with self.subTest(allowed=allowed):
+                self.updater.scheduled_target = target
+                self.updater.report = UpdateReport()
+                events = []
+
+                def capture(cmd, **kwargs):
+                    if cmd[:2] == ["git", "rev-parse"]:
+                        return 0, target.sha
+                    return 0, ""
+
+                def live(label, cmd, **kwargs):
+                    events.append("fetch" if "fetch" in cmd else "merge")
+                    return True
+
+                def verify(root, *, sha, version):
+                    self.assertEqual(root, self.root)
+                    self.assertEqual((sha, version), (target.sha, target.version))
+                    events.append("verify")
+                    if not allowed:
+                        raise ReleaseCompatibilityError("Incompatible Hub schema")
+
+                with patch.object(self.updater, "_head", side_effect=[before, target.sha]), patch.object(
+                    self.updater, "_read_release_version", side_effect=["2.24.0", target.version]
+                ), patch.object(
+                    self.updater, "_query_remote_release", return_value=(0, "", "c" * 40, target)
+                ), patch.object(
+                    self.updater, "_capture", side_effect=capture
+                ), patch.object(
+                    self.updater, "_run_live", side_effect=live
+                ), patch(
+                    "libs.app.hub.release_compatibility.verify_target_hub_compatibility", side_effect=verify
+                ):
+                    self.assertEqual(self.updater._update_main_repository(), allowed)
+                self.assertEqual(events, ["fetch", "verify", "merge"] if allowed else ["fetch", "verify"])
+                self.assertEqual(self.updater.report.core_changed, allowed)
+                if not allowed:
+                    self.assertEqual(self.updater.report.error, "Incompatible Hub schema")
+
+    def test_scheduled_release_must_be_same_exact_newer_target(self) -> None:
+        target = ReleaseTarget("2.25.0", "b" * 40, "sys-apps-v2.25.0")
+        self.updater.scheduled_target = target
+        changed = ReleaseTarget(target.version, "c" * 40, target.tag)
+        for local_version, remote in (("2.24.0", changed), ("2.25.0", target)):
+            with self.subTest(local_version=local_version), patch.object(
+                self.updater, "_head", return_value="a" * 40
+            ), patch.object(
+                self.updater, "_read_release_version", return_value=local_version
+            ), patch.object(
+                self.updater, "_query_remote_release", return_value=(0, "", "d" * 40, remote)
+            ), patch.object(self.updater, "_run_live") as live:
+                self.assertFalse(self.updater._update_main_repository())
+                live.assert_not_called()
+
     def test_main_update_refuses_release_downgrade(self) -> None:
         target = ReleaseTarget(
             version="2.25.0",

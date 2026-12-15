@@ -245,6 +245,47 @@ class HubSchemaTests(unittest.TestCase):
         self.assertFalse(stricter.check_applied({k: v for k, v in known.items() if k <= 13}).current)
         self.assertTrue(stricter.check_applied(known).current)
 
+    def test_scheduled_compatibility_blocks_unavailable_or_incompatible_hub(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from unittest.mock import MagicMock, patch
+        from libs.app.hub.release_compatibility import (
+            verify_target_hub_compatibility, ReleaseCompatibilityError,
+        )
+        from libs.app.hub.schema import load_schema_contract
+
+        contract = load_schema_contract()
+        known = {m.version: m.checksum for m in contract.migrations}
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = (1,)
+        with patch(
+            "libs.app.hub.release_compatibility.read_target_hub_contract", return_value=contract
+        ), patch("libs.app.hub.settings.HubSettings.from_cfg", return_value=self.settings), patch(
+            "libs.app.hub.database.HubDatabase.connect"
+        ) as connect:
+            connect.return_value.__enter__.return_value = connection
+            for version in (13, 16):
+                cursor.fetchall.return_value = [(k, v) for k, v in known.items() if k <= version]
+                verify_target_hub_compatibility(Path("."), sha="a" * 40, version="2.26.5")
+            cursor.fetchall.return_value = [(k, v) for k, v in known.items() if k <= 3]
+            with self.assertRaisesRegex(ReleaseCompatibilityError, "incompatible"):
+                verify_target_hub_compatibility(Path("."), sha="a" * 40, version="2.26.5")
+            connect.side_effect = RuntimeError("private connection details")
+            with self.assertRaisesRegex(ReleaseCompatibilityError, "^Cannot verify current Hub schema.$"):
+                verify_target_hub_compatibility(Path("."), sha="a" * 40, version="2.26.5")
+            connection.commit.assert_not_called()
+            connection.rollback.assert_not_called()
+            self.assertTrue(all(call.args[0].startswith("SELECT ") for call in cursor.execute.call_args_list))
+
+        with patch(
+            "libs.app.hub.release_compatibility.read_target_hub_contract", return_value=contract
+        ), patch(
+            "libs.app.hub.settings.HubSettings.from_cfg", return_value=replace(self.settings, enabled=False)
+        ), patch("libs.app.hub.database.HubDatabase.connect") as connect:
+            verify_target_hub_compatibility(Path("."), sha="a" * 40, version="2.26.5")
+            connect.assert_not_called()
+
     def test_migration_policy_must_classify_every_version_once(self):
         from libs.app.hub.schema import HubSchemaContract, parse_migration_sources
         migrations = parse_migration_sources({

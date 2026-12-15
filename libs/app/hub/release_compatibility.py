@@ -113,3 +113,35 @@ def read_target_hub_contract(
         return HubSchemaContract.from_policy(migrations, files[_POLICY])
     except (ValueError, UnicodeError, TypeError) as exc:
         raise ReleaseCompatibilityError("Target Hub schema contract is invalid.") from exc
+
+
+def verify_target_hub_compatibility(
+    root: str | Path, *, sha: str, version: str,
+) -> None:
+    """Fail closed before scheduled checkout if the target cannot use Hub.
+
+    Call only after loading runtime configuration and authenticating the
+    exact release. No database initialization, migration or writes.
+    """
+    from .database import HubDatabase
+    from .schema import HubSchemaManager
+    from .settings import HubSettings
+
+    contract = read_target_hub_contract(root, sha=sha, version=version)
+    try:
+        settings = HubSettings.from_cfg()
+        if not settings.enabled:
+            return
+        ok, _ = settings.validate(require_enabled=True)
+        if not ok:
+            raise ReleaseCompatibilityError("Hub configuration is invalid.")
+        with HubDatabase(settings).connect() as connection:
+            check = HubSchemaManager(settings).check_candidate(connection, contract)
+    except ReleaseCompatibilityError:
+        raise
+    except Exception as exc:
+        # Database exceptions can include connection details. Keep status safe.
+        raise ReleaseCompatibilityError("Cannot verify current Hub schema.") from exc
+    if not check.current:
+        reason = check.error or "Required target migrations are not installed."
+        raise ReleaseCompatibilityError(f"Target Hub schema is incompatible: {reason}")
