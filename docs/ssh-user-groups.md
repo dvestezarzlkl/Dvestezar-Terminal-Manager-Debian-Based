@@ -11,6 +11,12 @@ workflow, not a side effect of supplementary group editing.
 
 ## Runtime acceptance
 
+- Verify column alignment with both short names and long backup account/group
+  names, including multi-digit group and key counts. Open two different rows
+  using their original numbered selections; the detail must show the exact
+  selected username. `Sudo` retains the existing SSH Manager sudo flag;
+  the administrator audit remains the place for effective SSH security checks.
+
 - Open SSH Manager after standard SysApps Update. Compare a disposable user's
   group summary with id -gn and id -Gn. Primary GID aliases are excluded from
   the supplementary count.
