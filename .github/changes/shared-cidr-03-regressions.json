@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "commit_message": "Verify shared CIDR menu navigation and document ownership",
+  "replacements": [
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "from libs.app.menus.app_30_ssh import menu_network_lists as network_menu",
+      "new": "from libs.app import menu_network_lists as network_menu",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_admin_security.py",
+      "old": "    def test_edit_list_uses_shared_ip_cidr_editor_and_saves_result(self):",
+      "new": "    def test_shared_entry_opens_same_menu_with_compact_count(self):\n        cfg = network_lists.NetworkLists({\"work\": (\"192.0.2.10/32\",)})\n        with patch.object(network_menu, \"load_network_lists\", return_value=cfg):\n            for choice in (\"lists\", \"custom\"):\n                item = network_menu.network_lists_menu_item(choice)\n                self.assertEqual(item.choice, choice)\n                self.assertEqual(item.atRight, \"(1)\")\n                self.assertIsInstance(item.onSelect, network_menu.menu_network_lists)\n        with patch.object(network_menu, \"load_network_lists\", side_effect=network_lists.NetworkListError(\"invalid\")):\n            item = network_menu.network_lists_menu_item()\n            self.assertEqual(item.atRight, network_menu.TXT_NETLIST_STATUS_ERROR)\n            self.assertIsInstance(item.onSelect, network_menu.menu_network_lists)\n\n    def test_edit_list_uses_shared_ip_cidr_editor_and_saves_result(self):",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "[\"e\", \"n\", \"a\", \"v\", \"r\", \"d\", \"u\", \"i\", \"s\", \"p\", \"c\", \"l\"]",
+      "new": "[\"e\", \"n\", \"lists\", \"a\", \"v\", \"r\", \"d\", \"u\", \"i\", \"s\", \"p\", \"c\", \"l\"]",
+      "expected": 1
+    },
+    {
+      "path": "AGENTS.md",
+      "old": "- Sdílený policy-control kontrakt odděluje central desired/cache od lokálního Apply.",
+      "new": "- Společný editor pojmenovaných IP/CIDR seznamů vlastní `libs/app/menu_network_lists.py`. HOME, SSH, Firewall a Hub používají stejný `c_menu` submenu a `NetworkLists`/Hub sync; žádný editor nesmí implicitně provést Apply.\n- Sdílený policy-control kontrakt odděluje central desired/cache od lokálního Apply.",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "## v2.26.0\n",
+      "new": "## Unreleased\n\n- UX Společný editor IP/CIDR seznamů je přímo dostupný z HOME, SSH, Firewall Manageru a Hubu. Jeden katalog, stejná synchronizace a žádný automatický SSH/UFW Apply.\n\n## v2.26.0\n",
+      "expected": 1
+    },
+    {
+      "path": "docs/firewall-shared-network-sources.md",
+      "old": "# Shared network sources in Firewall Manager",
+      "new": "# Shared network sources in Firewall Manager\n\nThe shared named IP/CIDR editor is available from HOME, SSH, Firewall Manager and Hub settings (`lists`). All entry points use the same local catalog and revisioned Hub sync; editing a list does not apply either SSH or UFW.",
+      "expected": 1
+    }
+  ]
+}
