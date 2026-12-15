@@ -33,6 +33,10 @@ TXT_NETLIST_SAVED_SYNCED = "{message}; {detail}"
 TXT_NETLIST_SAVED_PENDING = "{message}; synchronizace do Hubu čeká: {detail}"
 TXT_NETLIST_STATUS_ERROR = "CHYBA"
 
+TXT_REM_SAFE_HOME = "Nelze bezpečně ověřit standardní lokální home pro odstranění účtu."
+TXT_REM_BACKUP_FAILED = "Záloha selhala; odstranění účtu zrušeno: {reason}"
+TXT_REM_VERIFY_FAILED = "Odstranění účtu nelze ověřit: {reason}"
+
 TX_FND              = "Nalezeno"
 TX_DEF              = "Výchozí"
 TX_ABORT            = "Ukončeno uživatelem."

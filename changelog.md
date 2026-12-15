@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.6
+
+- ADD #3842: SSH Manager 1.5.6 / JBLibs 1.2.67: local Samba account status and explicit create/password update/delete for ordinary system users. Unix create/password change can opt in to one entered password for both backends; partial failures are reported, existing Unix lock preserved. Confirmed Unix deletion verifies backup, removes the Samba identity first and verifies userdel; protected or unknown accounts are not modified. No share/ACL/service/config changes, no secret export or Hub migration.
+
 ## v2.26.5
 
 - UX SSH Manager 1.5.5 / Firewall Manager 0.16.3 / JBLibs 1.2.66: unified fresh SSH ACK one-liners, all usable IPv4/IPv6 addresses, actual ports, profile-specific auth, no multiplexing; remote command exits automatically. Existing rollback and token checks unchanged.

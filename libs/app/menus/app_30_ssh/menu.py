@@ -5,6 +5,7 @@ loadLng()
 from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label,onSelReturn
 from .ssh_menu import ssh_menu,getSshManager,sshMenu_data
 from .menu_user_edit import menu_user_edit
+from .menu_user_samba import create_system_user
 from .menu_user_groups import (
     group_summary_or_none, primary_group_name_label, supplementary_count_label,
 )
@@ -22,7 +23,7 @@ _HUB_PROVIDER_KEY_ = HUB_PROVIDER_KEY
 
 # ******* SSH    MANAGER   MENU    *******
 class menu (ssh_menu):
-    _VERSION_: str = "1.5.5"
+    _VERSION_: str = "1.5.6"
 
     choiceBack=None
     choiceQuit=None
@@ -98,6 +99,5 @@ class menu (ssh_menu):
         """
         Create a new system user.
         """
-        from libs.JBLibs.systemUserManager import sshMng
-        return sshMng.createSysUser()
+        return create_system_user()
 

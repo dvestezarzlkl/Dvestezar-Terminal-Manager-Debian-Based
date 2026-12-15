@@ -10,6 +10,8 @@ on:
       - "libs/app/menu_network_lists.py"
       - "libs/app/lng/**"
       - "libs/app/runtime_lock.py"
+      - "libs/app/remove_instance.py"
+      - "tests/test_ssh_samba_menu.py"
       - "venv_run.py"
       - "tests/test_runtime_lock.py"
       - "tests/test_user_access_policy.py"
@@ -32,6 +34,8 @@ on:
       - "libs/app/menu_network_lists.py"
       - "libs/app/lng/**"
       - "libs/app/runtime_lock.py"
+      - "libs/app/remove_instance.py"
+      - "tests/test_ssh_samba_menu.py"
       - "tests/test_runtime_lock.py"
       - "tests/test_user_access_policy.py"
       - "libs/app/menus/app_30_ssh/**"
@@ -93,6 +97,9 @@ jobs:
             libs/app/menus/app_30_ssh/menu_admin_security.py \
             libs/app/menus/app_30_ssh/menu_security_wizard.py \
             libs/app/menus/app_30_ssh/menu_user_edit.py \
+            libs/app/menus/app_30_ssh/menu_user_samba.py \
+            libs/app/remove_instance.py \
+            tests/test_ssh_samba_menu.py \
             libs/app/menus/app_30_ssh/menu_user_groups.py \
             libs/app/menus/app_30_ssh/menu.py \
             libs/app/menus/app_40_firewall/ack.py \
@@ -112,6 +119,7 @@ jobs:
             tests.test_ssh_security_wizard \
             tests.test_ssh_login_history_menu \
             tests.test_ssh_user_groups_menu \
+            tests.test_ssh_samba_menu \
             tests.test_hub_firewall_ack \
             tests.test_runtime_lock \
             tests.test_user_access_policy
@@ -123,7 +131,7 @@ jobs:
           cfg = Path("libs/app/cfg.py").read_text(encoding="utf-8")
           menu = Path("libs/app/menus/app_30_ssh/menu.py").read_text(encoding="utf-8")
           jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert re.search(r'^VERSION = "2\.26\.5"$', cfg, re.M)
-          assert re.search(r'_VERSION_: str = "1\.5\.5"', menu)
-          assert re.search(r'^__version__ = "1\.2\.66"$', jblibs, re.M)
+          assert re.search(r'^VERSION = "2\.26\.6"$', cfg, re.M)
+          assert re.search(r'_VERSION_: str = "1\.5\.6"', menu)
+          assert re.search(r'^__version__ = "1\.2\.67"$', jblibs, re.M)
           PY

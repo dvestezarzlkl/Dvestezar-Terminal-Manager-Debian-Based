@@ -33,6 +33,10 @@ TXT_NETLIST_SAVED_SYNCED = "{message}; {detail}"
 TXT_NETLIST_SAVED_PENDING = "{message}; Hub synchronization pending: {detail}"
 TXT_NETLIST_STATUS_ERROR = "ERROR"
 
+TXT_REM_SAFE_HOME = "Cannot safely verify a standard local home for account removal."
+TXT_REM_BACKUP_FAILED = "Backup failed; account removal cancelled: {reason}"
+TXT_REM_VERIFY_FAILED = "Account removal could not be verified: {reason}"
+
 TX_FND              = "Found"
 TX_DEF              = "Default"
 TX_ABORT            = "Aborted by user."
