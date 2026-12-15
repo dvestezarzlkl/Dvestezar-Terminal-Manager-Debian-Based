@@ -25,6 +25,7 @@ _CODES = frozenset({
     "never", "checking", "current", "available", "unknown", "disabled",
     "local-ahead", "busy", "blocked", "installing", "installed", "warning",
     "repair-required", "failed", "running", "ok", "skipped",
+    "blocked-hub", "blocked-policy", "blocked-base",
 })
 
 

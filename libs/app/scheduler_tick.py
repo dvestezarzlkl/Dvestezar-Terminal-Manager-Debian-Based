@@ -94,7 +94,7 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
             report = updater.run()
             if not report.success:
                 history.update.finish(
-                    int(time.time()), "repair-required" if load_pending() is not None else "blocked"
+                    int(time.time()), "repair-required" if load_pending() is not None else report.scheduled_status
                 )
                 return False
             pending = load_pending()
@@ -156,7 +156,11 @@ def tick(root: Path = APP_ROOT) -> int:
                     and available.remote_tag == "sys-apps-v" + available.remote_version
                 ):
                     target = ReleaseTarget(available.remote_version, available.target_sha, available.remote_tag)
-                    installed = _attempt_update(root, target, history)
+                    try:
+                        installed = _attempt_update(root, target, history)
+                    except Exception:
+                        history.update.finish(int(time.time()), "failed")
+                        save_history(history)
                 else:
                     history.update.finish(int(time.time()), "blocked")
             elif code == "available":

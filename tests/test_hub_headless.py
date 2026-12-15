@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,6 +13,12 @@ from libs.app.hub.runtime import HubRuntime
 
 
 class HubHeadlessTests(unittest.TestCase):
+    def setUp(self):
+        # Fake root in this unit test, not the actual CI process UID.
+        lock = patch("libs.app.hub.sync_lock.hub_sync_lock", return_value=nullcontext())
+        lock.start()
+        self.addCleanup(lock.stop)
+
     def test_discovery_uses_plugin_enable_policy_and_standalone_modules(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)

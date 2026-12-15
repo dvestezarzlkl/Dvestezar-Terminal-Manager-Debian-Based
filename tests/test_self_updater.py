@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 import stat
 import tempfile
@@ -25,6 +26,24 @@ class SelfUpdaterTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
+
+    def test_failed_pending_marker_clear_preserves_changed_result(self) -> None:
+        from libs.app import scheduler_state
+        from libs.app.self_updater import update_application
+        pending = scheduler_state.PendingInstall("a" * 40, "b" * 40, "2.26.9", 100)
+        changed = UpdateReport(success=True, core_changed=True)
+        with patch("libs.app.hub.sync_lock.hub_sync_lock", return_value=nullcontext()), patch(
+            "libs.app.scheduler_state.load_pending", return_value=pending,
+        ), patch("libs.app.self_updater.ApplicationUpdater") as updater, patch(
+            "libs.app.scheduler_tick.verify_installed_subprocess", return_value=True,
+        ), patch("libs.app.scheduler_state.finish_install", side_effect=scheduler_state.SchedulerStateError("disk")):
+            updater.return_value.run.return_value = changed
+            updater.return_value._head.return_value = pending.target_sha
+            updater.return_value._read_release_version.return_value = pending.version
+            report = update_application(self.root)
+        self.assertTrue(report.changed)
+        self.assertFalse(report.success)
+        self.assertIn("cannot clear", report.error)
 
     def test_default_plugin_state_path_has_no_runtime_side_effect(self) -> None:
         self.assertEqual(

@@ -80,6 +80,7 @@ class UpdateReport:
     steps: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
+    scheduled_status: str = "blocked"
 
     @property
     def changed(self) -> bool:
@@ -726,6 +727,7 @@ class ApplicationUpdater:
                     self.root, sha=target.sha, version=target.version,
                 )
             except ReleaseCompatibilityError as exc:
+                self.report.scheduled_status = "blocked-hub"
                 self.report.error = str(exc)
                 return False
             self.report.steps.append("Verified scheduled release Hub schema compatibility")
@@ -734,7 +736,12 @@ class ApplicationUpdater:
             try:
                 verify_scheduled_target(self.root, before=before, target=target.sha)
                 begin_install(before, target.sha, target.version)
-            except (ScheduledCompatibilityError, SchedulerStateError) as exc:
+            except ScheduledCompatibilityError as exc:
+                self.report.scheduled_status = "blocked-policy"
+                self.report.error = str(exc)
+                return False
+            except SchedulerStateError as exc:
+                self.report.scheduled_status = "repair-required"
                 self.report.error = str(exc)
                 return False
 
@@ -962,6 +969,7 @@ class ApplicationUpdater:
         if not self._verify_clean_worktrees():
             return self.report
         if self.scheduled_target is not None and not self._verify_scheduled_base():
+            self.report.scheduled_status = "blocked-base"
             return self._fail("Installed release or runtime ownership cannot be verified.")
         touch_runtime_operation()
         if not self._update_main_repository():
@@ -1017,8 +1025,13 @@ def update_application(root: str | Path) -> UpdateReport:
                     report.success = False
                     report.error = "Pending automatic update repair: fresh runtime verification failed."
                 else:
-                    finish_install(pending)
-                    report.steps.append("Verified and cleared interrupted automatic install")
+                    try:
+                        finish_install(pending)
+                    except (OSError, SchedulerStateError):
+                        report.success = False
+                        report.error = "Pending automatic update repair: cannot clear verified marker."
+                    else:
+                        report.steps.append("Verified and cleared interrupted automatic install")
             return report
     except HubSyncBusy:
         return UpdateReport(error="Hub synchronization is running; retry Update after it completes.")
