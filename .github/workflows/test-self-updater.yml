@@ -117,3 +117,31 @@ jobs:
       - name: Run updater and startup diagnostic tests
         shell: bash
         run: python -m unittest -v tests.test_venv_install_step tests.test_self_updater tests.test_startup_diagnostics tests.test_scheduler
+
+      - name: Validate generated scheduler units with real systemd parsers
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SYSAPPS_UNIT_FIXTURE="$(mktemp -d)"
+          trap 'rm -rf "$SYSAPPS_UNIT_FIXTURE"' EXIT
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from libs.app.hub.scheduler import render_units, render_manual_unit, SERVICE_NAME, TIMER_NAME, MANUAL_SERVICE_NAME
+
+          root = Path(os.environ["SYSAPPS_UNIT_FIXTURE"])
+          wrapper = root / "run.sh"
+          wrapper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+          wrapper.chmod(0o755)
+          service, timer = render_units(root)
+          for name, content in ((SERVICE_NAME, service), (TIMER_NAME, timer), (MANUAL_SERVICE_NAME, render_manual_unit(root))):
+              (root / name).write_text(content, encoding="utf-8")
+          PY
+          systemd-analyze --version
+          systemd-analyze verify "$SYSAPPS_UNIT_FIXTURE"/jb-sysapps-hub{.service,.timer,-manual.service}
+          docker run --rm -v "$SYSAPPS_UNIT_FIXTURE:$SYSAPPS_UNIT_FIXTURE:ro" -e SYSAPPS_UNIT_FIXTURE ubuntu:18.04 bash -ec '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends systemd
+            systemd-analyze --version
+            systemd-analyze verify "$SYSAPPS_UNIT_FIXTURE"/jb-sysapps-hub{.service,.timer,-manual.service}
+          '
