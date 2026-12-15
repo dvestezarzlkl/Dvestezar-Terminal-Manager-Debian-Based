@@ -1,6 +1,9 @@
-# SSH user groups (SSH Manager 1.5.1)
+# SSH user groups (SSH Manager 1.5.2)
 
-Redmine #3840. The main SSH user list shows G:<primary> +<supplementary count>.
+Redmine #3840. The main SSH user list uses the Disk Manager-style selectable
+c_menu table: User | Primary group | Grp+ | Sudo | Mgd | Auth. Widths follow
+actual data, without truncating names or counts. Unknown groups show `?`.
+The original row selection and full user detail are unchanged.
 The detail and groups submenu display the primary name and numeric GID
 separately from supplementary memberships. The primary group is read-only:
 usermod -g can change home file ownership and requires a separate migration

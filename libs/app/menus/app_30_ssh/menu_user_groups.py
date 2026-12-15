@@ -63,6 +63,11 @@ def _safe_name(name: str) -> str:
     return name if name.isprintable() else repr(name)
 
 
+def primary_group_name_label(summary: UserGroupSummary | None) -> str:
+    """Compact primary group name; unknown is distinct from an empty group."""
+    return _safe_name(summary.primary_name) if summary is not None else "?"
+
+
 def primary_group_label(summary: UserGroupSummary | None) -> str:
     if summary is None:
         return TXT_ADMIN_UNKNOWN
