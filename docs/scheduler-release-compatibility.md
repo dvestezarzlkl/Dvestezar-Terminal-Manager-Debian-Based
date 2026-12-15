@@ -20,10 +20,16 @@ migration ledger using the same two SELECTs as its installed schema check.
 It cannot initialize or migrate anything. Existing manual migration and
 provider minimum-schema behavior remain in the owning Hub layer.
 
-This is the read-only compatibility foundation, not a scheduler rollout.
-The next integration must use the existing updater's exact authenticated
-release tag before fast-forward, preserve interactive and Hub sync locks,
-verify OS/Python/setup compatibility and recover partial setup failures.
+The opt-in `ApplicationUpdater(root, scheduled_target=target)` path now
+checks the exact newer release selected by the caller again against remote
+refs. After fetching and validating the tag and ancestry, but before
+fast-forward, it verifies the target Hub contract and (when Hub is enabled)
+the actual database ledger. An unavailable or incompatible Hub blocks the
+scheduled update; a disabled Hub does not initiate a connection. Manual
+updates retain their existing behavior. The caller must load runtime
+configuration first. This is not a scheduler rollout: interactive and Hub
+sync locks, OS/Python/setup compatibility and recovery of partial setup
+failures still need to be integrated and tested.
 The systemd cadence, local defaults, persistent job status and UI will be
 implemented in the scheduler stage. Do not enable unattended installation
 until end-to-end canary verification.
