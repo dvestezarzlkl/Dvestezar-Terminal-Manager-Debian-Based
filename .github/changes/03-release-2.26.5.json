@@ -57,57 +57,9 @@
       "expected": 1
     },
     {
-      "path": ".github/workflows/test-desired-state-executor.yml",
-      "old": "assert release == {\"format\": 1, \"version\": \"2.26.4\"}",
-      "new": "assert release == {\"format\": 1, \"version\": \"2.26.5\"}",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-desired-state-executor.yml",
-      "old": "assert '__version__ = \"1.2.65\"' in jblibs",
-      "new": "assert '__version__ = \"1.2.66\"' in jblibs",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-identity-user-template.yml",
-      "old": "assert release == {\"format\": 1, \"version\": \"2.26.4\"}",
-      "new": "assert release == {\"format\": 1, \"version\": \"2.26.5\"}",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-identity-user-template.yml",
-      "old": "assert re.search(r'^__version__ = \"1\\.2\\.65\"$', jblibs, re.M)",
-      "new": "assert re.search(r'^__version__ = \"1\\.2\\.66\"$', jblibs, re.M)",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-runtime-dependencies.yml",
-      "old": "assert __version__ == \"1.2.65\"",
-      "new": "assert __version__ == \"1.2.66\"",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-self-updater.yml",
-      "old": "assert '__version__ = \"1.2.65\"' in package_init",
-      "new": "assert '__version__ = \"1.2.66\"' in package_init",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-ssh-admin-security.yml",
-      "old": "assert re.search(r'^VERSION = \"2\\.26\\.4\"$', cfg, re.M)",
-      "new": "assert re.search(r'^VERSION = \"2\\.26\\.5\"$', cfg, re.M)",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-ssh-admin-security.yml",
-      "old": "assert re.search(r'_VERSION_: str = \"1\\.5\\.4\"', menu)",
-      "new": "assert re.search(r'_VERSION_: str = \"1\\.5\\.5\"', menu)",
-      "expected": 1
-    },
-    {
-      "path": ".github/workflows/test-ssh-admin-security.yml",
-      "old": "assert re.search(r'^__version__ = \"1\\.2\\.65\"$', jblibs, re.M)",
-      "new": "assert re.search(r'^__version__ = \"1\\.2\\.66\"$', jblibs, re.M)",
+      "path": "AGENTS.md",
+      "old": "- Pro malé změny ve velkých souborech použij `.github/scripts/apply_repo_changes.py`, `.github/workflows/apply-repo-patch.yml` a JSON manifest v `.github/changes/`.",
+      "new": "- Pro malé změny ve velkých souborech použij `.github/scripts/apply_repo_changes.py`, `.github/workflows/apply-repo-patch.yml` a JSON manifest v `.github/changes/`.\n- GitHub Actions manifest runner cannot push changes to .github/workflows/ with its GITHUB_TOKEN (missing workflows permission). Apply workflow-file changes separately through the authorized GitHub connector from complete current small workflow files, using exact replacements and a guarded branch update. Keep application source patches in the manifest.",
       "expected": 1
     }
   ]
