@@ -1,4 +1,4 @@
-# SSH user groups (SSH Manager 1.5.2)
+# SSH user groups (SSH Manager 1.5.3)
 
 Redmine #3840. The main SSH user list uses the Disk Manager-style selectable
 c_menu table: User | Primary group | Grp+ | Sudo | Mgd | Auth. Widths follow
@@ -10,6 +10,12 @@ usermod -g can change home file ownership and requires a separate migration
 workflow, not a side effect of supplementary group editing.
 
 ## Runtime acceptance
+
+- Add/remove group uses the shared `JBLibs.input.select(itemsOnPage=25)`.
+  Verify PgUp/PgDn, Home/End, F3/f filter, clearing/invalid/cancel and the
+  exact selected group on a long group catalog. Remove is disabled when
+  no editable supplementary membership exists. Callback still validates
+  the selected group and current ownership before mutation.
 
 - Verify column alignment with both short names and long backup account/group
   names, including multi-digit group and key counts. Open two different rows

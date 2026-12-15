@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.3
+
+- UX SSH Manager 1.5.3 / JBLibs 1.2.64: společný `select()` s volitelným stránkováním a filtrem, použitý ve výběru Unix skupin (25 řádků). Odebrání nedostupné bez upravitelné doplňkové skupiny. Oprava izolace registrovaných kláves `c_menu`; stará volání `select()` zůstávají kompatibilní.
+
 ## v2.26.2
 
 - UX SSH Manager 1.5.2: hlavní seznam uživatelů jako zarovnaná tabulka ve stylu Disk Manageru (User, Primary group, Grp+, Sudo, Mgd, Auth), s původním proklikem, legendou a bez změny systémových oprávnění.

@@ -179,12 +179,19 @@ class menu_user_groups(ssh_menu):
         if not summary.supplementary:
             self.menu.append(c_menu_item(TXT_GROUPS_EMPTY, enabled=False))
         reason = _group_block_reason(summary)
+        remove_reason = reason
+        if not remove_reason:
+            try:
+                if not summary.supplementary or not _group_choices(summary, add=False):
+                    remove_reason = TXT_GROUPS_NO_CHOICES
+            except (OSError, KeyError, SystemUserGroupError):
+                remove_reason = TXT_GROUPS_UNAVAILABLE
         self.menu.extend([
             None,
             c_menu_item(TXT_GROUPS_ADD, "a", self.add_group,
                         enabled=not reason, atRight=reason),
             c_menu_item(TXT_GROUPS_REMOVE, "d", self.remove_group,
-                        enabled=not reason, atRight=reason),
+                        enabled=not remove_reason, atRight=remove_reason),
             c_menu_item(TXT_GROUPS_POLICY_NOTE, enabled=False),
         ])
 
@@ -210,6 +217,7 @@ class menu_user_groups(ssh_menu):
                  for name, gid in choices],
                 title=TXT_GROUPS_MENU,
                 processingText="",
+                itemsOnPage=25,
             ).item
             if selected is None:
                 return None
