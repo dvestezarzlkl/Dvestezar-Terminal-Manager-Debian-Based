@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "commit_message": "Preserve shared network-list status label in both SSH policy screens",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_root_security.py",
+      "old": "from libs.app.menu_network_lists import menu_network_lists, TXT_NETLIST_MENU",
+      "new": "from libs.app.menu_network_lists import menu_network_lists, TXT_NETLIST_MENU, TXT_NETLIST_OK",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_access_policy.py",
+      "old": "from libs.app.menu_network_lists import menu_network_lists, TXT_NETLIST_MENU",
+      "new": "from libs.app.menu_network_lists import menu_network_lists, TXT_NETLIST_MENU, TXT_NETLIST_OK",
+      "expected": 1
+    }
+  ]
+}
