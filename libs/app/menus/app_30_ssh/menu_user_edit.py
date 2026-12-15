@@ -16,6 +16,9 @@ from .menu_user_groups import (
     supplementary_count_label,
 )
 from .menu_user_totp import menu_user_totp
+from .menu_user_samba import (
+    menu_user_samba, samba_status_label, change_system_password, delete_system_user,
+)
 from .menu_user_access_policy import menu_user_access_policy
 from libs.JBLibs.input import confirm,anyKey,get_input
 from libs.app import mail_hlp,user_contact,ssh_key_bundle
@@ -316,6 +319,10 @@ class menu_user_edit (ssh_menu):
                 self.deleteUser
             ))
         self.menu.append(c_menu_item(TXT_MENU2_TITLE_09, "p", self.pwdUser))
+        self.menu.append(c_menu_item(
+            TXT_SAMBA_MENU, "smb", menu_user_samba(), data=self._mData,
+            atRight=samba_status_label(username),
+        ))
         if unix_pwd_state.locked is True:
             self.menu.append(c_menu_item(
                 text_color(TXT_USER_PWD_UNLOCK, color=en_color.YELLOW),
@@ -494,22 +501,27 @@ class menu_user_edit (ssh_menu):
         return None
             
     def deleteUser(self,selItem:c_menu_item) -> onSelReturn:
-        """Není podporováno z bezpečnostních důvodů, user musí jít do terminálu a smazat sám
-        """
-        if self._mData.selectedUser.userName == "root":
+        """Confirmed backup, Samba identity cleanup and verified Unix removal."""
+        username = self._mData.selectedUser.userName
+        if username == "root":
             return TXT_ROOT_PROTECTED
-        from libs.app.remove_instance import remove_node_instance
-        if (e:=remove_node_instance(self._mData.selectedUser.userName,True)):
-            return e
-        return onSelReturn(endMenu=True)
+        error = delete_system_user(username)
+        if error:
+            return error
+        # A cancelled confirmation must not close the still-existing user menu.
+        import pwd
+        try:
+            pwd.getpwnam(username)
+        except KeyError:
+            return onSelReturn(endMenu=True)
+        return None
 
 
     def pwdUser(self,selItem:c_menu_item) -> onSelReturn:
         """
         Change user password.
         """
-        from libs.JBLibs.systemUserManager import sshMng
-        return sshMng.changeSystemUserPwd(self._mData.selectedUser.userName)
+        return change_system_password(self._mData.selectedUser.userName)
     
     def lockUserPassword(self,selItem:c_menu_item) -> onSelReturn:
         """Lock Unix password authentication while preserving SSH keys."""
