@@ -3,6 +3,7 @@ name: Test application mail delivery
 on:
   pull_request:
     paths:
+      - "release.json"
       - "libs/JBLibs"
       - "libs/app/mail_hlp.py"
       - "libs/app/user_contact.py"
