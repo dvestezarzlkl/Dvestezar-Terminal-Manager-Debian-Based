@@ -140,3 +140,43 @@ class RealSmbOnlyPolicyTests(unittest.TestCase):
             self.assertEqual(core._deny_users("root", "127.0.0.1", paths=paths, runner=runner), before)
             self.assertEqual(paths.main.read_text(encoding="utf-8").strip(), original.strip())
             self.assertEqual(len(reloads), 2)
+
+
+class SharedAclEditorTests(unittest.TestCase):
+    def test_smb_only_group_add_rolls_back_unexpected_effective_sudo(self):
+        from libs.app.menus.app_30_ssh import menu_user_groups as groups
+        screen = groups.menu_user_groups()
+        screen._mData = SimpleNamespace(selectedUser=SimpleNamespace(userName="alice"))
+        before = groups.UserGroupSummary("alice", 1001, "/home/alice", "alice", 1001, ())
+        with patch.object(groups, "read_group_summary", return_value=before), patch.object(
+            groups, "_group_block_reason", return_value="",
+        ), patch.object(groups, "_group_choices", return_value=(("share", 2000),)), patch.object(
+            groups, "select", return_value=SimpleNamespace(item=SimpleNamespace(data=("share", 2000))),
+        ), patch.object(groups, "confirm", return_value=True), patch.object(
+            groups.grp, "getgrnam", return_value=SimpleNamespace(gr_gid=2000),
+        ), patch.object(groups.grp, "getgrall", return_value=[]), patch.object(
+            groups, "_protected_group_ids", return_value={0},
+        ), patch.object(groups, "terminal_restricted", return_value=True), patch.object(
+            groups, "effective_sudo", side_effect=[False, True, False],
+        ), patch.object(groups, "ensure_user_group") as add, patch.object(
+            groups, "remove_user_group",
+        ) as remove:
+            result = screen.add_group(None)
+        add.assert_called_once_with("alice", "share")
+        remove.assert_called_once_with("alice", "share")
+        self.assertEqual(result.err, groups.TXT_SMB_PROFILE_GROUP_REJECTED)
+
+    def test_profile_transition_dispatches_the_correct_sibling(self):
+        from libs.app.menus.app_30_ssh import menu_user_base as ui
+        screen = menu_user_edit()
+        item = SimpleNamespace(data=SimpleNamespace(selectedUser=SimpleNamespace(userName="alice")))
+        classes = []
+        def run(instance, item):
+            classes.append(type(instance))
+            instance._profile_changed = len(classes) == 1
+            return None
+        with patch.object(ui, "terminal_restricted", side_effect=[False, True]), patch.object(
+            ui.ssh_menu, "run", autospec=True, side_effect=run,
+        ):
+            self.assertIsNone(screen.run(item))
+        self.assertEqual(classes, [menu_user_edit, menu_user_smb_only])
