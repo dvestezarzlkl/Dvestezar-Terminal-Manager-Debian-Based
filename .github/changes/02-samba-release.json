@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "commit_message": "Prepare SysApps 2.26.6 with SSH Manager 1.5.6",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/menu.py",
+      "old": "_VERSION_: str = \"1.5.5\"",
+      "new": "_VERSION_: str = \"1.5.6\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/cfg.py",
+      "old": "VERSION = \"2.26.5\"",
+      "new": "VERSION = \"2.26.6\"",
+      "expected": 1
+    },
+    {
+      "path": "release.json",
+      "old": "\"version\": \"2.26.5\"",
+      "new": "\"version\": \"2.26.6\"",
+      "expected": 1
+    },
+    {
+      "path": "readme.md",
+      "old": "v2.26.5\n",
+      "new": "v2.26.6\n",
+      "expected": 1
+    },
+    {
+      "path": "readme_en.md",
+      "old": "v2.26.5\n",
+      "new": "v2.26.6\n",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "## v2.26.5\n",
+      "new": "## v2.26.6\n\n- ADD #3842: SSH Manager 1.5.6 / JBLibs 1.2.67: local Samba account status and explicit create/password update/delete for ordinary system users. Unix create/password change can opt in to one entered password for both backends; partial failures are reported, existing Unix lock preserved. Confirmed Unix deletion verifies backup, removes the Samba identity first and verifies userdel; protected or unknown accounts are not modified. No share/ACL/service/config changes, no secret export or Hub migration.\n\n## v2.26.5\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_menu_mail_feedback.py",
+      "old": "self.assertEqual(ssh_menu.menu._VERSION_, \"1.5.5\")",
+      "new": "self.assertEqual(ssh_menu.menu._VERSION_, \"1.5.6\")",
+      "expected": 1
+    }
+  ]
+}
