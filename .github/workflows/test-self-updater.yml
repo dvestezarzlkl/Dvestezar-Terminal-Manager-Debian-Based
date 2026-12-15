@@ -123,7 +123,15 @@ jobs:
         run: |
           set -euo pipefail
           export SYSAPPS_UNIT_FIXTURE="$(mktemp -d)"
-          trap 'rm -rf "$SYSAPPS_UNIT_FIXTURE"' EXIT
+          CGROUP_FIXTURE="$(mktemp -d)"
+          cleanup() {
+            if mountpoint -q "$CGROUP_FIXTURE"; then
+              sudo umount "$CGROUP_FIXTURE" || true
+            fi
+            sudo rmdir "$CGROUP_FIXTURE" || true
+            rm -rf "$SYSAPPS_UNIT_FIXTURE"
+          }
+          trap cleanup EXIT
           python - <<'PY'
           import os
           from pathlib import Path
@@ -139,9 +147,16 @@ jobs:
           PY
           systemd-analyze --version
           systemd-analyze verify "$SYSAPPS_UNIT_FIXTURE"/jb-sysapps-hub{.service,.timer,-manual.service}
-          docker run --rm -v "$SYSAPPS_UNIT_FIXTURE:$SYSAPPS_UNIT_FIXTURE:ro" -e SYSAPPS_UNIT_FIXTURE ubuntu:18.04 bash -ec '
+          # Reuse the repository's proven isolated legacy cgroup fixture
+          # from the SFTP CIFS systemd 237 verification.
+          sudo mount -t cgroup -o none,name=systemd none "$CGROUP_FIXTURE"
+          docker run --rm --privileged \
+            -v "$CGROUP_FIXTURE:/sys/fs/cgroup/systemd:rw" \
+            -v "$SYSAPPS_UNIT_FIXTURE:$SYSAPPS_UNIT_FIXTURE:ro" \
+            -e SYSAPPS_UNIT_FIXTURE ubuntu:18.04 bash -ec '
             apt-get update -qq
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends systemd
             systemd-analyze --version
-            systemd-analyze verify "$SYSAPPS_UNIT_FIXTURE"/jb-sysapps-hub{.service,.timer,-manual.service}
+            SYSTEMD_UNIT_PATH="$SYSAPPS_UNIT_FIXTURE:/lib/systemd/system:/usr/lib/systemd/system" \
+              systemd-analyze verify "$SYSAPPS_UNIT_FIXTURE"/jb-sysapps-hub{.service,.timer,-manual.service}
           '
