@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "commit_message": "Link the common named CIDR editor from all relevant menus",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_root_security.py",
+      "old": "from .menu_network_lists import menu_network_lists",
+      "new": "from libs.app.menu_network_lists import menu_network_lists, TXT_NETLIST_MENU",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_access_policy.py",
+      "old": "from .menu_network_lists import menu_network_lists",
+      "new": "from libs.app.menu_network_lists import menu_network_lists, TXT_NETLIST_MENU",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "from .menu_node_red import NodeRedFirewallListMenu",
+      "new": "from .menu_node_red import NodeRedFirewallListMenu\nfrom libs.app.menu_network_lists import network_lists_menu_item",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "                NodeRedFirewallListMenu(),\n            ),\n            c_menu_title_label(",
+      "new": "                NodeRedFirewallListMenu(),\n            ),\n            network_lists_menu_item(),\n            c_menu_title_label(",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/menu.py",
+      "old": "from .menu_managed_user_profiles import HubManagedUserProfilesMenu",
+      "new": "from .menu_managed_user_profiles import HubManagedUserProfilesMenu\nfrom libs.app.menu_network_lists import network_lists_menu_item",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/menu.py",
+      "old": "            c_menu_item(\n                text_color(TXT_HUB_MANAGED_PROFILE_MENU, en_color.BRIGHT_CYAN),",
+      "new": "            network_lists_menu_item(),\n            c_menu_item(\n                text_color(TXT_HUB_MANAGED_PROFILE_MENU, en_color.BRIGHT_CYAN),",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/menuBoss.py",
+      "old": "from libs.app.settings_menu import SettingsPackageMenu",
+      "new": "from libs.app.settings_menu import SettingsPackageMenu\nfrom libs.app.menu_network_lists import network_lists_menu_item",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/menuBoss.py",
+      "old": "        other_items.extend([\n            c_menu_item(",
+      "new": "        other_items.extend([\n            network_lists_menu_item(),\n            c_menu_item(",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu.py",
+      "old": "from .menu_admin_security import menu_admin_security",
+      "new": "from .menu_admin_security import menu_admin_security\nfrom libs.app.menu_network_lists import network_lists_menu_item",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu.py",
+      "old": "            c_menu_item(TXT_ADMIN_MENU, \"sec\", menu_admin_security()),\n            None,",
+      "new": "            c_menu_item(TXT_ADMIN_MENU, \"sec\", menu_admin_security()),\n            network_lists_menu_item(),\n            None,",
+      "expected": 1
+    }
+  ]
+}
