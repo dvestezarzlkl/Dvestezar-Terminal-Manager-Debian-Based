@@ -23,7 +23,7 @@ from libs.app.user_access_profiles import (
     LocalAccessProfile, LocalProfileError, SMB_ONLY,
     profile_record, save_profile, valid_username,
 )
-from .user_access_policy import _reload_sshd, _run
+from .user_access_policy import UserAccessPolicyError, _reload_sshd, _run
 
 PRIVILEGED_GROUPS = frozenset({
     "root", "sudo", "wheel", "admin", "docker", "lxd", "disk", "shadow",
@@ -129,8 +129,11 @@ def _ordinary(username: str):
         raise LocalProfileError("Cannot change the current administrative login profile.")
     if effective_sudo(username) is not False:
         raise LocalProfileError("Remove or verify effective sudo privileges first.")
-    if PRIVILEGED_GROUPS.intersection(get_user_groups(username)):
-        raise LocalProfileError("Remove privileged group memberships first.")
+    try:
+        if PRIVILEGED_GROUPS.intersection(get_user_groups(username)):
+            raise LocalProfileError("Remove privileged group memberships first.")
+    except SystemUserGroupError as exc:
+        raise LocalProfileError("Cannot verify Unix group membership.") from exc
     return entry
 
 
@@ -170,7 +173,7 @@ def health(username: str, record: LocalAccessProfile | None = None) -> tuple[str
         if not ssh_denied(username):
             errors.append("Effective SSH deny is missing or changed.")
         return tuple(errors)
-    except (LocalProfileError, SystemUserGroupError, sshd.SshdConfigError, OSError):
+    except (LocalProfileError, SystemUserGroupError, sshd.SshdConfigError, UserAccessPolicyError, OSError):
         return ("Cannot verify effective SMB-only restrictions.",)
 
 
@@ -206,7 +209,7 @@ def enable_smb_only(username: str, *, allow_absent: bool = False) -> LocalAccess
                 raise LocalProfileError(" ".join(errors))
             save_profile(username, active, expected=pending)
             return active
-        except (LocalProfileError, OSError, SystemUserGroupError, sshd.SshdConfigError) as exc:
+        except (LocalProfileError, OSError, SystemUserGroupError, sshd.SshdConfigError, UserAccessPolicyError) as exc:
             raise LocalProfileError("SMB-only profile incomplete; repair required. " + str(exc)) from None
 
 

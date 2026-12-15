@@ -145,6 +145,9 @@ class menu_user_totp(ssh_menu):
 
     def initialize(self, selItem: c_menu_item) -> None | onSelReturn:
         username = self._user()
+        from libs.app.user_access_profiles import terminal_restricted
+        if terminal_restricted(username):
+            return onSelReturn().errRet("SMB-only profile prohibits terminal access changes.")
         if not confirm(TXT_TOTP_INIT_CONFIRM.format(user=username)):
             return None
         cls()

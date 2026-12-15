@@ -71,6 +71,11 @@ class ManagedProfileControl:
 
     def field_locked(self, field: str) -> bool:
         field_name = str(field or "").strip()
+        from libs.app.user_access_profiles import terminal_restricted
+        if terminal_restricted(self.username) and field_name in (
+            (MANAGED_IDENTITY_FIELDS - {FIELD_GROUPS}) | {FIELD_PASSWORD_SECRET, FIELD_TOTP_SECRET}
+        ):
+            return True
         if field_name in KEEP_LOCAL_FIELDS:
             return False
         return self.authoritative and field_name in MANAGED_IDENTITY_FIELDS

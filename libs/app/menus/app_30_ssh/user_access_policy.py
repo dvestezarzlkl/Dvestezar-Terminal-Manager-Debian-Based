@@ -419,6 +419,9 @@ def save_policy(
     paths: UserAccessPolicyPaths = UserAccessPolicyPaths(),
 ) -> None:
     name = _validate_username(username)
+    from libs.app.user_access_profiles import terminal_restricted
+    if terminal_restricted(name):
+        raise UserAccessPolicyError("SMB-only profile prohibits terminal access changes.")
     normalized = normalize_policy(policy)
     path = desired_path(name, paths)
     payload = json.dumps(
@@ -1347,6 +1350,9 @@ def apply_policy(
     env: Mapping[str, str] | None = None,
 ) -> ApplyResult:
     name = _validate_username(username)
+    from libs.app.user_access_profiles import terminal_restricted
+    if terminal_restricted(name):
+        raise UserAccessPolicyError("SMB-only profile prohibits terminal access changes.")
     normalized = validate_desired(name, policy)
 
     if normalized.password_totp:

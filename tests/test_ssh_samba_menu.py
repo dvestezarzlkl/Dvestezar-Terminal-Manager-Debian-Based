@@ -21,7 +21,7 @@ class SambaUserMenuTests(unittest.TestCase):
         with (
             patch.object(ui.samba, "inspect_account", return_value=self.absent),
             patch.object(ui, "_ownership_reason", return_value=""),
-            patch.object(ui, "_select_sync", return_value=True),
+            patch.object(ui, "_select_create_mode", return_value="both"),
             patch.object(ui, "_uid", return_value=1001),
             patch.object(ui.sshMng, "createSysUser", side_effect=create_flow),
             patch.object(ui, "_perform", side_effect=ui.samba.SambaPassdbError("fixture failure")) as perform,
@@ -116,7 +116,7 @@ class SambaUserMenuTests(unittest.TestCase):
         with patch.object(ui, "_ownership_reason", return_value=""), patch.object(screen, "_setAppHeader"):
             for state, choices in [
                 (self.absent, ["a"]),
-                (self.present, ["p", "d"]),
+                (self.present, ["p", "s", "d"]),
                 (ui.samba.AccountStatus(ui.samba.UNKNOWN), []),
             ]:
                 with patch.object(ui.samba, "inspect_account", return_value=state):

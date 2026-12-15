@@ -5,6 +5,10 @@ loadLng()
 from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label,onSelReturn
 from .ssh_menu import ssh_menu,getSshManager,sshMenu_data
 from .menu_user_edit import menu_user_edit
+from .menu_user_smb_only import menu_user_smb_only
+from .user_smb_profile import profile_table_label
+from libs.app.user_access_profiles import LocalProfileError, load_profiles
+from libs.JBLibs import samba_passdb as samba
 from .menu_user_samba import create_system_user
 from .menu_user_groups import (
     group_summary_or_none, primary_group_name_label, supplementary_count_label,
@@ -23,7 +27,7 @@ _HUB_PROVIDER_KEY_ = HUB_PROVIDER_KEY
 
 # ******* SSH    MANAGER   MENU    *******
 class menu (ssh_menu):
-    _VERSION_: str = "1.5.6"
+    _VERSION_: str = "1.5.7"
 
     choiceBack=None
     choiceQuit=None
@@ -50,14 +54,20 @@ class menu (ssh_menu):
         
         columns = (
             TXT_USER_TABLE_USER, TXT_USER_TABLE_PRIMARY, TXT_USER_TABLE_GROUPS,
-            TXT_USER_TABLE_SUDO, TXT_USER_TABLE_MANAGED, TXT_USER_TABLE_AUTH,
+            TXT_SMB_PROFILE_LABEL, TXT_USER_TABLE_SUDO, TXT_USER_TABLE_MANAGED, TXT_USER_TABLE_AUTH,
         )
         rows = []
+        try:
+            profiles = load_profiles()
+        except LocalProfileError:
+            profiles = None
+        backend, samba_uids = samba.list_account_uids()
         for ux in u:
             groups = group_summary_or_none(ux.userName)
             name = ux.userName if ux.userName.isprintable() else repr(ux.userName)
             rows.append((ux, (
                 name, primary_group_name_label(groups), supplementary_count_label(groups),
+                profile_table_label(ux.userName, groups.uid if groups else None, profiles, backend, samba_uids),
                 "Y" if ux.hasSudo else "N", str(ux.keyCount),
                 str(authorized_key_count(ux.userName)),
             )))
@@ -71,7 +81,7 @@ class menu (ssh_menu):
 
         def table_row(cells):
             return " | ".join(
-                value.ljust(widths[i]) if i < 2 else value.rjust(widths[i])
+                value.ljust(widths[i]) if i in (0, 1, 3) else value.rjust(widths[i])
                 for i, value in enumerate(cells)
             )
 
@@ -82,8 +92,9 @@ class menu (ssh_menu):
                 c_menu_item(text_color("-" * len(header), color=en_color.BRIGHT_BLACK)),
             ])
             for idx, (ux, cells) in enumerate(rows):
+                restricted = ux.userName != "root" and (profiles is None or ux.userName in profiles)
                 self.menu.append(c_menu_item(
-                    table_row(cells), str(idx), menu_user_edit(),
+                    table_row(cells), str(idx), menu_user_smb_only() if restricted else menu_user_edit(),
                     data=sshMenu_data(ux),
                 ))
             self.menu.append(c_menu_item(

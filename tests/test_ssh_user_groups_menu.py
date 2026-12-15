@@ -72,15 +72,18 @@ class UserGroupsMenuTests(unittest.TestCase):
             ssh_main, "authorized_key_count", side_effect=[2, 123, 0],
         ), patch.object(
             ssh_main, "group_summary_or_none", side_effect=[self.before, other, None],
+        ), patch.object(ssh_main, "load_profiles", return_value={}), patch.object(
+            ssh_main.samba, "list_account_uids",
+            return_value=(SimpleNamespace(state=ssh_main.samba.AVAILABLE), {}),
         ), patch.object(screen, "_setAppHeader"):
             screen.onShowMenu()
         rows = [item for item in screen.menu
                 if getattr(item, "choice", "") in ("0", "1", "2")]
         self.assertEqual(len(rows), 3)
         expected = [
-            ["alice", "alice", "1", "N", "1", "2"],
-            [users[1].userName, other.primary_name, "13", "Y", "12", "123"],
-            ["unknown", "?", "?", "N", "0", "0"],
+            ["alice", "alice", "1", "UNIX", "N", "1", "2"],
+            [users[1].userName, other.primary_name, "13", "UNIX", "Y", "12", "123"],
+            ["unknown", "?", "?", "UNIX ?", "N", "0", "0"],
         ]
         positions = [i for i, char in enumerate(rows[0].label) if char == "|"]
         for row, user, cells in zip(rows, users, expected):
