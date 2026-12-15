@@ -577,6 +577,41 @@ class FirewallApplyTransactionTests(unittest.TestCase):
             self.assertFalse(paths.backups.exists())
             self.assertEqual(paths.before4.read_text(encoding="utf-8"), original)
 
+    def test_activation_rechecks_native_ssh_rule_after_dry_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            original = paths.before4.read_text(encoding="utf-8")
+            native = "*filter\n-A ufw-user-input -p tcp --dport 12345 -j ACCEPT\nCOMMIT\n"
+            paths.user4.write_text(native, encoding="utf-8")
+            calls = []
+
+            def runner(args, **kwargs):
+                calls.append(list(args))
+                if args[-4:] == ["/usr/bin/ufw", "--dry-run", "--force", "enable"]:
+                    paths.user4.write_text("*filter\nCOMMIT\n", encoding="utf-8")
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            with patch.object(
+                firewall_apply, "get_ssh_ports", return_value=(12345,),
+            ), patch.object(
+                firewall_apply, "current_session_info",
+                return_value=SimpleNamespace(ssh_connection=""),
+            ), patch.object(
+                firewall_apply, "_binary", side_effect=lambda name: f"/usr/bin/{name}",
+            ), patch.object(
+                firewall_apply, "inspect_ufw_service",
+                return_value=SimpleNamespace(detected=True, status="inactive"),
+            ), patch.object(
+                firewall_apply.os, "fchown", return_value=None,
+            ):
+                with self.assertRaisesRegex(FirewallApplyError, "12345"):
+                    apply_local_config(
+                        config(), acknowledge=lambda *args: True,
+                        paths=paths, runner=runner,
+                    )
+            self.assertFalse(any(call[-3:] == ["/usr/bin/ufw", "--force", "enable"] for call in calls))
+            self.assertEqual(paths.before4.read_text(encoding="utf-8"), original)
+
     def test_activation_managed_and_native_ssh_ports_require_current_source(self):
         from libs.app.menus.app_40_firewall.apply import inspect_activation_ssh
 
