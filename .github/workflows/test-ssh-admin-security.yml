@@ -3,6 +3,7 @@ name: Test SSH administrator security
 on:
   pull_request:
     paths:
+      - "release.json"
       - "libs/JBLibs"
       - "libs/app/network_lists.py"
       - "libs/app/network_lists_sync.py"
@@ -112,7 +113,11 @@ jobs:
           cfg = Path("libs/app/cfg.py").read_text(encoding="utf-8")
           menu = Path("libs/app/menus/app_30_ssh/menu.py").read_text(encoding="utf-8")
           jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert re.search(r'^VERSION = "2.25.9"$', cfg, re.M)
+          assert re.search(r'^VERSION = "2\.26\.0"
+          assert re.search(r'_VERSION_: str = "1.5.0"', menu)
+          assert re.search(r'^__version__ = "1.2.63"$', jblibs, re.M)
+          PY
+, cfg, re.M)
           assert re.search(r'_VERSION_: str = "1.5.0"', menu)
           assert re.search(r'^__version__ = "1.2.63"$', jblibs, re.M)
           PY
