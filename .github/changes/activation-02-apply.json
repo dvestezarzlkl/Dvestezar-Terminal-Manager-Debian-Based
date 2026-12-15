@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "commit_message": "Enforce first-enable SSH preflight inside the guarded UFW transaction",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_40_firewall/apply.py",
+      "old": "from libs.app.runtime_lock import touch_runtime_operation",
+      "new": "from libs.app.runtime_lock import touch_runtime_operation\nfrom libs.JBLibs.ssh_security import get_ssh_ports\nfrom libs.JBLibs.session_ack import current_session_info",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/apply.py",
+      "old": "    managed_change_requires_ssh_ack,\n    native_rule_requires_ssh_ack,",
+      "new": "    managed_change_requires_ssh_ack,\n    missing_activation_ssh_ports,\n    native_rule_requires_ssh_ack,",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/apply.py",
+      "old": "    user6: Path = Path(\"/etc/ufw/user6.rules\")",
+      "new": "    user6: Path = Path(\"/etc/ufw/user6.rules\")\n    defaults: Path = Path(\"/etc/default/ufw\")",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/apply.py",
+      "old": "def inspect_local_config(\n",
+      "new": "@dataclass(frozen=True)\nclass _ActivationSshSnapshot:\n    native4: str | None\n    native6: str | None\n    defaults: str | None\n    ports: tuple[int, ...]\n    current: SshManagementPath | None\n\n\ndef _activation_ssh_snapshot(\n    plan: ApplyPlan, paths: ApplyPaths,\n) -> _ActivationSshSnapshot:\n    \"\"\"Check first enable without trusting UFW status output while inactive.\"\"\"\n    ports = tuple(sorted(set(get_ssh_ports())))\n    if not ports:\n        raise FirewallApplyError(\n            \"Cannot activate UFW: effective SSH listen ports could not be resolved.\"\n        )\n    session = current_session_info()\n    current = current_ssh_path({\"SSH_CONNECTION\": session.ssh_connection})\n    if session.ssh_connection and current is None:\n        raise FirewallApplyError(\n            \"Cannot activate UFW: current SSH management path is invalid.\"\n        )\n    native4 = _read_regular(paths.user4, required=False)\n    native6 = _read_regular(paths.user6, required=False)\n    defaults = _read_regular(paths.defaults, required=False)\n    ipv6_values = re.findall(\n        r\"(?m)^[ \\t]*IPV6[ \\t]*=[ \\t]*([^#\\r\\n]+)\", defaults or \"\"\n    )\n    ipv6_enabled = (\n        len(ipv6_values) == 1\n        and ipv6_values[0].strip().strip(\"\\\"'\").lower() == \"yes\"\n    )\n    missing = missing_activation_ssh_ports(\n        ports,\n        ipv4=(plan.ipv4.content, native4 or \"\"),\n        ipv6=(plan.ipv6.content, native6 or \"\")\n        if ipv6_enabled and plan.ipv6 is not None else (),\n        current=current,\n    )\n    if missing:\n        raise FirewallApplyError(\n            \"Cannot activate UFW: missing explicit inbound TCP allow \"\n            \"for SSH port(s) \" + \", \".join(str(port) for port in missing)\n            + \" in managed/native rules (including current source/family \"\n            \"when available).\"\n        )\n    return _ActivationSshSnapshot(native4, native6, defaults, ports, current)\n\n\ndef inspect_activation_ssh(\n    config: FirewallConfig, *, paths: ApplyPaths = ApplyPaths(),\n) -> None:\n    \"\"\"Read-only preflight shared by the inactive menu and guarded Apply.\"\"\"\n    before4 = _read_regular(paths.before4, required=True)\n    before6 = _read_regular(paths.before6, required=False)\n    assert before4 is not None\n    plan = build_apply_plan(config, before4=before4, before6=before6)\n    _activation_ssh_snapshot(plan, paths)\n\n\ndef _assert_activation_ssh_unchanged(\n    snapshot: _ActivationSshSnapshot, plan: ApplyPlan, paths: ApplyPaths,\n) -> None:\n    if _activation_ssh_snapshot(plan, paths) != snapshot:\n        raise FirewallApplyError(\n            \"SSH port definitions or native UFW rules changed concurrently; \"\n            \"review the activation again.\"\n        )\n\n\ndef inspect_local_config(\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/apply.py",
+      "old": "    if was_active and not plan.changed:\n        return ApplyResult(\"NO_CHANGE\", False, False)\n",
+      "new": "    if was_active and not plan.changed:\n        return ApplyResult(\"NO_CHANGE\", False, False)\n\n    activation_snapshot = (\n        None if was_active else _activation_ssh_snapshot(plan, paths)\n    )\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/apply.py",
+      "old": "        if require_ack:\n            token = create_pending_ack(\n                paths.pending_ack,\n                expires_at=rollback_expires_at,\n                rollback_unit=unit,\n            )\n\n        if plan.ipv4.changed:",
+      "new": "        if activation_snapshot is not None:\n            _assert_activation_ssh_unchanged(activation_snapshot, plan, paths)\n\n        if require_ack:\n            token = create_pending_ack(\n                paths.pending_ack,\n                expires_at=rollback_expires_at,\n                rollback_unit=unit,\n            )\n\n        if plan.ipv4.changed:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/apply.py",
+      "old": "        touch_runtime_operation()\n        mutation_started = True\n        runner(\n            [ufw, \"reload\"] if was_active else [ufw, \"--force\", \"enable\"],",
+      "new": "        touch_runtime_operation()\n        if activation_snapshot is not None:\n            # Native rules and SSH config must still match the approved\n            # preflight. Check the actual staged files before live enable.\n            _assert_activation_ssh_unchanged(activation_snapshot, plan, paths)\n            _assert_source_unchanged(paths.before4, plan.ipv4.content)\n            if plan.ipv6 is not None:\n                _assert_source_unchanged(paths.before6, plan.ipv6.content)\n        mutation_started = True\n        runner(\n            [ufw, \"reload\"] if was_active else [ufw, \"--force\", \"enable\"],",
+      "expected": 1
+    }
+  ]
+}
