@@ -3,7 +3,9 @@ from libs.JBLibs.helper import loadLng
 loadLng()
 
 from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label,onSelReturn
-from .ssh_menu import ssh_menu,sshMenu_data
+from .ssh_menu import sshMenu_data
+from .menu_user_base import menu_user_base
+from libs.app.user_access_profiles import terminal_restricted
 from .menu_user_key_edit import menu_user_key_edit
 from .menu_user_authorized_keys import menu_user_authorized_keys
 from .menu_user_login_history import (
@@ -51,11 +53,13 @@ _MENU_NAME_:str = TXT_MAIN_NAME
 # cspell:ignore dialout,usermod,tty,uart
 
 # ******* SSH    MANAGER   MENU    *******
-class menu_user_edit (ssh_menu):
+class menu_user_edit (menu_user_base):
     def _managed_control(self):
         return managed_profile_control(self._mData.selectedUser.userName)
 
     def _managed_guard(self, field: str):
+        if terminal_restricted(self._mData.selectedUser.userName):
+            return TXT_SMB_PROFILE_TERMINAL_BLOCKED
         control = self._managed_control()
         if not control.field_locked(field):
             return None
@@ -75,6 +79,10 @@ class menu_user_edit (ssh_menu):
         
         self._mData.selectedUser.refresh()
         username=self._mData.selectedUser.userName
+        if terminal_restricted(username):
+            self._profile_changed = True
+            self.menu = [c_menu_item(TXT_SMB_PROFILE_CHANGED)]
+            return
         managed_key_count=self._mData.selectedUser.keyCount
         active_key_count=authorized_key_count(username)
         managed_control=self._managed_control()
@@ -196,13 +204,7 @@ class menu_user_edit (ssh_menu):
                 count=LOGIN_HISTORY_LIMIT,
             ),
         ))
-        self.menu.append(c_menu_item(
-            TXT_GROUPS_MENU,
-            "groups",
-            menu_user_groups(),
-            data=self._mData,
-            atRight=supplementary_count_label(groups),
-        ))
+        self.menu.append(self._group_item(groups))
         if username != "root":
             self.menu.append(c_menu_item(
                 TXT_IDENTITY_TEMPLATE_MENU,
@@ -313,16 +315,10 @@ class menu_user_edit (ssh_menu):
             atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_AUTHORIZED_KEYS) else ""),
         ))
         if not is_root:
-            self.menu.append(c_menu_item(
-                text_color(TXT_MENU2_TITLE_08, color=en_color.RED),
-                "d",
-                self.deleteUser
-            ))
+            self.menu.append(self._delete_item())
+            self.menu.append(self._profile_item())
         self.menu.append(c_menu_item(TXT_MENU2_TITLE_09, "p", self.pwdUser))
-        self.menu.append(c_menu_item(
-            TXT_SAMBA_MENU, "smb", menu_user_samba(), data=self._mData,
-            atRight=samba_status_label(username),
-        ))
+        self.menu.append(self._samba_item())
         if unix_pwd_state.locked is True:
             self.menu.append(c_menu_item(
                 text_color(TXT_USER_PWD_UNLOCK, color=en_color.YELLOW),
@@ -349,7 +345,7 @@ class menu_user_edit (ssh_menu):
                 text_color(TXT_USER_PWD_NO_HASH, color=en_color.BRIGHT_BLACK)
             ))
         self.menu.extend([
-            c_menu_item(TXT_MENU2_TITLE_42, "mail", self.setUserMail),
+            self._mail_item(),
             c_menu_item(
                 text_color(TXT_MENU2_TITLE_10, color=en_color.YELLOW),
                 "u",
@@ -373,27 +369,6 @@ class menu_user_edit (ssh_menu):
             print(TXT_MENU2_TITLE_54.format(error=error))
         else:
             print(TXT_MENU2_TITLE_53.format(user=username))
-        anyKey()
-        return None
-
-    def setUserMail(self,selItem:c_menu_item) -> onSelReturn:
-        username=self._mData.selectedUser.userName
-        current=user_contact.get_user_email(username) or TXT_MENU2_TITLE_41
-        value=get_input(
-            TXT_MENU2_TITLE_43,
-            accept_empty=True,
-            rgx=lambda x: x == "" or mail_hlp.is_valid_mail_address(x),
-            clearScreen=True,
-            errTx=TXT_MENU2_TITLE_45,
-            titleNote=TXT_MENU2_TITLE_44.format(mail=current),
-        )
-        if value is None:
-            return None
-        ok,error=user_contact.set_user_email(username,value)
-        if not ok:
-            return error
-        cls()
-        print(TXT_MENU2_TITLE_46 if value else TXT_MENU2_TITLE_47)
         anyKey()
         return None
 
@@ -485,6 +460,8 @@ class menu_user_edit (ssh_menu):
         """
         Delete a key.
         """
+        if (blocked:=self._managed_guard(FIELD_AUTHORIZED_KEYS)):
+            return blocked
         x=self._selectedItem
         if x is None:
             return "Select a key first"
@@ -500,27 +477,12 @@ class menu_user_edit (ssh_menu):
             return None
         return None
             
-    def deleteUser(self,selItem:c_menu_item) -> onSelReturn:
-        """Confirmed backup, Samba identity cleanup and verified Unix removal."""
-        username = self._mData.selectedUser.userName
-        if username == "root":
-            return TXT_ROOT_PROTECTED
-        error = delete_system_user(username)
-        if error:
-            return error
-        # A cancelled confirmation must not close the still-existing user menu.
-        import pwd
-        try:
-            pwd.getpwnam(username)
-        except KeyError:
-            return onSelReturn(endMenu=True)
-        return None
-
-
     def pwdUser(self,selItem:c_menu_item) -> onSelReturn:
         """
         Change user password.
         """
+        if terminal_restricted(self._mData.selectedUser.userName):
+            return TXT_SMB_PROFILE_TERMINAL_BLOCKED
         return change_system_password(self._mData.selectedUser.userName)
     
     def lockUserPassword(self,selItem:c_menu_item) -> onSelReturn:
@@ -558,6 +520,8 @@ class menu_user_edit (ssh_menu):
         Update user SSH directory.
         """
         cls()
+        if terminal_restricted(self._mData.selectedUser.userName):
+            return TXT_SMB_PROFILE_TERMINAL_BLOCKED
         print(TXT_MENU2_TITLE_14)
         from libs.JBLibs.systemUserManager import sshMng
         x=sshMng.repairSshFile(self._mData.selectedUser.userName)

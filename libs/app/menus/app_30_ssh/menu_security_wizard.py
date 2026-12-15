@@ -547,6 +547,9 @@ def _print_user_plan(username: str, plan) -> None:
 
 
 def _configure_user(username: str, profile: str):
+    from libs.app.user_access_profiles import terminal_restricted
+    if terminal_restricted(username):
+        raise SecurityWizardError("SMB-only profile prohibits terminal access changes.")
     current = load_user_policy(username)
     state = _admin_state(username)
     managed_totp = managed_user_enabled(username)

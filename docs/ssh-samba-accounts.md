@@ -1,21 +1,36 @@
 # Local system-user Samba accounts
 
-SysApps 2.26.6, SSH Manager 1.5.6, JBLibs 1.2.67 (Redmine #3842).
+SysApps 2.26.7, SSH Manager 1.5.7, JBLibs 1.2.68 (Redmine #3842).
 
-Open SSH Manager, select a system user and open the Samba account (smb) submenu. States: ABSENT, PRESENT, DISABLED, UNAVAILABLE (no server), UNSUPPORTED (not a supported local standalone backend or global Unix password sync enabled), UNKNOWN (query/tool/identity error). PROTECTED identifies root and the app-owned SFTP service account. Ordinary local account creation and password changes offer Unix only or an explicit combined mode when supported; cancel changes nothing. A password is entered once and sent via stdin, never stored, exported, logged or sent to Hub. A disabled Samba account remains disabled; a locked Unix password remains locked. A Samba-only change does not change the Unix password. Two-backend changes can partially succeed; the error explains what changed, and retries are manual.
+## Account profiles
 
-Supported local standalone Samba with tdbsam/smbpasswd and unix password sync disabled. No AD/LDAP/member-server mutation; no global configuration edits or service restart. SFTP-managed accounts, UID0 and authoritative Hub ownership are protected. No automatic share/ACL changes. Removing the Samba identity alone leaves Unix and existing files intact; established SMB connections may persist until disconnected. Unix deletion through SSH Manager uses its existing confirmation flow, standard /home/user backup and verified userdel; no removal if backup or passdb verification fails. Nonstandard/symlinked home deletion is deliberately blocked in this path. Samba deletion precedes Unix deletion to avoid an orphan; Unix failure after Samba removal is reported, not automatically compensated with an unknown password.
+The main SSH Manager table displays Profile:
+
+- UNIX: ordinary Unix identity without a known Samba account.
+- UNIX+SMB: ordinary Unix identity with a matching local Samba account.
+- SMB ONLY: explicit restriction profile, ordinary UID/GID and home retained for Samba shares and ACLs. Terminal actions are absent, shell is nologin, Unix password is locked, and an independent managed sshd DenyUsers rule denies SSH (including SSH file transfer). The ordinary Unix group editor is shared by both account menus. Primary group and supplementary ACL groups remain editable subject to ownership/privilege checks.
+- SMB ONLY !: incomplete transition or observed restriction/passdb drift; use the explicit repair action. PROFILE ? or UNIX ? indicates unknown metadata/inventory, not confirmed absence.
+
+Choose UNIX, UNIX+SMB or SMB ONLY during user creation when the local backend is supported. For existing accounts, Profile explicitly restricts or repairs the account; returning to ordinary access is separately confirmed and retains the locked Unix password. Existing SSH keys and per-user policies are preserved, not re-created. Active user processes prevent a profile transition; disconnect existing sessions/backup jobs first. An incomplete transition keeps the restriction intent. Do not manually delete the root-managed registry to unlock a user.
+
+The host-bound local registry is /etc/jb_sys_apps/local_user_access_profiles.json (0600). It records username, UID, transition state and previous shell; no credential. Missing or unreadable identity/profile information is handled conservatively. SSH config changes use the shared managed config backend, verify effective settings and preserve root settings; existing SSH daemon sessions are not killed.
+
+## Passwords and deletion
+
+Open the smb submenu. It shows account/backend state, server role and global Unix password sync. States: ABSENT, PRESENT, DISABLED, UNAVAILABLE, UNSUPPORTED, UNKNOWN, PROTECTED. Local standalone tdbsam/smbpasswd is supported with either global Unix password sync setting. Root-local passdb commands do not update Unix shadow or modify Samba configuration. Choose Samba password only or the explicit combined Unix + Samba action. A password is entered once, passed via stdin and never stored, exported, logged or sent to Hub. Unix lock is retained, disabled Samba state preserved. A two-backend change can partially succeed; retries are manual. An external SMB password change with global sync enabled may alter Unix shadow; independent SSH denial and nologin remain, and the next profile check reports drift.
+
+UID0, authoritative Hub identities and SFTP-managed accounts/service credentials are protected. Group editing is explicit, never automatically edits share ACLs; a primary group change can change file ownership in the home. Privileged group choices are excluded for SMB-only accounts, and newly granted or unverifiable sudo triggers membership rollback attempts and a diagnostic. Removing only Samba leaves the Unix identity, files and profile intact. Confirmed Unix deletion uses the existing verified backup and passdb cleanup before userdel; profile and owned SSH denial are removed only after verified Unix deletion. Nonstandard/symlinked home deletion remains deliberately blocked.
 
 ## Runtime acceptance
 
-Use an isolated normal non-sudo account on a test/backup host with a supported local Samba server. No production account is required for testing:
-1. Create Unix only; Samba state ABSENT. Create Samba identity in submenu; verify PRESENT and local access against a preconfigured share.
-2. Change Samba password alone; confirm Unix password/lock unchanged. Change Unix password with combined mode; both new credentials should work where permitted, old ones should not. Repeat with locked Unix password and confirm lock retained.
-3. Delete Samba account alone; Unix remains. Recreate, then delete test Unix user with explicit backup and Samba cleanup; verify both identities are absent. Use the existing confirmation path, never delete an account holding important data. Cancel or unsupported state must not mutate Samba.
-4. If Samba is absent, Unix-only management remains available.
+Use an isolated ordinary non-sudo account on a test/backup host with local Samba:
 
-The isolated library CI uses a real disposable standalone Samba tdbsam fixture. Runtime target acceptance remains a separate step.
+1. Create each of the three profiles; verify the user table, ordinary home and expected account menu.
+2. SMB ONLY: check nologin, locked Unix password and actual denied SSH authentication; check access to an existing Samba share using a client. Edit primary and supplementary ACL groups; verify membership and access. Reconnect SMB after group changes.
+3. Change only Samba password; verify Unix state unchanged. Change both explicitly, verify the Unix lock and Samba access. Exercise global sync both on and off without changing server-wide configuration from SysApps.
+4. Explicitly return to ordinary profile; Unix password stays locked. Convert back after disconnecting active processes. Confirm the profile-specific detail menu changes.
+5. On disposable accounts only, test Samba-only removal and complete Unix removal with backup. Unknown backend, stale profile and protected identities must not trigger unsafe mutations.
 
-## Read-only diagnostics when Samba is unavailable or unsupported
+The library CI uses disposable real Samba fixtures with both sync settings. Target runtime acceptance is separate.
 
-Check `command -v smbd pdbedit smbpasswd testparm`, `sudo testparm -s --parameter-name='server role'`, `sudo testparm -s --parameter-name='passdb backend'` and `sudo testparm -s --parameter-name='unix password sync'`. These settings are not changed by SysApps. Do not use a hash-export command to diagnose the account. `sudo pdbedit -L` is sufficient to verify presence without exposing password hashes. If Unix password sync is enabled, this implementation intentionally refuses the Samba mutation rather than risk a second Unix password change or loss of the lock state. Do not blindly change the server-wide setting merely to enable this menu.
+Read-only diagnostics: command -v smbd pdbedit smbpasswd testparm; sudo testparm -s --parameter-name='server role'; sudo testparm -s --parameter-name='passdb backend'; sudo testparm -s --parameter-name='unix password sync'; sudo pdbedit -L. Never export password hashes for diagnostics.

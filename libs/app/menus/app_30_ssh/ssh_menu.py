@@ -22,6 +22,7 @@ class ssh_menu(menuX):
     titleDisableSSLStatus:bool = True
     titleShowMyIP:bool = True
     titleShowTime:bool = True
+    titleShowSshPort:bool = True
 
     def _setAppHeader(
         self,
@@ -35,7 +36,7 @@ class ssh_menu(menuX):
     ) -> None:
         items = c_menu_block_items([
             (TXT_SSH_PORT, ssh_port_label()),
-        ])
+        ] if self.titleShowSshPort else [])
         if subItems:
             items.extend(subItems)
         return super()._setAppHeader(

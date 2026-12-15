@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.7
+
+- ADD #3842: SSH Manager 1.5.7 / JBLibs 1.2.68: UNIX, UNIX+SMB and persistent SMB ONLY profiles. SMB-only accounts retain their ordinary UID/GID, home and ACL groups, but have a nologin shell, locked Unix password and independent managed SSH denial. Common account actions (group editing, Samba, contact, profile transition and confirmed removal) live in a base menu with separate terminal and SMB-only siblings. Explicit transitions verify identity, permissions and SSH configuration; incomplete profiles remain restricted and visibly marked.
+- FIX Samba passdb supports root-local operations with global unix password sync enabled or disabled, without changing smb.conf. Samba-only and explicit combined password changes are separate actions. Main user table displays the profile, based on a single passdb inventory plus stored restriction intent; unsafe group changes and terminal identity-template apply are guarded.
+
 ## v2.26.6
 
 - ADD #3842: SSH Manager 1.5.6 / JBLibs 1.2.67: local Samba account status and explicit create/password update/delete for ordinary system users. Unix create/password change can opt in to one entered password for both backends; partial failures are reported, existing Unix lock preserved. Confirmed Unix deletion verifies backup, removes the Samba identity first and verifies userdel; protected or unknown accounts are not modified. No share/ACL/service/config changes, no secret export or Hub migration.

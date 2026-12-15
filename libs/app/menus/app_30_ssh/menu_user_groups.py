@@ -25,6 +25,8 @@ from libs.JBLibs.sftp.glob import BASE_DIR
 from libs.app.managed_user_profile_control import FIELD_GROUPS, managed_profile_control
 from libs.app.runtime_lock import RuntimeLockError, runtime_operation
 from .ssh_menu import ssh_menu
+from .user_smb_profile import PRIVILEGED_GROUPS
+from libs.app.user_access_profiles import LocalProfileError, profile_record, terminal_restricted
 from .totp_manager import PASSWORD_TOTP_GROUP, TOTP_GROUP
 
 
@@ -91,6 +93,12 @@ def group_summary_short(summary: UserGroupSummary | None) -> str:
 def _group_block_reason(summary: UserGroupSummary) -> str:
     if summary.uid == 0:
         return TXT_GROUPS_ROOT_LOCK
+    try:
+        record = profile_record(summary.username)
+        if record is not None and (record.uid != summary.uid or record.state != "active"):
+            return TXT_SMB_PROFILE_UNKNOWN
+    except LocalProfileError:
+        return TXT_SMB_PROFILE_UNKNOWN
     if managed_profile_control(summary.username).field_locked(FIELD_GROUPS):
         return TXT_GROUPS_MANAGED_LOCK
     # SFTP reconciles its own memberships from mountpoint policy. Do not
@@ -123,10 +131,11 @@ def _policy_group(name: str) -> bool:
     return name in _PROTECTED_GROUPS or name.startswith("jb-ssh-")
 
 
-def _protected_group_ids(catalog) -> set[int]:
-    gids = {0, *(group.gr_gid for group in catalog if _policy_group(group.gr_name))}
+def _protected_group_ids(catalog, username: str | None = None) -> set[int]:
+    names = _PROTECTED_GROUPS | (PRIVILEGED_GROUPS if username and terminal_restricted(username) else frozenset())
+    gids = {0, *(group.gr_gid for group in catalog if _policy_group(group.gr_name) or group.gr_name in names)}
     # NSS can resolve a named group even when enumeration omits it.
-    for name in _PROTECTED_GROUPS:
+    for name in names:
         try:
             gids.add(grp.getgrnam(name).gr_gid)
         except KeyError:
@@ -147,7 +156,7 @@ def _editable_group(
 def _group_choices(summary: UserGroupSummary, *, add: bool) -> tuple[tuple[str, int], ...]:
     members = set(summary.supplementary)
     catalog = grp.getgrall()
-    protected_gids = _protected_group_ids(catalog)
+    protected_gids = _protected_group_ids(catalog, summary.username)
     return tuple(sorted({
         (group.gr_name, group.gr_gid)
         for group in catalog
@@ -161,7 +170,7 @@ def _primary_block_reason(summary: UserGroupSummary) -> str:
     if reason:
         return reason
     try:
-        protected = _protected_group_ids(grp.getgrall())
+        protected = _protected_group_ids(grp.getgrall(), summary.username)
         if summary.primary_gid in protected or _policy_group(summary.primary_name):
             return TXT_GROUPS_PRIMARY_PROTECTED
         if sshMng.is_sudoer(summary.username) or effective_sudo(summary.username) is not False:
@@ -173,7 +182,7 @@ def _primary_block_reason(summary: UserGroupSummary) -> str:
 
 def _primary_choices(summary: UserGroupSummary) -> tuple[tuple[str, int], ...]:
     catalog = grp.getgrall()
-    protected = _protected_group_ids(catalog)
+    protected = _protected_group_ids(catalog, summary.username)
     return tuple(sorted({
         (group.gr_name, group.gr_gid) for group in catalog
         if _editable_group(group.gr_name, group.gr_gid, summary, protected)
@@ -270,6 +279,18 @@ class menu_user_groups(ssh_menu):
                 # Custom sudoers group policy may grant new privileges.
                 # Report the changed GID, not a fictional rollback.
                 if effective_sudo(username) is not False:
+                    if terminal_restricted(username):
+                        try:
+                            set_user_primary_group(
+                                username, before.primary_name, expected_uid=before.uid,
+                                expected_gid=gid, expected_target_gid=before.primary_gid,
+                            )
+                            restored = read_group_summary(username)
+                            if restored == before and effective_sudo(username) is False:
+                                return onSelReturn().errRet(TXT_SMB_PROFILE_GROUP_REJECTED)
+                        except (SystemUserGroupError, KeyError, OSError):
+                            pass
+                        return onSelReturn().errRet(TXT_SMB_PROFILE_GROUP_DRIFT)
                     return onSelReturn().errRet(TXT_GROUPS_PRIMARY_ADMIN_REVIEW)
             return onSelReturn().okRet(TXT_GROUPS_PRIMARY_SAVED)
         except (SystemUserGroupError, KeyError, OSError, RuntimeLockError):
@@ -324,7 +345,7 @@ class menu_user_groups(ssh_menu):
                 if reason:
                     return onSelReturn().errRet(reason)
                 group = grp.getgrnam(name)
-                protected_gids = _protected_group_ids(grp.getgrall())
+                protected_gids = _protected_group_ids(grp.getgrall(), username)
                 if group.gr_gid != gid or not _editable_group(
                     name, gid, current, protected_gids,
                 ):
@@ -333,7 +354,19 @@ class menu_user_groups(ssh_menu):
                 if add:
                     if name in expected:
                         return onSelReturn().errRet(TXT_GROUPS_CHANGED)
+                    restricted = terminal_restricted(username)
+                    if restricted and effective_sudo(username) is not False:
+                        return onSelReturn().errRet(TXT_GROUPS_PRIMARY_ADMIN_LOCK)
                     ensure_user_group(username, name)
+                    if restricted and effective_sudo(username) is not False:
+                        self.menuRecycle = True
+                        try:
+                            remove_user_group(username, name)
+                            if read_group_summary(username) == before and effective_sudo(username) is False:
+                                return onSelReturn().errRet(TXT_SMB_PROFILE_GROUP_REJECTED)
+                        except (SystemUserGroupError, KeyError, OSError):
+                            pass
+                        return onSelReturn().errRet(TXT_SMB_PROFILE_GROUP_DRIFT)
                     expected.add(name)
                 else:
                     if name not in expected:

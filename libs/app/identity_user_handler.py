@@ -712,6 +712,9 @@ class IdentityUserHandler:
         resources: ResourceStore,
     ) -> tuple[Change, ...]:
         desired = _desired_identity(operation, resources)
+        from libs.app.user_access_profiles import terminal_restricted
+        if terminal_restricted(desired.username):
+            raise IdentityUserHandlerError("SMB-only identity cannot be changed by a terminal access template.")
         current = _plan_state(desired.username)
         diff = _differences(current, desired)
         return (
@@ -761,7 +764,10 @@ class IdentityUserHandler:
         context,
         resources: ResourceStore,
     ) -> bool:
+        from libs.app.user_access_profiles import terminal_restricted
         if not isinstance(snapshot, _IdentitySnapshot):
+            return False
+        if terminal_restricted(snapshot.state.username):
             return False
         # The snapshot is captured under the executor lock. Require it to still
         # equal the exact state used by Plan before any mutation starts.
@@ -776,6 +782,9 @@ class IdentityUserHandler:
         resources: ResourceStore,
     ) -> None:
         desired = _desired_identity(operation, resources)
+        from libs.app.user_access_profiles import terminal_restricted
+        if terminal_restricted(desired.username):
+            raise IdentityUserHandlerError("SMB-only identity cannot be changed by a terminal access template.")
         before = change.before
         if not isinstance(before, _PlanState):
             raise IdentityUserHandlerError("Invalid identity plan state.")

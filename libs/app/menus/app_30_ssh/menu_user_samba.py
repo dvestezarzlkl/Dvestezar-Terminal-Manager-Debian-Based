@@ -8,12 +8,13 @@ loadLng()
 
 from libs.JBLibs import samba_passdb as samba
 from libs.JBLibs.c_menu import c_menu_item, c_menu_block_items, onSelReturn
-from libs.JBLibs.input import confirm, get_pwd_confirm, select, select_item
+from libs.JBLibs.input import confirm, get_pwd_confirm, get_username, select, select_item
 from libs.JBLibs.systemUserManager import sshMng
 from libs.JBLibs.ssh_security import password_state
 from libs.JBLibs.sftp.glob import BASE_DIR
 from libs.app.managed_user_profile_control import managed_profile_control
 from libs.app.runtime_lock import RuntimeLockError, runtime_operation
+from libs.app.user_access_profiles import LocalProfileError, profile_record, terminal_restricted
 from .ssh_menu import ssh_menu
 
 
@@ -93,21 +94,51 @@ def _perform(username: str, password: str | None, expected: samba.AccountStatus,
         raise ValueError("Unsupported Samba action.")
 
 
+def _select_create_mode():
+    if samba.inspect_backend().state != samba.AVAILABLE:
+        return "unix"
+    result = select(
+        TXT_SAMBA_CREATE_SELECT,
+        [
+            select_item(TXT_SAMBA_UNIX_ONLY, data="unix"),
+            select_item(TXT_SAMBA_UNIX_CREATE, data="both"),
+            select_item(TXT_SMB_PROFILE_CREATE, data="smb-only"),
+        ],
+        title=TXT_SAMBA_MENU, processingText="",
+    ).item
+    return None if result is None else result.data
+
+
 def create_system_user():
-    """Prompt for Unix/Samba once; pass the newly entered password only in memory."""
+    """Choose one account type; never persist the entered password."""
+    mode = _select_create_mode()
+    if mode is None:
+        return None
+    if mode == "smb-only":
+        from .user_smb_profile import create_smb_only
+        username = get_username(TXT_SMB_PROFILE_USERNAME, True)
+        if not username:
+            return None
+        password = get_pwd_confirm()
+        if not password or not confirm(TXT_SAMBA_CONFIRM_CREATE.format(user=username)):
+            return None
+        try:
+            create_smb_only(username, password)
+            return onSelReturn().okRet(TXT_SMB_PROFILE_CREATED)
+        except (LocalProfileError, samba.SambaPassdbError, RuntimeLockError) as exc:
+            return onSelReturn().errRet(str(exc))
     selected = None
 
     def before_create(username):
         nonlocal selected
+        if terminal_restricted(username):
+            return TXT_SMB_PROFILE_CHANGED
         state = samba.inspect_account(username)
         if state.state in (samba.PRESENT, samba.DISABLED):
             return TXT_SAMBA_ORPHAN
-        if state.state != samba.ABSENT or _ownership_reason(username, creating=True):
-            return None
-        choice = _select_sync(TXT_SAMBA_CREATE_SELECT, create=True)
-        if choice is None:
-            return TXT_SAMBA_CANCELLED
-        if choice:
+        if mode == "both":
+            if state.state != samba.ABSENT or _ownership_reason(username, creating=True):
+                return TXT_SAMBA_CHANGED
             selected = state
         return None
 
@@ -122,8 +153,9 @@ def create_system_user():
 
     return sshMng.createSysUser(before_create=before_create, after_password=after_password)
 
-
 def change_system_password(username: str):
+    if terminal_restricted(username):
+        return TXT_SMB_PROFILE_CHANGED
     state = samba.inspect_account(username)
     if state.state not in _EDITABLE or _ownership_reason(username):
         return sshMng.changeSystemUserPwd(username)
@@ -132,6 +164,18 @@ def change_system_password(username: str):
         return None
     if not choice:
         return sshMng.changeSystemUserPwd(username)
+    return change_both_passwords(username, state)
+
+
+def change_both_passwords(username: str, state: samba.AccountStatus):
+    reason = _ownership_reason(username)
+    if reason or state.state not in _EDITABLE:
+        return reason or TXT_SAMBA_CHANGED
+    restricted = terminal_restricted(username)
+    if restricted:
+        from .user_smb_profile import health
+        if health(username):
+            return TXT_SMB_PROFILE_UNKNOWN
     try:
         uid = _uid(username)
         if password_state(username).locked is None:
@@ -149,7 +193,15 @@ def change_system_password(username: str):
             return TXT_SAMBA_PASSWORD_PARTIAL.format(reason=str(exc))
         return None
 
-    return sshMng.changeSystemUserPwd(username, after_password=after_password)
+    with runtime_operation("ssh.samba.password"):
+        if _uid(username) != uid or terminal_restricted(username) != restricted:
+            return TXT_SAMBA_CHANGED
+        try:
+            return sshMng.changeSystemUserPwd(username, after_password=after_password)
+        finally:
+            if restricted and password_state(username).locked is not True:
+                if sshMng.lockSystemUserPwd(username) or password_state(username).locked is not True:
+                    raise LocalProfileError("Unix password lock could not be verified; repair SMB-only profile.")
 
 
 def delete_system_user(username: str):
@@ -160,6 +212,9 @@ def delete_system_user(username: str):
         return reason
     try:
         uid = _uid(username)
+        record = profile_record(username)
+        if record is not None and record.uid != uid:
+            return TXT_SMB_PROFILE_UNKNOWN
         state = samba.inspect_account(username)
         if state.state not in (*_EDITABLE, samba.UNAVAILABLE):
             return TXT_SAMBA_DELETE_UNVERIFIED
@@ -186,8 +241,14 @@ def delete_system_user(username: str):
         )
         if error and removed:
             return TXT_SAMBA_DELETE_PARTIAL.format(reason=error)
+        if not error and record is not None:
+            try:
+                pwd.getpwnam(username)
+            except KeyError:
+                from .user_smb_profile import cleanup_deleted_profile
+                cleanup_deleted_profile(username, uid)
         return error
-    except (samba.SambaPassdbError, RuntimeLockError) as exc:
+    except (samba.SambaPassdbError, RuntimeLockError, LocalProfileError) as exc:
         return str(exc)
 
 
@@ -200,11 +261,14 @@ class menu_user_samba(ssh_menu):
         username = self._mData.selectedUser.userName
         state = samba.inspect_account(username)
         reason = _ownership_reason(username)
+        backend = samba.inspect_backend()
         self._setAppHeader(
             TXT_SAMBA_MENU, "",
             c_menu_block_items([
                 (TXT_SAMBA_STATE, state.state),
-                (TXT_SAMBA_BACKEND, state.backend or "-"),
+                (TXT_SAMBA_BACKEND, state.backend or backend.backend or "-"),
+                (TXT_SAMBA_SERVER_ROLE, backend.role or "-"),
+                (TXT_SAMBA_GLOBAL_SYNC, {True: "yes", False: "no"}.get(backend.unix_password_sync, "-")),
             ]),
             username,
         )
@@ -216,10 +280,13 @@ class menu_user_samba(ssh_menu):
         elif state.state in (samba.PRESENT, samba.DISABLED):
             self.menu.extend([
                 c_menu_item(TXT_SAMBA_UPDATE, "p", self.update),
+                c_menu_item(TXT_SAMBA_UPDATE_BOTH, "s", self.update_both),
                 c_menu_item(TXT_SAMBA_DELETE, "d", self.delete),
             ])
         else:
             self.menu.append(c_menu_item(TXT_SAMBA_UNAVAILABLE))
+        if backend.reason:
+            self.menu.append(c_menu_item(backend.reason))
         self.menu.append(c_menu_item(TXT_SAMBA_LOCAL_NOTE))
 
     def create(self, selItem):
@@ -227,6 +294,19 @@ class menu_user_samba(ssh_menu):
 
     def update(self, selItem):
         return self._action("update")
+
+    def update_both(self, selItem):
+        username = self._mData.selectedUser.userName
+        try:
+            state = samba.inspect_account(username)
+            if state.state not in (samba.PRESENT, samba.DISABLED):
+                return onSelReturn().errRet(TXT_SAMBA_CHANGED)
+            if not confirm(TXT_SAMBA_CONFIRM_BOTH.format(user=username)):
+                return None
+            self.menuRecycle = True
+            return change_both_passwords(username, state)
+        except (samba.SambaPassdbError, LocalProfileError, RuntimeLockError) as exc:
+            return onSelReturn().errRet(str(exc))
 
     def delete(self, selItem):
         return self._action("delete")

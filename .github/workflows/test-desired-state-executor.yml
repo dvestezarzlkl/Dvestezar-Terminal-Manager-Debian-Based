@@ -104,7 +104,7 @@ jobs:
           import json
           from pathlib import Path
           release = json.loads(Path("release.json").read_text(encoding="utf-8"))
-          assert release == {"format": 1, "version": "2.26.6"}
+          assert release == {"format": 1, "version": "2.26.7"}
           jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert '__version__ = "1.2.67"' in jblibs
+          assert '__version__ = "1.2.68"' in jblibs
           PY
