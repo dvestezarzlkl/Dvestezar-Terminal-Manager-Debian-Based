@@ -39,6 +39,7 @@ from .apply import (
     delete_numbered_ufw_rule,
     diagnose_ufw_port,
     disable_ufw,
+    inspect_activation_ssh,
     list_numbered_ufw_rules,
     ufw_app_info,
     ufw_app_list,
@@ -91,7 +92,7 @@ _BEFORE6_RULES = Path("/etc/ufw/before6.rules")
 
 
 class menu(c_menu):
-    _VERSION_ = "0.16.0"
+    _VERSION_ = "0.16.1"
     ESC_is_quit = True
     minMenuWidth = 78
 
@@ -137,6 +138,41 @@ class menu(c_menu):
             TXT_FW_APPLY_STATE_CURRENT,
             en_color.BRIGHT_GREEN,
         )
+
+    def _management_items(self) -> list:
+        return [
+            c_menu_title_label(
+                text_color(TXT_FW_SECTION_MANAGE, en_color.BRIGHT_CYAN)
+            ),
+            c_menu_item(
+                text_color(TXT_FW_EDIT_RULES, en_color.BRIGHT_CYAN),
+                "e",
+                FirewallRulesMenu(),
+            ),
+            c_menu_item(
+                text_color(TXT_FW_NODE_RED_PORTS, en_color.BRIGHT_CYAN),
+                "n",
+                NodeRedFirewallListMenu(),
+            ),
+            network_lists_menu_item(),
+        ]
+
+    def _activation_block_reason(self) -> str:
+        try:
+            local = resolve_local_firewall_config(load_config())
+            central = load_central_policy_update()
+            machine_id = str(
+                getattr(getattr(app_cfg, "machineInfo", None), "machine_id", "")
+                or ""
+            )
+            composed = compose_firewall_policy(local, central, machine_id=machine_id)
+            inspect_activation_ssh(composed.config)
+        except (
+            OSError, UnicodeError, FirewallConfigError, FirewallPolicyError,
+            FirewallCentralPolicyError, FirewallCompositionError, FirewallApplyError,
+        ) as exc:
+            return str(exc)
+        return ""
 
     def onShowMenu(self) -> None:
         title = c_menu_block_items(blockColor=en_color.BRIGHT_CYAN)
@@ -194,12 +230,27 @@ class menu(c_menu):
             ]
             return
         if service.status == "inactive":
-            self.menu = [
+            reason = self._activation_block_reason()
+            self.menu = self._management_items() + [
+                c_menu_title_label(TXT_FW_RUNTIME_SECTION),
                 c_menu_item(
                     text_color(TXT_FW_ACTIVATE, en_color.BRIGHT_RED),
                     "a",
                     self.apply_rules,
+                    enabled=not reason,
+                    atRight=(
+                        TXT_FW_ACTIVATION_BLOCKED.format(reason=reason)
+                        if reason else TXT_FW_ACTIVATION_READY
+                    ),
                 ),
+                c_menu_item(TXT_FW_PENDING_DETAIL, "v", self.preview_pending_changes),
+                c_menu_title_label(TXT_FW_SECTION_INSPECT),
+                c_menu_item(TXT_FW_INSPECT, "i", self.inspect_rules),
+                c_menu_item(TXT_FW_STATUS, "s", self.inspect_status),
+                c_menu_item(TXT_FW_PREVIEW, "p", self.preview_local_config),
+                c_menu_item(TXT_FW_COMPOSE_PREVIEW, "c", self.preview_composed_policy),
+                c_menu_title_label(TXT_FW_SECTION_IMPORT),
+                c_menu_item(TXT_FW_IMPORT_LEGACY, "l", self.import_legacy_config),
             ]
             return
         if service.status != "active":
@@ -211,21 +262,7 @@ class menu(c_menu):
             ]
             return
 
-        self.menu = [
-            c_menu_title_label(
-                text_color(TXT_FW_SECTION_MANAGE, en_color.BRIGHT_CYAN)
-            ),
-            c_menu_item(
-                text_color(TXT_FW_EDIT_RULES, en_color.BRIGHT_CYAN),
-                "e",
-                FirewallRulesMenu(),
-            ),
-            c_menu_item(
-                text_color(TXT_FW_NODE_RED_PORTS, en_color.BRIGHT_CYAN),
-                "n",
-                NodeRedFirewallListMenu(),
-            ),
-            network_lists_menu_item(),
+        self.menu = self._management_items() + [
             c_menu_title_label(
                 text_color(TXT_FW_RUNTIME_SECTION, en_color.BRIGHT_YELLOW)
             ),
@@ -626,6 +663,8 @@ class menu(c_menu):
             compiled, result4, result6 = self._build_preview_for_config(
                 composed.config
             )
+            if service.status == "inactive":
+                inspect_activation_ssh(composed.config)
         except (
             OSError,
             UnicodeError,
@@ -633,6 +672,7 @@ class menu(c_menu):
             FirewallConfigError,
             FirewallCentralPolicyError,
             FirewallCompositionError,
+            FirewallApplyError,
         ) as exc:
             return onSelReturn().errRet(TXT_FW_APPLY_FAIL.format(reason=str(exc)))
 

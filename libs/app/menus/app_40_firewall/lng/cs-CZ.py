@@ -1,4 +1,6 @@
 TXT_FW_MENU = "Firewall Manager (UFW)"
+TXT_FW_ACTIVATION_BLOCKED = "BLOKOVÁNO: {reason}"
+TXT_FW_ACTIVATION_READY = "Kontrola SSH portů OK; chráněný Apply"
 TXT_FW_READ_ONLY = "Lokální pravidla lze editovat; Apply je pouze ruční a chráněný automatickým rollbackem."
 TXT_FW_VERSION = "Verze"
 TXT_FW_INSPECT = "Zkontrolovat bloky v UFW before.rules"

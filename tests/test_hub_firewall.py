@@ -114,7 +114,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
     def test_active_menu_prioritizes_edit_and_explicit_guarded_runtime_actions(self):
         self.assertEqual(firewall_menu._HUB_PROVIDER_KEY_, "ufw")
         self.assertTrue(callable(firewall_menu.hub_collect))
-        self.assertEqual(firewall_menu.menu._VERSION_, "0.16.0")
+        self.assertEqual(firewall_menu.menu._VERSION_, "0.16.1")
         screen = firewall_menu.menu()
         with patch.object(
             firewall_menu,
@@ -220,7 +220,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
             ctx.fnPrefix = kwargs["fnPrefix"]
             header_rows = list(kwargs["header"](ctx))
             self.assertIn(
-                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.16.0"), "c"),
+                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.16.1"), "c"),
                 header_rows,
             )
             self.assertIn(
@@ -252,19 +252,52 @@ class HubFirewallCollectorTests(unittest.TestCase):
             {"help", "srv", "info", "ver", "list", "list p"},
         )
 
-    def test_menu_offers_only_guarded_activation_when_inactive(self):
-        with patch.object(
-            firewall_menu,
-            "inspect_ufw_service",
-            return_value=SimpleNamespace(
-                detected=True, status="inactive", version="0.36"
-            ),
-        ):
+    def test_inactive_menu_keeps_editors_and_blocks_missing_ssh_port(self):
+        for reason in ("", "Missing SSH port 12345"):
             screen = firewall_menu.menu()
-            screen.onShowMenu()
-        self.assertEqual(len(screen.menu), 1)
-        self.assertTrue(screen.menu[0].enabled)
-        self.assertEqual(screen.menu[0].choice, "a")
+            with self.subTest(reason=reason), patch.object(
+                firewall_menu, "inspect_ufw_service",
+                return_value=SimpleNamespace(
+                    detected=True, status="inactive", version="0.36",
+                ),
+            ), patch.object(
+                screen, "_activation_block_reason", return_value=reason,
+            ):
+                screen.onShowMenu()
+            items = {item.choice: item for item in screen.menu
+                     if getattr(item, "choice", "")}
+            for choice in ("e", "n", "lists", "v", "p", "c"):
+                self.assertTrue(items[choice].enabled)
+            self.assertEqual(items["a"].enabled, not reason)
+            if reason:
+                self.assertIn("12345", items["a"].atRight)
+            self.assertNotIn("d", items)
+
+    def test_inactive_callback_rechecks_ssh_preflight_before_confirmation(self):
+        screen = firewall_menu.menu()
+        cfg = FirewallConfig()
+        with patch.object(
+            firewall_menu, "inspect_ufw_service",
+            return_value=SimpleNamespace(detected=True, status="inactive"),
+        ), patch.object(
+            firewall_menu, "load_config", return_value=cfg,
+        ), patch.object(
+            firewall_menu, "load_central_policy_update", return_value=None,
+        ), patch.object(
+            screen, "_build_preview_for_config",
+            return_value=(compile_firewall(cfg), SimpleNamespace(changed=True), None),
+        ), patch.object(
+            firewall_menu, "inspect_activation_ssh",
+            side_effect=firewall_menu.FirewallApplyError("missing SSH port 12345"),
+        ), patch.object(
+            firewall_menu, "confirm",
+        ) as confirm, patch.object(
+            firewall_menu, "apply_local_config",
+        ) as apply:
+            result = screen.apply_rules(None)
+        self.assertIn("12345", str(result.err))
+        confirm.assert_not_called()
+        apply.assert_not_called()
 
     def test_inactive_apply_shows_effective_preview_before_confirmation(self):
         screen = firewall_menu.menu()
@@ -273,6 +306,8 @@ class HubFirewallCollectorTests(unittest.TestCase):
         compiled = compile_firewall(cfg)
         result4 = SimpleNamespace(changed=True)
         with patch.object(
+            firewall_menu, "inspect_activation_ssh",
+        ), patch.object(
             firewall_menu,
             "inspect_ufw_service",
             return_value=SimpleNamespace(
@@ -320,6 +355,8 @@ class HubFirewallCollectorTests(unittest.TestCase):
             policy_revision=8,
         )
         with patch.object(
+            firewall_menu, "inspect_activation_ssh",
+        ), patch.object(
             firewall_menu,
             "inspect_ufw_service",
             return_value=SimpleNamespace(
@@ -412,6 +449,8 @@ class HubFirewallCollectorTests(unittest.TestCase):
         compiled = compile_firewall(cfg)
         result4 = SimpleNamespace(changed=True)
         with patch.object(
+            firewall_menu, "inspect_activation_ssh",
+        ), patch.object(
             firewall_menu,
             "inspect_ufw_service",
             return_value=SimpleNamespace(
