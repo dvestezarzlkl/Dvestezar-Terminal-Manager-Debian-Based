@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "commit_message": "Integrate shared SSH ACK one-liners in SSH and Firewall managers",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "from ipaddress import IPv4Address\n",
+      "new": "",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "from libs.JBLibs.helper import getInterfaces, loadLng",
+      "new": "from libs.JBLibs.helper import loadLng",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "from libs.JBLibs.session_ack import is_pending_acknowledged",
+      "new": "from libs.JBLibs.session_ack import (\n    build_ssh_ack_commands, current_session_info, is_pending_acknowledged,\n    ssh_ack_remote_command,\n)",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "    get_ssh_ports,\n",
+      "new": "",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "    prefix = \"\" if username == \"root\" else \"sudo \"\n    return f\"{prefix}sys_apps ssh-ack {token}\"",
+      "new": "    return ssh_ack_remote_command(username, (\"sys_apps\", \"ssh-ack\", token))",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_security_wizard.py",
+      "old": "def _ssh_ack_commands(\n    username: str,\n    token: str,\n    profile: str,\n) -> tuple[tuple[str, str], ...]:\n    ports = get_ssh_ports()\n    if not ports:\n        return ()\n\n    addresses: list[tuple[str, str]] = []\n    seen: set[tuple[str, str]] = set()\n    for interface in getInterfaces():\n        name = str(getattr(interface, \"name\", \"\") or \"\").strip()\n        ipv4 = str(getattr(interface, \"ipv4\", \"\") or \"\").strip()\n        if not name or not ipv4:\n            continue\n        try:\n            address = IPv4Address(ipv4)\n        except ValueError:\n            continue\n        if address.is_loopback or address.is_unspecified:\n            continue\n        item = (name, str(address))\n        if item not in seen:\n            seen.add(item)\n            addresses.append(item)\n\n    remote = _ack_remote_command(username, token)\n    variants = _ack_auth_variants(profile)\n    multiple_variants = len(variants) > 1\n    multiple_ports = len(ports) > 1\n    commands: list[tuple[str, str]] = []\n    for interface, address in addresses:\n        for port in ports:\n            for variant, auth_options in variants:\n                parts = [\n                    \"ssh\",\n                    \"-t\",\n                    \"-o\", \"ControlMaster=no\",\n                    \"-o\", \"ControlPath=none\",\n                    *auth_options,\n                    \"-p\", str(port),\n                    f\"{username}@{address}\",\n                    f'\"{remote}\"',\n                ]\n                label = interface\n                if multiple_ports:\n                    label += f\":{port}\"\n                if multiple_variants:\n                    label += f\" / {variant}\"\n                commands.append((label, \" \".join(parts)))\n    return tuple(commands)",
+      "new": "def _ssh_ack_commands(\n    username: str,\n    token: str,\n    profile: str,\n) -> tuple[tuple[str, str], ...]:\n    return build_ssh_ack_commands(\n        username, (\"sys_apps\", \"ssh-ack\", token),\n        auth_variants=_ack_auth_variants(profile),\n        session=current_session_info(),\n    )",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "from .ack import is_pending_acknowledged",
+      "new": "from libs.JBLibs.session_ack import (\n    build_ssh_ack_commands, current_authenticated_user,\n    current_session_info, ssh_ack_remote_command,\n)\nfrom .ack import is_pending_acknowledged",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "        print(TXT_FW_APPLY_ACK.format(token=token, seconds=initial_seconds))",
+      "new": "        username = current_authenticated_user()\n        args = (\"sys_apps\", \"ufw\", token)\n        print(TXT_FW_APPLY_ACK.format(\n            ack_command=ssh_ack_remote_command(username or \"root\", args),\n            seconds=initial_seconds,\n        ))\n        commands = build_ssh_ack_commands(\n            username, args, session=current_session_info(),\n        ) if username else ()\n        if commands:\n            print(TXT_FW_APPLY_ACK_COMMANDS)\n            for label, command in commands:\n                print(f\"    {label}: {command}\")\n            print()",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/lng/default.py",
+      "old": "    sys_apps ufw {token}\\n\\n",
+      "new": "    {ack_command}\\n\\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/lng/default.py",
+      "old": "TXT_FW_APPLY_ACK_WAIT =",
+      "new": "TXT_FW_APPLY_ACK_COMMANDS = \"Copy/paste from the client terminal (one command, then disconnect):\"\nTXT_FW_APPLY_ACK_WAIT =",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/lng/cs-CZ.py",
+      "old": "    sys_apps ufw {token}\\n\\n",
+      "new": "    {ack_command}\\n\\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/lng/cs-CZ.py",
+      "old": "TXT_FW_APPLY_ACK_WAIT =",
+      "new": "TXT_FW_APPLY_ACK_COMMANDS = \"Copy/paste v terminálu klienta (jednorázové spojení):\"\nTXT_FW_APPLY_ACK_WAIT =",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_ssh_security_wizard.py",
+      "old": "patch.object(ui, \"get_ssh_ports\", return_value=(22,)),",
+      "new": "patch(\"libs.JBLibs.ssh_security.get_ssh_ports\", return_value=(22,)),",
+      "expected": 2
+    },
+    {
+      "path": "tests/test_ssh_security_wizard.py",
+      "old": "patch.object(ui, \"getInterfaces\", return_value=interfaces),",
+      "new": "patch(\"libs.JBLibs.helper.getInterfaces\", return_value=interfaces),\n            patch.object(ui, \"current_session_info\", return_value=SimpleNamespace(ssh_connection=\"\")),",
+      "expected": 2
+    },
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "    def test_apply_runtime_state_reflects_effective_live_diff(self):",
+      "new": "    def test_firewall_ack_one_liner_preserves_standalone_sudo_fallback(self):\n        screen = firewall_menu.menu()\n        output = io.StringIO()\n        with (\n            patch.object(firewall_menu, \"current_authenticated_user\", return_value=\"alice\"),\n            patch.object(firewall_menu, \"current_session_info\", return_value=SimpleNamespace(\n                ssh_connection=\"192.0.2.8 41000 192.0.2.9 2222\",\n            )),\n            patch(\"libs.JBLibs.ssh_security.get_ssh_ports\", return_value=(2222,)),\n            patch(\"libs.JBLibs.helper.getInterfaces\", return_value=()),\n            patch.object(firewall_menu, \"is_pending_acknowledged\", return_value=True),\n            patch.object(firewall_menu, \"savePos\"),\n            patch.object(firewall_menu, \"clearRow\"),\n            redirect_stdout(output),\n        ):\n            self.assertTrue(screen._acknowledge_live_apply(\"AABBCCDD\", 9999999999))\n        text = output.getvalue()\n        self.assertIn(\"sudo sys_apps ufw AABBCCDD\", text)\n        self.assertIn(\"ControlMaster=no -o ControlPath=none\", text)\n        self.assertIn('-p 2222 alice@192.0.2.9 \"sudo sys_apps ufw AABBCCDD\"', text)\n\n    def test_apply_runtime_state_reflects_effective_live_diff(self):",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "- SSH port display and guarded ACK command generation share",
+      "new": "- ACK command rendering uses JBLibs session_ack.build_ssh_ack_commands() rather than a private SSH generator; preserve profile variants, all usable IPv4/IPv6 addresses, fresh transport and standalone fallback. Copy/paste commands are one-shot from the client terminal.\n- SSH port display and guarded ACK command generation share",
+      "expected": 1
+    }
+  ]
+}
