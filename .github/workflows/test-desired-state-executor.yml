@@ -3,6 +3,7 @@ name: Test Desired-State executor
 on:
   pull_request:
     paths:
+      - "release.json"
       - "libs/JBLibs"
       - "libs/app/desired_state_executor.py"
       - "libs/app/desired_state_headless.py"
@@ -103,7 +104,7 @@ jobs:
           import json
           from pathlib import Path
           release = json.loads(Path("release.json").read_text(encoding="utf-8"))
-          assert release == {"format": 1, "version": "2.25.9"}
+          assert release == {"format": 1, "version": "2.26.0"}
           jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
           assert '__version__ = "1.2.63"' in jblibs
           PY

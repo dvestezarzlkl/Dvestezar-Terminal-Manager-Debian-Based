@@ -3,6 +3,7 @@ name: Test Identity/User templates
 on:
   pull_request:
     paths:
+      - "release.json"
       - "libs/JBLibs"
       - "libs/app/identity_user_template.py"
       - "libs/app/identity_user_handler.py"
@@ -98,7 +99,7 @@ jobs:
           import re
           from pathlib import Path
           release = json.loads(Path("release.json").read_text(encoding="utf-8"))
-          assert release == {"format": 1, "version": "2.25.9"}
+          assert release == {"format": 1, "version": "2.26.0"}
           jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
           assert re.search(r'^__version__ = "1\.2\.63"$', jblibs, re.M)
           PY

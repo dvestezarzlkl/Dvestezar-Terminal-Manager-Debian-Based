@@ -3,6 +3,7 @@ name: Test SysApps Hub
 on:
   pull_request:
     paths:
+      - "release.json"
       - "libs/app/hub/**"
       - "libs/app/break_glass.py"
       - "libs/app/break_glass_store.py"
@@ -180,6 +181,18 @@ jobs:
             tests/test_break_glass_headless.py \
             tests/test_break_glass_delivery.py \
             tests/test_hub_schema.py \
+            tests/test_hub_bacula_collector.py \
+            tests/test_hub_firewall_central_policy.py \
+            tests/test_hub_firewall_composition.py \
+            tests/test_hub_firewall_config.py \
+            tests/test_hub_firewall_node_red.py \
+            tests/test_hub_firewall_policy.py \
+            tests/test_hub_firewall_reconcile.py \
+            tests/test_hub_headless.py \
+            tests/test_hub_host_metadata.py \
+            tests/test_hub_last_service_run.py \
+            tests/test_hub_scheduling.py \
+            tests/test_hub_systemd_diagnostics.py \
             tests/test_hub_managed_user_profiles.py \
             tests/test_hub_managed_user_profile_sync.py \
             tests/test_hub_managed_user_profile_menu.py \
@@ -221,6 +234,18 @@ jobs:
             tests.test_break_glass_headless \
             tests.test_break_glass_delivery \
             tests.test_hub_schema \
+            tests.test_hub_bacula_collector \
+            tests.test_hub_firewall_central_policy \
+            tests.test_hub_firewall_composition \
+            tests.test_hub_firewall_config \
+            tests.test_hub_firewall_node_red \
+            tests.test_hub_firewall_policy \
+            tests.test_hub_firewall_reconcile \
+            tests.test_hub_headless \
+            tests.test_hub_host_metadata \
+            tests.test_hub_last_service_run \
+            tests.test_hub_scheduling \
+            tests.test_hub_systemd_diagnostics \
             tests.test_hub_managed_user_profiles \
             tests.test_hub_managed_user_profile_sync \
             tests.test_hub_managed_user_profile_menu \

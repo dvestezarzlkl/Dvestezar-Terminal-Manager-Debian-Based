@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v2.26.0
+
+- TEST Koordinované vydání: změna release.json spouští všechny existující regresní workflow; Hub CI navíc zahrnuje dříve vynechané Hub/Firewall testovací moduly. Migrace 014–016 zůstávají explicitní až po ověřeném fleet upgrade a záloze. První runtime akceptace na izolovaném dev-vm; žádný automatický UFW/SSH Apply.
 
 - Hub schema 016: additive N:M host group memberships with legacy backfill, shared firewall/Break-Glass scope resolution and actor-gated optimistic membership replacement. Existing issued grants remain immutable; membership updates refresh desired policy only.
 
