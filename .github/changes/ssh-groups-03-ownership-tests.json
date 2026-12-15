@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "commit_message": "Verify user group menu entry and centralized ownership restrictions",
+  "replacements": [
+    {
+      "path": "tests/test_ssh_login_history_menu.py",
+      "old": "        self.assertIsInstance(\n            item.onSelect,\n            history_menu.menu_user_login_history,\n        )\n        self.assertEqual(item.data, screen._mData)",
+      "new": "        self.assertIsInstance(\n            item.onSelect,\n            history_menu.menu_user_login_history,\n        )\n        self.assertEqual(item.data, screen._mData)\n        group_item = next(\n            item for item in screen.menu\n            if getattr(item, \"choice\", \"\") == \"groups\"\n        )\n        self.assertIsInstance(group_item.onSelect, user_menu.menu_user_groups)\n        self.assertEqual(group_item.data, screen._mData)",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_managed_user_profile_control.py",
+      "old": "    FIELD_CONTACT,\n",
+      "new": "    FIELD_CONTACT,\n    FIELD_GROUPS,\n",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_managed_user_profile_control.py",
+      "old": "        self.assertFalse(local.field_locked(FIELD_AUTHORIZED_KEYS))",
+      "new": "        self.assertFalse(local.field_locked(FIELD_AUTHORIZED_KEYS))\n        self.assertFalse(local.field_locked(FIELD_GROUPS))",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_managed_user_profile_control.py",
+      "old": "        self.assertFalse(audit.field_locked(FIELD_SSH_ACCESS))",
+      "new": "        self.assertFalse(audit.field_locked(FIELD_SSH_ACCESS))\n        self.assertFalse(audit.field_locked(FIELD_GROUPS))",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_managed_user_profile_control.py",
+      "old": "        self.assertTrue(control.field_locked(FIELD_TOTP_POLICY))",
+      "new": "        self.assertTrue(control.field_locked(FIELD_TOTP_POLICY))\n        self.assertTrue(control.field_locked(FIELD_GROUPS))",
+      "expected": 1
+    }
+  ]
+}
