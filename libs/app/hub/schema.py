@@ -215,10 +215,15 @@ def load_schema_contract() -> HubSchemaContract:
 
 
 class HubSchemaManager:
-    def __init__(self, settings: HubSettings):
+    def __init__(
+        self, settings: HubSettings, *, contract: HubSchemaContract | None = None,
+    ):
         self.settings = settings
-        self.contract = load_schema_contract()
-        self.migrations = self.contract.migrations
+        self.contract = contract if contract is not None else load_schema_contract()
+
+    @property
+    def migrations(self) -> tuple[Migration, ...]:
+        return self.contract.migrations
 
     @property
     def latest_version(self) -> int:

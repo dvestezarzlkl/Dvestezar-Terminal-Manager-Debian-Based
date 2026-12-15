@@ -87,6 +87,18 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             connection.commit()
 
     @staticmethod
+    def _historical_schema(settings: HubSettings, version: int) -> HubSchemaManager:
+        """Simulate a historical release with one consistent schema contract."""
+        contract = HubSchemaManager(settings).contract
+        migrations = contract.migrations[:version]
+        historical = replace(
+            contract,
+            migrations=migrations,
+            optional_versions=contract.optional_versions & {m.version for m in migrations},
+        )
+        return HubSchemaManager(settings, contract=historical)
+
+    @staticmethod
     def _host(machine_id: str, hostname: str) -> HubHostSnapshot:
         return HubHostSnapshot(
             machine_id=machine_id,
@@ -607,8 +619,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             connection.commit()
         try:
             with db.connect() as connection:
-                old_schema = HubSchemaManager(old_settings)
-                old_schema.migrations = old_schema.migrations[:3]
+                old_schema = self._historical_schema(old_settings, 3)
                 self.assertEqual(old_schema.apply(connection), 3)
                 hosts = table_identifier(old_settings, "hosts")
                 with connection.cursor() as cursor:
@@ -619,8 +630,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                         ("old-machine", "old-host", "old-host.example.test"),
                     )
                 connection.commit()
-                new_schema = HubSchemaManager(old_settings)
-                new_schema.migrations = new_schema.migrations[:4]
+                new_schema = self._historical_schema(old_settings, 4)
                 self.assertEqual(new_schema.apply(connection), 4)
                 with connection.cursor() as cursor:
                     cursor.execute(
@@ -824,8 +834,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             connection.commit()
         try:
             with db.connect() as connection:
-                old_schema = HubSchemaManager(old_settings)
-                old_schema.migrations = old_schema.migrations[:4]
+                old_schema = self._historical_schema(old_settings, 4)
                 self.assertEqual(old_schema.apply(connection), 4)
 
             # The 2.5.0 writer must remain usable while shared DB stays at 004.
@@ -837,8 +846,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             db.sync_core(self._host("new-host", "new-host"))
 
             with db.connect() as connection:
-                manager = HubSchemaManager(old_settings)
-                manager.migrations = manager.migrations[:5]
+                manager = self._historical_schema(old_settings, 5)
                 self.assertEqual(manager.apply(connection), 5)
                 self.assertTrue(HubSchemaManager(old_settings).check(connection).current)
 
@@ -930,8 +938,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             connection.commit()
         try:
             with db.connect() as connection:
-                old_schema = HubSchemaManager(old_settings)
-                old_schema.migrations = old_schema.migrations[:3]
+                old_schema = self._historical_schema(old_settings, 3)
                 self.assertEqual(old_schema.apply(connection), 3)
                 check = HubSchemaManager(old_settings).check(connection)
                 self.assertFalse(check.current)
