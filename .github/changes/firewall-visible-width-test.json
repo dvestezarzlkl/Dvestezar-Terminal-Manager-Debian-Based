@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "commit_message": "Verify visible diagnostic content independently of framework padding",
+  "replacements": [
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "labels = [firewall_menu.text_remove_terminal_ASCII_ESC(row.label)\n                          for row in info_rows]",
+      "new": "labels = [firewall_menu.text_remove_terminal_ASCII_ESC(row.label).rstrip()\n                          for row in info_rows]",
+      "expected": 1
+    }
+  ]
+}
