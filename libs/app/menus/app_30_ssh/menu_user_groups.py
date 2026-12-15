@@ -111,21 +111,39 @@ _PROTECTED_GROUPS = frozenset({
 _EDITABLE_GROUP_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,126}[$]?")
 
 
-def _editable_group(name: str, gid: int, summary: UserGroupSummary) -> bool:
+def _policy_group(name: str) -> bool:
+    return name in _PROTECTED_GROUPS or name.startswith("jb-ssh-")
+
+
+def _protected_group_ids(catalog) -> set[int]:
+    gids = {0, *(group.gr_gid for group in catalog if _policy_group(group.gr_name))}
+    # NSS can resolve a named group even when enumeration omits it.
+    for name in _PROTECTED_GROUPS:
+        try:
+            gids.add(grp.getgrnam(name).gr_gid)
+        except KeyError:
+            pass
+    return gids
+
+
+def _editable_group(
+    name: str, gid: int, summary: UserGroupSummary, protected_gids: set[int],
+) -> bool:
     return (
-        gid not in (0, summary.primary_gid)
-        and name not in _PROTECTED_GROUPS
-        and not name.startswith("jb-ssh-")
+        gid != summary.primary_gid and gid not in protected_gids
+        and not _policy_group(name)
         and bool(_EDITABLE_GROUP_NAME.fullmatch(name))
     )
 
 
 def _group_choices(summary: UserGroupSummary, *, add: bool) -> tuple[tuple[str, int], ...]:
     members = set(summary.supplementary)
+    catalog = grp.getgrall()
+    protected_gids = _protected_group_ids(catalog)
     return tuple(sorted({
         (group.gr_name, group.gr_gid)
-        for group in grp.getgrall()
-        if _editable_group(group.gr_name, group.gr_gid, summary)
+        for group in catalog
+        if _editable_group(group.gr_name, group.gr_gid, summary, protected_gids)
         and ((group.gr_name not in members) if add else (group.gr_name in members))
     }))
 
@@ -205,7 +223,10 @@ class menu_user_groups(ssh_menu):
                 if reason:
                     return onSelReturn().errRet(reason)
                 group = grp.getgrnam(name)
-                if group.gr_gid != gid or not _editable_group(name, gid, current):
+                protected_gids = _protected_group_ids(grp.getgrall())
+                if group.gr_gid != gid or not _editable_group(
+                    name, gid, current, protected_gids,
+                ):
                     return onSelReturn().errRet(TXT_GROUPS_CHANGED)
                 expected = set(current.supplementary)
                 if add:
