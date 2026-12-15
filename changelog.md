@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.4
+
+- UX JBLibs 1.2.65: informační a nedostupné položky nemají falešnou značku /VYP/. `select()` zobrazuje a filtruje i nevolitelné informační řádky. SSH Manager 1.5.4 používá jediný stránkovaný seznam členství a dovoluje potvrzenou změnu primární skupiny ověřeného lokálního nesudo účtu přes společný JBLibs helper. Změna GID může ovlivnit oprávnění a skupinové vlastnictví v home; následná kontrola sudo hlásí změnu nebo neověřitelný stav.
+
+- UX Firewall Manager 0.16.2: krátký stav blokované aktivace, důvod na samostatných informačních řádcích; dynamická šířka menu zachována, ochrana SSH/rollback beze změny.
+
 ## v2.26.3
 
 - UX SSH Manager 1.5.3 / JBLibs 1.2.64: společný `select()` s volitelným stránkováním a filtrem, použitý ve výběru Unix skupin (25 řádků). Odebrání nedostupné bez upravitelné doplňkové skupiny. Oprava izolace registrovaných kláves `c_menu`; stará volání `select()` zůstávají kompatibilní.
