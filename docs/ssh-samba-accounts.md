@@ -15,3 +15,7 @@ Use an isolated normal non-sudo account on a test/backup host with a supported l
 4. If Samba is absent, Unix-only management remains available.
 
 The isolated library CI uses a real disposable standalone Samba tdbsam fixture. Runtime target acceptance remains a separate step.
+
+## Read-only diagnostics when Samba is unavailable or unsupported
+
+Check `command -v smbd pdbedit smbpasswd testparm`, `sudo testparm -s --parameter-name='server role'`, `sudo testparm -s --parameter-name='passdb backend'` and `sudo testparm -s --parameter-name='unix password sync'`. These settings are not changed by SysApps. Do not use a hash-export command to diagnose the account. `sudo pdbedit -L` is sufficient to verify presence without exposing password hashes. If Unix password sync is enabled, this implementation intentionally refuses the Samba mutation rather than risk a second Unix password change or loss of the lock state. Do not blindly change the server-wide setting merely to enable this menu.
