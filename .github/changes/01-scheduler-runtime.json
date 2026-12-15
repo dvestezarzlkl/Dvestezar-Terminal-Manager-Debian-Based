@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "commit_message": "Integrate exact release scheduler, shared runtime locks, recovery and fresh verification",
+  "replacements": [
+    {
+      "path": "libs/app/cfg.py",
+      "old": "HUB_SYNC_MODE:str        = \"\"                              # lokalni: \"\"=legacy auto_sync; startup/timer/off; neexportovat do SYSAPP1E",
+      "new": "HUB_SYNC_MODE:str        = \"\"                              # lokalni: \"\"=legacy auto_sync; startup/timer/off; neexportovat do SYSAPP1E\nHUB_SYNC_INTERVAL_MINUTES:int = 60                           # local scheduler interval: 30/60/360/720/1440\nSCHEDULER_UPDATE_CHECK:bool = True                            # local only, 15min base tick\nSCHEDULER_AUTO_INSTALL:bool = True                            # local only; candidate must separately opt in",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/sync_lock.py",
+      "old": "def hub_sync_lock() -> Iterator[None]:",
+      "new": "def hub_sync_lock(*, path: Path | None = None) -> Iterator[None]:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/hub/sync_lock.py",
+      "old": "    path = _lock_path()\n    flags",
+      "new": "    path = _lock_path() if path is None else path\n    flags",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "    cached: bool = False\n",
+      "new": "    cached: bool = False\n    target_sha: str = \"\"\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "            cached=True,\n",
+      "new": "            cached=True,\n            target_sha=str(data.get(\"target_sha\", \"\")),\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "            \"remote_tag\": result.remote_tag,",
+      "new": "            \"remote_tag\": result.remote_tag,\n            \"target_sha\": result.target_sha,",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "            remote_tag=target.tag,\n            development_ahead=",
+      "new": "            remote_tag=target.tag,\n            target_sha=target.sha,\n            development_ahead=",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "        self._base_env[\"GIT_TERMINAL_PROMPT\"] = \"0\"",
+      "new": "        self._base_env[\"GIT_TERMINAL_PROMPT\"] = \"0\"\n        self._base_env[\"GIT_NO_REPLACE_OBJECTS\"] = \"1\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "                timeout=timeout,\n            )\n        except subprocess.TimeoutExpired:",
+      "new": "                timeout=timeout if timeout is not None else (60 if self.scheduled_target else None),\n            )\n        except subprocess.TimeoutExpired:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "        print(\"$ \" + shlex.join(list(cmd)))",
+      "new": "        if self.scheduled_target is None:\n            print(\"$ \" + shlex.join(list(cmd)))",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "                env=env or self._base_env,\n                check=False,\n            )\n        except OSError as exc:\n            print(f\"Command failed to start: {exc}\")",
+      "new": "                env=env or self._base_env,\n                check=False,\n                **({\n                    \"stdin\": subprocess.DEVNULL, \"stdout\": subprocess.DEVNULL,\n                    \"stderr\": subprocess.DEVNULL, \"timeout\": 600,\n                } if self.scheduled_target is not None else {}),\n            )\n        except (OSError, subprocess.TimeoutExpired) as exc:\n            print(\"Scheduled update command failed or timed out.\" if self.scheduled_target else f\"Command failed to start: {exc}\")",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "            self.report.steps.append(\"Verified scheduled release Hub schema compatibility\")",
+      "new": "            self.report.steps.append(\"Verified scheduled release Hub schema compatibility\")\n            from libs.app.scheduled_release import ScheduledCompatibilityError, verify_scheduled_target\n            from libs.app.scheduler_state import SchedulerStateError, begin_install\n            try:\n                verify_scheduled_target(self.root, before=before, target=target.sha)\n                begin_install(before, target.sha, target.version)\n            except (ScheduledCompatibilityError, SchedulerStateError) as exc:\n                self.report.error = str(exc)\n                return False",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "    def run(self) -> UpdateReport:\n",
+      "new": "    def _verify_scheduled_base(self) -> bool:\n        \"\"\"Unattended installs require an intact, trusted released base.\"\"\"\n        if os.geteuid() != 0:\n            return False\n        for path in (self.root, self.root / \".git\", self.root / \"libs\", self.root / \"libs/JBLibs\"):\n            try:\n                meta = path.stat()\n                if path.is_symlink() or meta.st_uid != 0 or meta.st_mode & 0o022:\n                    return False\n            except OSError:\n                return False\n        version = self._read_release_version()\n        head = self._head()\n        if not version or not head:\n            return False\n        code, tag = self._capture([\"git\", \"rev-parse\", f\"refs/tags/{RELEASE_TAG_PREFIX}{version}^{{commit}}\"])\n        if code or tag != head or not self._verify_submodule(\"libs/JBLibs\")[0]:\n            return False\n        for path in (self.root, self.root / \"libs/JBLibs\"):\n            code, status = self._capture([\"git\", \"status\", \"--porcelain\", \"--untracked-files=normal\", \"--ignore-submodules=all\"], cwd=path)\n            if code or status:\n                return False\n        return True\n\n    def run(self) -> UpdateReport:\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "        if not self._verify_clean_worktrees():\n            return self.report\n        touch_runtime_operation()",
+      "new": "        if not self._verify_clean_worktrees():\n            return self.report\n        if self.scheduled_target is not None and not self._verify_scheduled_base():\n            return self._fail(\"Installed release or runtime ownership cannot be verified.\")\n        touch_runtime_operation()",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/self_updater.py",
+      "old": "    return ApplicationUpdater(root).run()\n",
+      "new": "    from libs.app.hub.sync_lock import HubSyncBusy, hub_sync_lock\n    from libs.app.scheduler_state import SchedulerStateError, finish_install, load_pending\n    try:\n        with hub_sync_lock():\n            pending = load_pending()\n            updater = ApplicationUpdater(root)\n            report = updater.run()\n            if pending is not None and report.success:\n                from libs.app.scheduler_tick import verify_installed_subprocess\n                sha, version = updater._head(), updater._read_release_version()\n                if not sha or not version or not verify_installed_subprocess(updater.root, sha, version):\n                    report.success = False\n                    report.error = \"Pending automatic update repair: fresh runtime verification failed.\"\n                else:\n                    finish_install(pending)\n                    report.steps.append(\"Verified and cleared interrupted automatic install\")\n            return report\n    except HubSyncBusy:\n        return UpdateReport(error=\"Hub synchronization is running; retry Update after it completes.\")\n    except (OSError, SchedulerStateError):\n        return UpdateReport(error=\"Cannot verify automatic-update recovery state; review scheduler state.\")\n",
+      "expected": 1
+    },
+    {
+      "path": "venv_run.py",
+      "old": "# Headless collector must be selected before terminal imports and the menu lock.",
+      "new": "# Scheduler selects headless execution before terminal imports. Its update path\n# takes the same nonblocking interactive lock; Hub jobs keep their own lock.\nif sys.argv[1:2] and sys.argv[1] in (\"--scheduler-tick\", \"--scheduler-verify\"):\n    from libs.app.scheduler_tick import main as scheduler_main\n    sys.exit(scheduler_main(sys.argv[1:]))\n\n# Headless collector must be selected before terminal imports and the menu lock.",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/scheduled_release.py",
+      "old": "    \"pluginy.jsonc\", \"libs/app/menus/app_33_sftpmanagr/cifs_reconcile_service.py\",",
+      "new": "    \"pluginy.jsonc\", \"libs/app/menus/app_33_sftpmanagr/cifs_reconcile_service.py\",\n    \"venv_run.py\", \"libs/app/scheduler_state.py\", \"libs/app/hub/scheduler.py\",",
+      "expected": 1
+    }
+  ]
+}
