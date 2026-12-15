@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## v2.26.8
 
-- FIX #3842: distinguish actual effective sudo privileges from a failed policy query when switching to SMB ONLY.
+- FIX #3842: SSH Manager 1.5.8 / JBLibs 1.2.69: effective sudo distinguishes an explicit denial (including sudo list-mode exit 0) from an actual permission or failed query; SMB ONLY conversion remains fail-closed.
 - DEV #3843: single 15-minute base scheduler with independent release checks and Hub cadence, durable job status, protected exact-release unattended install and manual recovery; release opt-in remains false until real canary acceptance.
 
 ## v2.26.7
