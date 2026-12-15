@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "commit_message": "Add live firewall inspection and atomic private diagnostic report export",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "    diagnose_ufw_port,\n",
+      "new": "    diagnose_ufw_port,\n    collect_live_firewall_rules,\n    export_live_firewall_rules,\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "\n                c_menu_item(TXT_FW_STATUS, \"s\", self.inspect_status),\n",
+      "new": "\n                c_menu_item(TXT_FW_STATUS, \"s\", self.inspect_status),\n                c_menu_item(TXT_FW_LIVE_RULES, \"f\", self.inspect_live_rules),\n                c_menu_item(TXT_FW_EXPORT_LIVE_RULES, \"x\", self.export_live_rules),\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "\n            c_menu_item(TXT_FW_STATUS, \"s\", self.inspect_status),\n",
+      "new": "\n            c_menu_item(TXT_FW_STATUS, \"s\", self.inspect_status),\n            c_menu_item(TXT_FW_LIVE_RULES, \"f\", self.inspect_live_rules),\n            c_menu_item(TXT_FW_EXPORT_LIVE_RULES, \"x\", self.export_live_rules),\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "    def inspect_status(self, selItem: c_menu_item) -> onSelReturn:",
+      "new": "    def inspect_live_rules(self, selItem: c_menu_item) -> onSelReturn:\n        snapshot = collect_live_firewall_rules()\n        print(text_remove_terminal_ASCII_ESC(snapshot.text))\n        anyKey()\n        if snapshot.errors:\n            return onSelReturn().errRet(TXT_FW_LIVE_RULES_PARTIAL.format(\n                sources=\", \".join(snapshot.errors),\n            ))\n        return onSelReturn().okRet(TXT_FW_LIVE_RULES_DONE)\n\n    def export_live_rules(self, selItem: c_menu_item) -> onSelReturn:\n        try:\n            snapshot = collect_live_firewall_rules()\n            path = export_live_firewall_rules(snapshot)\n        except FirewallApplyError as exc:\n            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))\n        if snapshot.errors:\n            return onSelReturn().errRet(TXT_FW_EXPORT_PARTIAL.format(\n                path=path, sources=\", \".join(snapshot.errors),\n            ))\n        return onSelReturn().okRet(TXT_FW_EXPORT_DONE.format(path=path))\n\n    def inspect_status(self, selItem: c_menu_item) -> onSelReturn:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/apply.py",
+      "old": "from libs.JBLibs.session_ack import current_session_info",
+      "new": "from libs.JBLibs.session_ack import current_session_info\nfrom libs.JBLibs.managed_fs import ManagedFsError, ensure_managed_file",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/apply.py",
+      "old": "Runner = Callable[..., subprocess.CompletedProcess[str]]",
+      "new": "@dataclass(frozen=True)\nclass LiveFirewallRules:\n    \"\"\"Diagnostic report, not a single iptables-restore input file.\"\"\"\n    text: str\n    errors: tuple[str, ...] = ()\n\n\nRunner = Callable[..., subprocess.CompletedProcess[str]]",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/apply.py",
+      "old": "def add_native_ufw_rule(",
+      "new": "def collect_live_firewall_rules(*, runner: Runner = _run) -> LiveFirewallRules:\n    \"\"\"Read kernel rulesets, not the desired firewall.json or disk rules.\"\"\"\n    sections = [\n        (\"ufw status verbose\", (\"ufw\", \"status\", \"verbose\")),\n        (\"iptables-save -c\", (\"iptables-save\", \"-c\")),\n        (\"ip6tables-save -c\", (\"ip6tables-save\", \"-c\")),\n    ]\n    if shutil.which(\"nft\"):\n        sections.append((\"nft list ruleset\", (\"nft\", \"list\", \"ruleset\")))\n    errors: list[str] = []\n    output: list[str] = []\n    for label, argv in sections:\n        output.append(f\"# --- {label} ---\")\n        try:\n            result = runner([_binary(argv[0]), *argv[1:]], check=True, timeout=30)\n            output.append((result.stdout or \"\").rstrip() or \"# (no output)\")\n        except FirewallApplyError as exc:\n            errors.append(label)\n            output.append(f\"# ERROR: {exc}\")\n        output.append(\"\")\n    if len(sections) == 3:\n        output.append(\"# nft: executable not available; nft-native tables not inspected.\")\n    header = [\n        \"# SysApps live firewall diagnostic snapshot\",\n        \"# Collected: \" + datetime.now().astimezone().isoformat(),\n        \"# Report only; do not pass the combined report to a restore command.\",\n        \"# PARTIAL: \" + \", \".join(errors) if errors else \"# Collected sources: OK\",\n        \"\",\n    ]\n    return LiveFirewallRules(\"\\n\".join(header + output) + \"\\n\", tuple(errors))\n\n\ndef export_live_firewall_rules(\n    snapshot: LiveFirewallRules,\n    *,\n    path: Path = Path(\"/tmp/cur_fw.rules\"),\n) -> Path:\n    \"\"\"Atomically publish a private diagnostic report; never follow a link.\"\"\"\n    try:\n        try:\n            info = path.lstat()\n        except FileNotFoundError:\n            info = None\n        if info is not None and (\n            not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()\n            or info.st_nlink != 1\n        ):\n            raise FirewallApplyError(f\"Unsafe firewall report target: {path}\")\n        ensure_managed_file(\n            path, snapshot.text.encode(\"utf-8\"),\n            mode=0o600, uid=os.geteuid(), max_file_bytes=16 * 1024 * 1024,\n        )\n    except (OSError, UnicodeError, ManagedFsError) as exc:\n        raise FirewallApplyError(f\"Cannot export firewall report: {exc}\") from exc\n    return path\n\n\ndef add_native_ufw_rule(",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/lng/default.py",
+      "old": "TXT_FW_STATUS = \"Read UFW service status\"",
+      "new": "TXT_FW_STATUS = \"Read UFW service status\"\nTXT_FW_LIVE_RULES = \"Show active firewall rules (IPv4/IPv6)\"\nTXT_FW_EXPORT_LIVE_RULES = \"Export active firewall rules to /tmp/cur_fw.rules\"\nTXT_FW_LIVE_RULES_DONE = \"Live firewall rules inspected without changes.\"\nTXT_FW_LIVE_RULES_PARTIAL = \"Partial snapshot; failed sources: {sources}\"\nTXT_FW_EXPORT_DONE = \"Firewall report exported: {path} (0600).\"\nTXT_FW_EXPORT_PARTIAL = \"Partial firewall report exported: {path}; failed: {sources}\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/lng/cs-CZ.py",
+      "old": "TXT_FW_STATUS = \"Zkontrolovat stav služby UFW\"",
+      "new": "TXT_FW_STATUS = \"Zkontrolovat stav služby UFW\"\nTXT_FW_LIVE_RULES = \"Vypsat aktivní pravidla firewallu (IPv4/IPv6)\"\nTXT_FW_EXPORT_LIVE_RULES = \"Exportovat aktivní pravidla do /tmp/cur_fw.rules\"\nTXT_FW_LIVE_RULES_DONE = \"Aktivní pravidla byla vypsána bez změny firewallu.\"\nTXT_FW_LIVE_RULES_PARTIAL = \"Neúplný snapshot; selhaly zdroje: {sources}\"\nTXT_FW_EXPORT_DONE = \"Firewall report exportován: {path} (0600).\"\nTXT_FW_EXPORT_PARTIAL = \"Neúplný firewall report exportován: {path}; selhalo: {sources}\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menu_network_lists.py",
+      "old": "atRight=f\"({len(values)})\",",
+      "new": "atRight=str(len(values)),",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menu_network_lists.py",
+      "old": "count = f\"({len(load_network_lists().lists)})\"",
+      "new": "count = str(len(load_network_lists().lists))",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "[\"e\", \"n\", \"lists\", \"a\", \"v\", \"r\", \"d\", \"u\", \"i\", \"s\", \"p\", \"c\", \"l\"]",
+      "new": "[\"e\", \"n\", \"lists\", \"a\", \"v\", \"r\", \"d\", \"u\", \"i\", \"s\", \"f\", \"x\", \"p\", \"c\", \"l\"]",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "for choice in (\"e\", \"n\", \"lists\", \"v\", \"p\", \"c\"):",
+      "new": "for choice in (\"e\", \"n\", \"lists\", \"v\", \"f\", \"x\", \"p\", \"c\"):",
+      "expected": 1
+    },
+    {
+      "path": "tests/test_hub_firewall_apply.py",
+      "old": "    def test_native_console_parser_supports_help_profiles_and_add_forms(self):",
+      "new": "    def test_live_rules_report_reads_kernel_and_exports_private_file(self):\n        calls = []\n        def runner(args, **kwargs):\n            calls.append(tuple(args))\n            return subprocess.CompletedProcess(args, 0, stdout=\"LIVE \" + args[0], stderr=\"\")\n        with (\n            patch.object(firewall_apply, \"_binary\", side_effect=lambda name: name),\n            patch.object(firewall_apply.shutil, \"which\", return_value=\"/usr/sbin/nft\"),\n        ):\n            report = firewall_apply.collect_live_firewall_rules(runner=runner)\n        self.assertEqual(calls, [\n            (\"ufw\", \"status\", \"verbose\"), (\"iptables-save\", \"-c\"),\n            (\"ip6tables-save\", \"-c\"), (\"nft\", \"list\", \"ruleset\"),\n        ])\n        self.assertEqual(report.errors, ())\n        self.assertIn(\"LIVE iptables-save\", report.text)\n        self.assertIn(\"LIVE ip6tables-save\", report.text)\n        with tempfile.TemporaryDirectory() as tmp:\n            target = Path(tmp) / \"cur_fw.rules\"\n            self.assertEqual(firewall_apply.export_live_firewall_rules(report, path=target), target)\n            self.assertEqual(target.read_text(), report.text)\n            self.assertEqual(target.stat().st_mode & 0o777, 0o600)\n            other = Path(tmp) / \"other\"\n            other.write_text(\"unchanged\")\n            target.unlink()\n            target.symlink_to(other)\n            with self.assertRaises(FirewallApplyError):\n                firewall_apply.export_live_firewall_rules(report, path=target)\n            self.assertEqual(other.read_text(), \"unchanged\")\n\n    def test_live_rules_report_marks_partial_source_failure(self):\n        def runner(args, **kwargs):\n            if args[0] == \"ip6tables-save\":\n                raise FirewallApplyError(\"IPv6 unavailable\")\n            return subprocess.CompletedProcess(args, 0, stdout=\"LIVE \" + args[0], stderr=\"\")\n        with (\n            patch.object(firewall_apply, \"_binary\", side_effect=lambda name: name),\n            patch.object(firewall_apply.shutil, \"which\", return_value=None),\n        ):\n            report = firewall_apply.collect_live_firewall_rules(runner=runner)\n        self.assertEqual(report.errors, (\"ip6tables-save -c\",))\n        self.assertIn(\"# PARTIAL:\", report.text)\n        self.assertIn(\"IPv6 unavailable\", report.text)\n        self.assertIn(\"nft: executable not available\", report.text)\n\n    def test_native_console_parser_supports_help_profiles_and_add_forms(self):",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/AGENTS.md",
+      "old": "- Inactive activation diagnostics must use",
+      "new": "- Live rule diagnostics are read-only ufw status verbose, iptables-save -c, ip6tables-save -c and optional nft list ruleset; never use a desired-state preview as live rules. Export is a private 0600 diagnostic report at /tmp/cur_fw.rules, atomically written via shared JBLibs managed filesystem helpers, refusing non-regular or foreign-owned targets. Explicitly identify failed sources; no UFW mutation. ACK UI uses shared JBLibs one-liners and standalone command fallback, with real user/port discovery and independent fresh-transport validation.\n- Inactive activation diagnostics must use",
+      "expected": 1
+    }
+  ]
+}
