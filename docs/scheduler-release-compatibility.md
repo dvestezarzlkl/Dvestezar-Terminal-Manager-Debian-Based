@@ -19,6 +19,8 @@ for unattended installation.
 migration ledger using the same two SELECTs as its installed schema check.
 It cannot initialize or migrate anything. Existing manual migration and
 provider minimum-schema behavior remain in the owning Hub layer.
+Historical MariaDB integration fixtures construct a matching historical
+contract rather than changing the migration list independently of its policy.
 
 The opt-in `ApplicationUpdater(root, scheduled_target=target)` path now
 checks the exact newer release selected by the caller again against remote
