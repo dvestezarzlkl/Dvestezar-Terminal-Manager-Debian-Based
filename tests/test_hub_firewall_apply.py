@@ -296,6 +296,8 @@ class FirewallApplyTransactionTests(unittest.TestCase):
         user6 = etc / "user6.rules"
         user4.write_text("# user v4\n", encoding="utf-8")
         user6.write_text("# user v6\n", encoding="utf-8")
+        defaults = etc / "default-ufw"
+        defaults.write_text("IPV6=yes\n", encoding="utf-8")
         return ApplyPaths(
             before4=before4,
             before6=before6,
@@ -304,6 +306,7 @@ class FirewallApplyTransactionTests(unittest.TestCase):
             pending_ack=root / "run" / "pending_ack.json",
             user4=user4,
             user6=user6,
+            defaults=defaults,
         )
 
     @staticmethod
@@ -510,6 +513,10 @@ class FirewallApplyTransactionTests(unittest.TestCase):
     def test_inactive_apply_enables_and_rejected_ack_restores_original_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = self._paths(Path(tmp))
+            paths.user4.write_text(
+                "*filter\n-A ufw-user-input -p tcp -m tcp --dport 12345 -j ACCEPT\nCOMMIT\n",
+                encoding="utf-8",
+            )
             original4 = paths.before4.read_text(encoding="utf-8")
             original6 = paths.before6.read_text(encoding="utf-8")
             calls: list[list[str]] = []
@@ -518,6 +525,10 @@ class FirewallApplyTransactionTests(unittest.TestCase):
                 SimpleNamespace(detected=True, status="active"),
             ]
             with patch.object(
+                firewall_apply, "get_ssh_ports", return_value=(12345,),
+            ), patch.object(
+                firewall_apply, "current_session_info", return_value=SimpleNamespace(ssh_connection=""),
+            ), patch.object(
                 firewall_apply, "_binary", side_effect=lambda name: f"/usr/bin/{name}"
             ), patch.object(
                 firewall_apply, "inspect_ufw_service", side_effect=statuses
@@ -542,6 +553,104 @@ class FirewallApplyTransactionTests(unittest.TestCase):
                 call[-2:] == ["--force", "enable"] for call in calls
             ))
             self.assertTrue(any(call[-1] == "disable" for call in calls))
+
+    def test_activation_missing_ssh_blocks_before_backup_or_runner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            original = paths.before4.read_text(encoding="utf-8")
+            calls = []
+            with patch.object(
+                firewall_apply, "get_ssh_ports", return_value=(12345,),
+            ), patch.object(
+                firewall_apply, "current_session_info",
+                return_value=SimpleNamespace(ssh_connection=""),
+            ), patch.object(
+                firewall_apply, "inspect_ufw_service",
+                return_value=SimpleNamespace(detected=True, status="inactive"),
+            ):
+                with self.assertRaisesRegex(FirewallApplyError, "12345"):
+                    apply_local_config(
+                        config(), acknowledge=lambda *args: True,
+                        paths=paths, runner=self._runner(calls),
+                    )
+            self.assertEqual(calls, [])
+            self.assertFalse(paths.backups.exists())
+            self.assertEqual(paths.before4.read_text(encoding="utf-8"), original)
+
+    def test_activation_managed_and_native_ssh_ports_require_current_source(self):
+        from libs.app.menus.app_40_firewall.apply import inspect_activation_ssh
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            cfg = FirewallConfig(rules=(
+                FirewallRule(
+                    rule_id="a" * 32, kind="standard",
+                    source="192.0.2.0/24", protocol="tcp", dst_ports="12345",
+                ),
+            ))
+            paths.user4.write_text(
+                "*filter\n-A ufw-user-input -p tcp -m multiport --dports 2222,3333:3335 -j ACCEPT\nCOMMIT\n",
+                encoding="utf-8",
+            )
+            with patch.object(
+                firewall_apply, "get_ssh_ports", return_value=(12345, 3334),
+            ), patch.object(
+                firewall_apply, "current_session_info",
+                return_value=SimpleNamespace(
+                    ssh_connection="192.0.2.10 54321 192.0.2.11 12345",
+                ),
+            ):
+                inspect_activation_ssh(cfg, paths=paths)
+            with patch.object(
+                firewall_apply, "get_ssh_ports", return_value=(12345, 3334),
+            ), patch.object(
+                firewall_apply, "current_session_info",
+                return_value=SimpleNamespace(
+                    ssh_connection="198.51.100.10 54321 192.0.2.11 12345",
+                ),
+            ):
+                with self.assertRaisesRegex(FirewallApplyError, "12345"):
+                    inspect_activation_ssh(cfg, paths=paths)
+
+    def test_activation_requires_enabled_ipv6_for_ipv6_only_rule(self):
+        from libs.app.menus.app_40_firewall.apply import inspect_activation_ssh
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            paths.user6.write_text(
+                "*filter\n-A ufw6-user-input -p tcp --dport 12345 -j ACCEPT\nCOMMIT\n",
+                encoding="utf-8",
+            )
+            with patch.object(
+                firewall_apply, "get_ssh_ports", return_value=(12345,),
+            ), patch.object(
+                firewall_apply, "current_session_info",
+                return_value=SimpleNamespace(ssh_connection=""),
+            ):
+                inspect_activation_ssh(FirewallConfig(), paths=paths)
+                paths.defaults.write_text("IPV6=no\n", encoding="utf-8")
+                with self.assertRaisesRegex(FirewallApplyError, "12345"):
+                    inspect_activation_ssh(FirewallConfig(), paths=paths)
+
+    def test_activation_declines_udp_deny_output_and_ambiguous_allows(self):
+        from libs.app.menus.app_40_firewall.ssh_safety import missing_activation_ssh_ports
+        rules = (
+            "-A ufw-user-input -p udp --dport 12345 -j ACCEPT",
+            "-A ufw-user-input -p tcp --dport 12345 -j DROP",
+            "-A ufw-user-output -p tcp --dport 12345 -j ACCEPT",
+            "-A ufw-user-input -p tcp --dport 12345 -m conntrack --ctstate ESTABLISHED -j ACCEPT",
+            "-A ufw-user-input -p tcp --dport 12345 -i lo -j ACCEPT",
+            "-A ufw-user-input -p tcp --sport 12345 -j ACCEPT",
+            "-A ufw-user-input -p tcp --dport invalid -j ACCEPT",
+            "-A ufw-user-input -p tcp --dport 12345 ! -s 192.0.2.0/24 -j ACCEPT",
+        )
+        self.assertEqual(
+            missing_activation_ssh_ports(
+                (12345,), ipv4=("*filter\n" + "\n".join(rules) + "\nCOMMIT\n",),
+                ipv6=(),
+            ),
+            (12345,),
+        )
 
     def test_concurrent_ufw_file_edit_aborts_without_overwriting_it(self):
         with tempfile.TemporaryDirectory() as tmp:

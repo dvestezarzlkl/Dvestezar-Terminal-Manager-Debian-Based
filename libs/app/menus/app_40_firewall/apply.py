@@ -6,6 +6,8 @@ live UFW enable/reload/disable commands. Hub collectors must never import it.
 from __future__ import annotations
 
 from libs.app.runtime_lock import touch_runtime_operation
+from libs.JBLibs.ssh_security import get_ssh_ports
+from libs.JBLibs.session_ack import current_session_info
 
 from collections import Counter
 from dataclasses import asdict, dataclass
@@ -50,6 +52,7 @@ from .ssh_safety import (
     configured_ssh_paths,
     current_ssh_path,
     managed_change_requires_ssh_ack,
+    missing_activation_ssh_ports,
     native_rule_requires_ssh_ack,
 )
 
@@ -67,6 +70,7 @@ class ApplyPaths:
     pending_ack: Path = Path("/run/jb_sys_apps/firewall/pending_ack.json")
     user4: Path = Path("/etc/ufw/user.rules")
     user6: Path = Path("/etc/ufw/user6.rules")
+    defaults: Path = Path("/etc/default/ufw")
 
 
 @dataclass(frozen=True)
@@ -451,6 +455,78 @@ def build_apply_plan(
             "IPv6 firewall rule exists but /etc/ufw/before6.rules is unavailable."
         )
     return ApplyPlan(compiled, ipv4, ipv6)
+
+
+@dataclass(frozen=True)
+class _ActivationSshSnapshot:
+    native4: str | None
+    native6: str | None
+    defaults: str | None
+    ports: tuple[int, ...]
+    current: SshManagementPath | None
+
+
+def _activation_ssh_snapshot(
+    plan: ApplyPlan, paths: ApplyPaths,
+) -> _ActivationSshSnapshot:
+    """Check first enable without trusting UFW status output while inactive."""
+    ports = tuple(sorted(set(get_ssh_ports())))
+    if not ports:
+        raise FirewallApplyError(
+            "Cannot activate UFW: effective SSH listen ports could not be resolved."
+        )
+    session = current_session_info()
+    current = current_ssh_path({"SSH_CONNECTION": session.ssh_connection})
+    if session.ssh_connection and current is None:
+        raise FirewallApplyError(
+            "Cannot activate UFW: current SSH management path is invalid."
+        )
+    native4 = _read_regular(paths.user4, required=False)
+    native6 = _read_regular(paths.user6, required=False)
+    defaults = _read_regular(paths.defaults, required=False)
+    ipv6_values = re.findall(
+        r"(?m)^[ \t]*IPV6[ \t]*=[ \t]*([^#\r\n]+)", defaults or ""
+    )
+    ipv6_enabled = (
+        len(ipv6_values) == 1
+        and ipv6_values[0].strip().strip("\"'").lower() == "yes"
+    )
+    missing = missing_activation_ssh_ports(
+        ports,
+        ipv4=(plan.ipv4.content, native4 or ""),
+        ipv6=(plan.ipv6.content, native6 or "")
+        if ipv6_enabled and plan.ipv6 is not None else (),
+        current=current,
+    )
+    if missing:
+        raise FirewallApplyError(
+            "Cannot activate UFW: missing explicit inbound TCP allow "
+            "for SSH port(s) " + ", ".join(str(port) for port in missing)
+            + " in managed/native rules (including current source/family "
+            "when available)."
+        )
+    return _ActivationSshSnapshot(native4, native6, defaults, ports, current)
+
+
+def inspect_activation_ssh(
+    config: FirewallConfig, *, paths: ApplyPaths = ApplyPaths(),
+) -> None:
+    """Read-only preflight shared by the inactive menu and guarded Apply."""
+    before4 = _read_regular(paths.before4, required=True)
+    before6 = _read_regular(paths.before6, required=False)
+    assert before4 is not None
+    plan = build_apply_plan(config, before4=before4, before6=before6)
+    _activation_ssh_snapshot(plan, paths)
+
+
+def _assert_activation_ssh_unchanged(
+    snapshot: _ActivationSshSnapshot, plan: ApplyPlan, paths: ApplyPaths,
+) -> None:
+    if _activation_ssh_snapshot(plan, paths) != snapshot:
+        raise FirewallApplyError(
+            "SSH port definitions or native UFW rules changed concurrently; "
+            "review the activation again."
+        )
 
 
 def inspect_local_config(
@@ -980,6 +1056,10 @@ def apply_local_config(
     if was_active and not plan.changed:
         return ApplyResult("NO_CHANGE", False, False)
 
+    activation_snapshot = (
+        None if was_active else _activation_ssh_snapshot(plan, paths)
+    )
+
     # Do not feed before.rules to iptables-restore in isolation: stock UFW
     # files may reference chains provided by the complete UFW ruleset (for
     # example ufw-logging-deny). The authoritative syntax/backend preflight is
@@ -1026,6 +1106,9 @@ def apply_local_config(
         if before6 is not None:
             _assert_source_unchanged(paths.before6, before6)
 
+        if activation_snapshot is not None:
+            _assert_activation_ssh_unchanged(activation_snapshot, plan, paths)
+
         if require_ack:
             token = create_pending_ack(
                 paths.pending_ack,
@@ -1049,6 +1132,13 @@ def apply_local_config(
             timeout=30,
         )
         touch_runtime_operation()
+        if activation_snapshot is not None:
+            # Native rules and SSH config must still match the approved
+            # preflight. Check the actual staged files before live enable.
+            _assert_activation_ssh_unchanged(activation_snapshot, plan, paths)
+            _assert_source_unchanged(paths.before4, plan.ipv4.content)
+            if plan.ipv6 is not None:
+                _assert_source_unchanged(paths.before6, plan.ipv6.content)
         mutation_started = True
         runner(
             [ufw, "reload"] if was_active else [ufw, "--force", "enable"],

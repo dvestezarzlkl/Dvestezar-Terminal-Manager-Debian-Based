@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from ipaddress import ip_address, ip_network
 import os
 import re
+import shlex
 from typing import Iterable, Mapping
 
 from .compiler import CompiledFirewall
@@ -221,6 +222,134 @@ def managed_change_requires_ssh_ack(
             if rule_may_match_ssh(rule, probe):
                 return True
     return False
+
+
+
+def _explicit_tcp_allow(
+    rule: Rule,
+    path: SshManagementPath,
+    family: int,
+) -> bool:
+    """Recognize an explicit port-specific allow, not arbitrary reachability.
+
+    Unknown matches, negation, source-port restrictions and loopback-only
+    rules are not positive evidence for a new management connection.
+    """
+    prefix = "ufw6" if family == 6 else "ufw"
+    if (
+        len(rule) < 4
+        or rule[:2] not in (
+            ("-A", prefix + "-before-input"),
+            ("-A", prefix + "-user-input"),
+        )
+    ):
+        return False
+
+    options: dict[str, str] = {}
+    modules: set[str] = set()
+    allowed = {"-p", "-s", "-d", "-i", "--dport", "--dports", "-j", "--comment"}
+    index = 2
+    while index < len(rule):
+        if index + 1 >= len(rule):
+            return False
+        key, value = rule[index:index + 2]
+        if key == "-m":
+            if value not in {"tcp", "multiport", "comment"}:
+                return False
+            modules.add(value)
+        elif key in allowed and key not in options:
+            options[key] = value
+        else:
+            return False
+        index += 2
+    if options.get("-p") != "tcp" or options.get("-j") != "ACCEPT":
+        return False
+    if "--comment" in options and "comment" not in modules:
+        return False
+    if ("--dport" in options) == ("--dports" in options):
+        return False
+
+    spec = options.get("--dport", options.get("--dports", ""))
+    ranges: list[tuple[int, int]] = []
+    for term in spec.split(","):
+        match = re.fullmatch(r"([0-9]+)(?::([0-9]+))?", term)
+        if not match:
+            return False
+        low = int(match.group(1))
+        high = int(match.group(2) or low)
+        if not 1 <= low <= high <= 65535:
+            return False
+        ranges.append((low, high))
+    if not any(low <= path.server_port <= high for low, high in ranges):
+        return False
+
+    # An interface-bound rule can define a port for a future console-based
+    # activation, but SSH_CONNECTION alone cannot prove its ingress interface.
+    if "-i" in options and (options["-i"] == "lo" or path.client_ip):
+        return False
+    loopback = ip_network("::1/128" if family == 6 else "127.0.0.0/8")
+    for key, address in (("-s", path.client_ip), ("-d", path.server_ip)):
+        try:
+            if address and ip_address(address).version != family:
+                return False
+            if key not in options:
+                continue
+            network = ip_network(options[key], strict=False)
+            if network.version != family or network.subnet_of(loopback):
+                return False
+            if address and ip_address(address) not in network:
+                return False
+        except ValueError:
+            return False
+    return True
+
+
+def _filter_input_rules(contents: Iterable[str]) -> tuple[Rule, ...]:
+    rules: list[Rule] = []
+    for content in contents:
+        in_filter = False
+        for line in content.splitlines():
+            raw = line.strip()
+            if raw.startswith("*"):
+                in_filter = raw == "*filter"
+            elif raw == "COMMIT":
+                in_filter = False
+            elif in_filter and raw.startswith("-A "):
+                try:
+                    rules.append(tuple(shlex.split(raw)))
+                except ValueError:
+                    # A malformed line cannot establish a positive allow.
+                    continue
+    return tuple(rules)
+
+
+def missing_activation_ssh_ports(
+    ports: Iterable[int],
+    *,
+    ipv4: Iterable[str],
+    ipv6: Iterable[str],
+    current: SshManagementPath | None = None,
+) -> tuple[int, ...]:
+    """Require explicit inbound TCP port definitions before first enable.
+
+    Inspect only direct filter-chain allows from the compiled candidate and
+    persistent native UFW rules. This conservative declaration gate is not a
+    full iptables evaluator; dry-run, rollback and fresh SSH ACK remain
+    mandatory. A CIDR-restricted rule is sufficient for a configured port;
+    the current SSH tuple, when known, must also be covered in its own family.
+    """
+    rules4 = _filter_input_rules(ipv4)
+    rules6 = _filter_input_rules(ipv6)
+
+    def covered(probe: SshManagementPath) -> bool:
+        return any(_explicit_tcp_allow(rule, probe, 4) for rule in rules4) or any(
+            _explicit_tcp_allow(rule, probe, 6) for rule in rules6
+        )
+
+    missing = {port for port in ports if not covered(SshManagementPath(port))}
+    if current is not None and not covered(current):
+        missing.add(current.server_port)
+    return tuple(sorted(missing))
 
 
 _NATIVE_PERMISSIVE_IN = re.compile(

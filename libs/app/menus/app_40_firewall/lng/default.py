@@ -1,4 +1,6 @@
 TXT_FW_MENU = "Firewall Manager (UFW)"
+TXT_FW_ACTIVATION_BLOCKED = "BLOCKED: {reason}"
+TXT_FW_ACTIVATION_READY = "SSH port preflight OK; guarded Apply required"
 TXT_FW_READ_ONLY = "Local rules may be edited; Apply is manual only and guarded by automatic rollback."
 TXT_FW_VERSION = "Version"
 TXT_FW_INSPECT = "Inspect managed UFW before.rules blocks"

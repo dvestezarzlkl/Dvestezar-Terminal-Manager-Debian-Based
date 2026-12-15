@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- FIX Firewall Manager 0.16.1: inactive UFW zpřístupňuje přípravu pravidel a náhledy; aktivace vyžaduje explicitní povolení skutečných SSH TCP portů (managed/native), kontrolu aktuálního zdroje, revalidaci a původní rollback/fresh SSH ACK.
+
 - UX Společný editor IP/CIDR seznamů je přímo dostupný z HOME, SSH, Firewall Manageru a Hubu. Jeden katalog, stejná synchronizace a žádný automatický SSH/UFW Apply.
 
 ## v2.26.0
