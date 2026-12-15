@@ -7,6 +7,8 @@ on:
       - "libs/JBLibs"
       - "libs/app/network_lists.py"
       - "libs/app/network_lists_sync.py"
+      - "libs/app/menu_network_lists.py"
+      - "libs/app/lng/**"
       - "libs/app/runtime_lock.py"
       - "venv_run.py"
       - "tests/test_runtime_lock.py"
@@ -26,6 +28,8 @@ on:
       - "libs/JBLibs"
       - "libs/app/network_lists.py"
       - "libs/app/network_lists_sync.py"
+      - "libs/app/menu_network_lists.py"
+      - "libs/app/lng/**"
       - "libs/app/runtime_lock.py"
       - "tests/test_runtime_lock.py"
       - "tests/test_user_access_policy.py"
@@ -67,6 +71,7 @@ jobs:
             venv_run.py \
             libs/app/network_lists.py \
             libs/app/network_lists_sync.py \
+            libs/app/menu_network_lists.py \
             libs/app/runtime_lock.py \
             libs/app/menus/app_30_ssh/headless.py \
             libs/app/menus/app_30_ssh/hub_provider.py \
