@@ -267,6 +267,10 @@ class menu_user_groups(ssh_menu):
                 self.menuRecycle = True
                 if after.uid != before.uid or after.home != before.home or after.primary_gid != gid:
                     return onSelReturn().errRet(TXT_GROUPS_PRIMARY_VERIFY_FAILED)
+                # Custom sudoers group policy may grant new privileges.
+                # Report the changed GID, not a fictional rollback.
+                if effective_sudo(username) is not False:
+                    return onSelReturn().errRet(TXT_GROUPS_PRIMARY_ADMIN_REVIEW)
             return onSelReturn().okRet(TXT_GROUPS_PRIMARY_SAVED)
         except (SystemUserGroupError, KeyError, OSError, RuntimeLockError):
             self.menuRecycle = True

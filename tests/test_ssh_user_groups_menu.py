@@ -212,12 +212,28 @@ class UserGroupsMenuTests(unittest.TestCase):
             groups, "select", return_value=SimpleNamespace(item=SimpleNamespace(data=("team", 2002))),
         ), patch.object(groups, "confirm", return_value=True) as confirm, patch.object(
             groups, "set_user_primary_group",
-        ) as change:
+        ) as change, patch.object(groups, "effective_sudo", return_value=False):
             result = self.screen.change_primary(None)
         self.assertTrue(result.ok)
         change.assert_called_once_with("alice", "team", expected_uid=1001,
                                        expected_gid=1001, expected_target_gid=2002)
         self.assertIn("team", confirm.call_args.args[0])
+
+    def test_primary_changed_but_new_sudo_state_requires_review(self):
+        for state in (True, None):
+            after = replace(self.before, primary_gid=2002, primary_name="team")
+            with self.subTest(state=state), patch.object(
+                groups, "read_group_summary", side_effect=[self.before, self.before, after],
+            ), patch.object(groups, "_primary_block_reason", return_value=""), patch.object(
+                groups.grp, "getgrall", return_value=self.catalog,
+            ), patch.object(groups.grp, "getgrnam", side_effect=self.lookup), patch.object(
+                groups, "select", return_value=SimpleNamespace(item=SimpleNamespace(data=("team", 2002))),
+            ), patch.object(groups, "confirm", return_value=True), patch.object(
+                groups, "set_user_primary_group",
+            ) as change, patch.object(groups, "effective_sudo", return_value=state):
+                result = self.screen.change_primary(None)
+            self.assertFalse(result.ok)
+            change.assert_called_once()
 
     def test_primary_change_aborts_if_admin_or_account_changes(self):
         for current, reasons in (

@@ -8,7 +8,11 @@ The detail and groups submenu display the primary name and numeric GID
 separately from supplementary memberships. The primary group can be changed explicitly for verified local non-sudo accounts.
 JBLibs validates local user/group records and exact UID/GIDs, then runs the
 standard usermod -g operation and verifies memberships. Its home ownership
-side effects are explicitly confirmed; no filesystem rollback is promised.
+side effects and potential additional permissions are explicitly confirmed;
+no filesystem rollback is promised. The pre-change effective-sudo check is not
+a prediction of custom sudoers group policy. After a successful GID change,
+positive or unknown effective sudo access is reported as a review-required
+result; the actual group change is not silently reverted.
 The parent menu shows counts only; `g` opens the single paged membership view.
 
 ## Runtime acceptance
