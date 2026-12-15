@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hub schema 016: additive N:M host group memberships with legacy backfill, shared firewall/Break-Glass scope resolution and actor-gated optimistic membership replacement. Existing issued grants remain immutable; membership updates refresh desired policy only.
+
 - ADD Desired-State phase 6: `node_red.instance` spravuje pouze existující Node-RED instanci přes frameworkové `cfg_data` + `c_service_node`: typed title/port/enabled/running, collision guard mezi instancemi, GUARDED plan/apply, TOCTOU precondition, verify a exact rollback title+port+service state. Editor/UI credentialy, arbitrary JS config, HTTPS secrets, firewall binding, install/remove/update a Node.js/npm lifecycle nejsou součástí capability.
 
 - ADD Firewall Manager 0.16.0 / Desired-State phase 6: `firewall.policy` je pouze GUARDED bridge na existující efektivní local+central policy. Desired-State nepřenáší pravidla ani druhý config; nese jen `expected_policy_hash` přesně zkompilovaného managed IPv4/IPv6 candidate. `apply.py` nově nabízí read-only inspection a ověřené obnovení vlastního Apply backupu pro transakční rollback. Default registry nemá firewall acknowledgement callback, takže Headless/Hub/timer/web umí plánovat, ale UFW Apply bez explicitního lokálního guarded wiring fail-closed. #3834 WAN SSH port rotation zůstává samostatný workstream.

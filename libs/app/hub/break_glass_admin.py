@@ -18,6 +18,7 @@ from libs.app.break_glass import (
 )
 
 from .database import HubDatabase
+from .host_groups import group_member_rows
 from .schema import table_identifier
 
 
@@ -174,6 +175,7 @@ class HubBreakGlassAdmin:
         hosts = table_identifier(self.settings, "hosts")
         groups = table_identifier(self.settings, "host_groups")
         suffix = " FOR UPDATE" if lock else ""
+        rows = None
 
         if item.kind == "host":
             cursor.execute(
@@ -191,10 +193,8 @@ class HubBreakGlassAdmin:
                 raise HubBreakGlassAdminError(
                     "Break-glass target group does not exist."
                 )
-            cursor.execute(
-                f"SELECT id,machine_id FROM {hosts} "
-                "WHERE group_id=%s ORDER BY machine_id" + suffix,
-                (int(group[0]),),
+            rows = group_member_rows(
+                cursor, self.settings, group_id=int(group[0]), lock=lock,
             )
         else:
             cursor.execute(
@@ -202,10 +202,11 @@ class HubBreakGlassAdmin:
                 "ORDER BY machine_id" + suffix
             )
 
-        rows = tuple(
-            (int(row[0]), str(row[1] or "").strip())
-            for row in cursor.fetchall()
-        )
+        if rows is None:
+            rows = tuple(
+                (int(row[0]), str(row[1] or "").strip())
+                for row in cursor.fetchall()
+            )
         if not rows or any(not machine_id for _, machine_id in rows):
             raise HubBreakGlassAdminError(
                 "Break-glass scope resolves to no valid hosts."
