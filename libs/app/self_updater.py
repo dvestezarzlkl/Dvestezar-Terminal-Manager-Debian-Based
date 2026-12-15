@@ -118,8 +118,14 @@ class UpdateReport:
 class ApplicationUpdater:
     """Update sys_apps without letting optional plugins break core."""
 
-    def __init__(self, root: str | Path):
+    def __init__(
+        self, root: str | Path, *, scheduled_target: ReleaseTarget | None = None,
+    ):
         self.root = Path(root).resolve()
+        # The future scheduler must pass the exact target it selected, with
+        # configuration loaded and runtime locks held. Manual updates retain
+        # their existing behavior.
+        self.scheduled_target = scheduled_target
         self.report = UpdateReport()
         self.plugins = PluginRegistry(self.root)
         self._base_env = os.environ.copy()
@@ -623,6 +629,13 @@ class ApplicationUpdater:
         if local_key is None or target_key is None:
             self.report.error = "Invalid local or remote release version."
             return False
+        if self.scheduled_target is not None:
+            if target != self.scheduled_target:
+                self.report.error = "Scheduled release changed; recheck before updating."
+                return False
+            if target_key <= local_key:
+                self.report.error = "Scheduled update requires a newer release."
+                return False
         if target_key < local_key:
             self.report.error = (
                 f"Stable release {target.version} is older than installed "
@@ -693,6 +706,19 @@ class ApplicationUpdater:
             else:
                 self.report.error = "Cannot verify release ancestry."
             return False
+
+        if self.scheduled_target is not None:
+            from libs.app.hub.release_compatibility import (
+                ReleaseCompatibilityError, verify_target_hub_compatibility,
+            )
+            try:
+                verify_target_hub_compatibility(
+                    self.root, sha=target.sha, version=target.version,
+                )
+            except ReleaseCompatibilityError as exc:
+                self.report.error = str(exc)
+                return False
+            self.report.steps.append("Verified scheduled release Hub schema compatibility")
 
         if before != target.sha:
             if not self._run_live(

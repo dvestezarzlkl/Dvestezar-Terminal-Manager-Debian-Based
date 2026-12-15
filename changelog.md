@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- DEV #3843: shared declarative Hub schema compatibility contract, read-only exact-target Git tree preflight foundation. No scheduler or automatic update activation yet, no DB migration.
+
 ## v2.26.4
 
 - UX JBLibs 1.2.65: informační a nedostupné položky nemají falešnou značku /VYP/. `select()` zobrazuje a filtruje i nevolitelné informační řádky. SSH Manager 1.5.4 používá jediný stránkovaný seznam členství a dovoluje potvrzenou změnu primární skupiny ověřeného lokálního nesudo účtu přes společný JBLibs helper. Změna GID může ovlivnit oprávnění a skupinové vlastnictví v home; následná kontrola sudo hlásí změnu nebo neověřitelný stav.
