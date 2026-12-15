@@ -25,6 +25,7 @@ from .systemd_diagnostics import inspect_timer_sync, last_service_run, run_syste
 from .settings import HubSettings, apply_settings
 from .menu_ssh_security import HubSshSecurityInventoryMenu
 from .menu_managed_user_profiles import HubManagedUserProfilesMenu
+from libs.app.menu_network_lists import network_lists_menu_item
 
 
 class HubSettingsMenu(c_menu):
@@ -189,6 +190,7 @@ class HubSettingsMenu(c_menu):
                 enabled=hub_runtime.status.state is HubState.READY,
                 atRight=hub_runtime.status_text(),
             ),
+            network_lists_menu_item(),
             c_menu_item(
                 text_color(TXT_HUB_MANAGED_PROFILE_MENU, en_color.BRIGHT_CYAN),
                 "m",

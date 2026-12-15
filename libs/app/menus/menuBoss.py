@@ -12,6 +12,7 @@ from libs.app.hub.menu import HubSettingsMenu
 from libs.app.hub.models import HubState
 from libs.app.hub.runtime import hub_runtime
 from libs.app.settings_menu import SettingsPackageMenu
+from libs.app.menu_network_lists import network_lists_menu_item
 from libs.app.settings_package import (
     centrally_managed_config_keys,
     invalidate_central_settings_after_local_override,
@@ -119,6 +120,7 @@ class menuBoss(menu):
                 )
             )
         other_items.extend([
+            network_lists_menu_item(),
             c_menu_item(
                 text_color('App settings', en_color.BRIGHT_GREEN),
                 'm',

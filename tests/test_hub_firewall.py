@@ -132,7 +132,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
         self.assertEqual(actionable[0].choice, "e")
         self.assertEqual(
             [item.choice for item in actionable],
-            ["e", "n", "a", "v", "r", "d", "u", "i", "s", "p", "c", "l"],
+            ["e", "n", "lists", "a", "v", "r", "d", "u", "i", "s", "p", "c", "l"],
         )
         apply_item = next(item for item in actionable if item.choice == "a")
         self.assertEqual(apply_item.atRight, "UP TO DATE")

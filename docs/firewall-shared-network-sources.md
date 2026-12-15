@@ -1,5 +1,7 @@
 # Shared network sources in Firewall Manager
 
+The shared named IP/CIDR editor is available from HOME, SSH, Firewall Manager and Hub settings (`lists`). All entry points use the same local catalog and revisioned Hub sync; editing a list does not apply either SSH or UFW.
+
 Redmine #3693, local reference integration (Firewall Manager 0.15.0).
 
 ## Ownership and compatibility

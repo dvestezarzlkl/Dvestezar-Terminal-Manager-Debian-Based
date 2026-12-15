@@ -73,6 +73,7 @@ from .hub_sync import (
 )
 from .menu_rules import FirewallRulesMenu
 from .menu_node_red import NodeRedFirewallListMenu
+from libs.app.menu_network_lists import network_lists_menu_item
 from .effective_config import resolve_local_firewall_config
 from .policy import FirewallPolicyError, inspect_before_rules
 from .ufw_console import (
@@ -224,6 +225,7 @@ class menu(c_menu):
                 "n",
                 NodeRedFirewallListMenu(),
             ),
+            network_lists_menu_item(),
             c_menu_title_label(
                 text_color(TXT_FW_RUNTIME_SECTION, en_color.BRIGHT_YELLOW)
             ),
