@@ -1,12 +1,21 @@
-# SSH user groups (SSH Manager 1.5.1)
+# SSH user groups (SSH Manager 1.5.2)
 
-Redmine #3840. The main SSH user list shows G:<primary> +<supplementary count>.
+Redmine #3840. The main SSH user list uses the Disk Manager-style selectable
+c_menu table: User | Primary group | Grp+ | Sudo | Mgd | Auth. Widths follow
+actual data, without truncating names or counts. Unknown groups show `?`.
+The original row selection and full user detail are unchanged.
 The detail and groups submenu display the primary name and numeric GID
 separately from supplementary memberships. The primary group is read-only:
 usermod -g can change home file ownership and requires a separate migration
 workflow, not a side effect of supplementary group editing.
 
 ## Runtime acceptance
+
+- Verify column alignment with both short names and long backup account/group
+  names, including multi-digit group and key counts. Open two different rows
+  using their original numbered selections; the detail must show the exact
+  selected username. `Sudo` retains the existing SSH Manager sudo flag;
+  the administrator audit remains the place for effective SSH security checks.
 
 - Open SSH Manager after standard SysApps Update. Compare a disposable user's
   group summary with id -gn and id -Gn. Primary GID aliases are excluded from

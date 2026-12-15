@@ -54,19 +54,62 @@ class UserGroupsMenuTests(unittest.TestCase):
         self.assertEqual(groups.group_summary_short(actual), "G:alice +1")
         self.assertEqual(groups.primary_group_label(actual), "alice (1001)")
 
-    def test_main_ssh_list_contains_primary_group_and_count(self):
+    def test_main_ssh_list_has_aligned_selectable_table(self):
         screen = ssh_main.menu()
-        user = SimpleNamespace(userName="alice", hasSudo=False, keyCount=1)
+        users = [
+            SimpleNamespace(userName="alice", hasSudo=False, keyCount=1),
+            SimpleNamespace(
+                userName="backup_server_very_long_account", hasSudo=True, keyCount=12,
+            ),
+            SimpleNamespace(userName="unknown", hasSudo=False, keyCount=0),
+        ]
+        other = replace(self.before, username=users[1].userName,
+                        primary_name="another_very_long_primary_group",
+                        supplementary=tuple("g" + str(i) for i in range(13)))
         with patch.object(
-            ssh_main, "getSshManager", return_value=[user],
+            ssh_main, "getSshManager", return_value=users,
         ), patch.object(
-            ssh_main, "authorized_key_count", return_value=2,
+            ssh_main, "authorized_key_count", side_effect=[2, 123, 0],
         ), patch.object(
-            ssh_main, "group_summary_or_none", return_value=self.before,
+            ssh_main, "group_summary_or_none", side_effect=[self.before, other, None],
         ), patch.object(screen, "_setAppHeader"):
             screen.onShowMenu()
-        row = next(item for item in screen.menu if getattr(item, "choice", "") == "0")
-        self.assertIn("G:alice +1", row.atRight)
+        rows = [item for item in screen.menu
+                if getattr(item, "choice", "") in ("0", "1", "2")]
+        self.assertEqual(len(rows), 3)
+        expected = [
+            ["alice", "alice", "1", "N", "1", "2"],
+            [users[1].userName, other.primary_name, "13", "Y", "12", "123"],
+            ["unknown", "?", "?", "N", "0", "0"],
+        ]
+        positions = [i for i, char in enumerate(rows[0].label) if char == "|"]
+        for row, user, cells in zip(rows, users, expected):
+            self.assertEqual([x.strip() for x in row.label.split("|")], cells)
+            self.assertEqual([i for i, char in enumerate(row.label) if char == "|"], positions)
+            self.assertIs(row.data.selectedUser, user)
+            self.assertIsInstance(row.onSelect, ssh_main.menu_user_edit)
+            self.assertFalse(row.atRight)
+        header = next(item for item in screen.menu
+                      if "Primary group" in getattr(item, "label", ""))
+        self.assertFalse(header.choice)
+        header_positions = [i for i, char in enumerate(header.label) if char == "|"]
+        self.assertEqual(
+            [i - header_positions[0] for i in header_positions],
+            [i - positions[0] for i in positions],
+        )
+        self.assertEqual(groups.primary_group_name_label(None), "?")
+
+    def test_main_ssh_list_without_accounts_preserves_actions(self):
+        screen = ssh_main.menu()
+        with patch.object(ssh_main, "getSshManager", return_value=[]), patch.object(
+            screen, "_setAppHeader",
+        ):
+            screen.onShowMenu()
+        choices = [getattr(item, "choice", "") for item in screen.menu]
+        self.assertIn("sec", choices)
+        self.assertIn("lists", choices)
+        self.assertIn("make", choices)
+        self.assertNotIn("0", choices)
 
     def test_protected_group_names_gids_and_primary_aliases_not_editable(self):
         with patch.object(groups.grp, "getgrall", return_value=self.catalog), patch.object(

@@ -5,7 +5,10 @@ loadLng()
 from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label,onSelReturn
 from .ssh_menu import ssh_menu,getSshManager,sshMenu_data
 from .menu_user_edit import menu_user_edit
-from .menu_user_groups import group_summary_or_none, group_summary_short
+from .menu_user_groups import (
+    group_summary_or_none, primary_group_name_label, supplementary_count_label,
+)
+from libs.JBLibs.input import text_color, en_color
 from .menu_admin_security import menu_admin_security
 from libs.app.menu_network_lists import network_lists_menu_item
 from .hub_provider import HUB_PROVIDER_KEY, hub_collect
@@ -19,7 +22,7 @@ _HUB_PROVIDER_KEY_ = HUB_PROVIDER_KEY
 
 # ******* SSH    MANAGER   MENU    *******
 class menu (ssh_menu):
-    _VERSION_: str = "1.5.1"
+    _VERSION_: str = "1.5.2"
 
     choiceBack=None
     choiceQuit=None
@@ -44,21 +47,47 @@ class menu (ssh_menu):
             c_menu_title_label(TXT_TITLE_03),
         ]
         
-        c=0
+        columns = (
+            TXT_USER_TABLE_USER, TXT_USER_TABLE_PRIMARY, TXT_USER_TABLE_GROUPS,
+            TXT_USER_TABLE_SUDO, TXT_USER_TABLE_MANAGED, TXT_USER_TABLE_AUTH,
+        )
+        rows = []
         for ux in u:
+            groups = group_summary_or_none(ux.userName)
+            name = ux.userName if ux.userName.isprintable() else repr(ux.userName)
+            rows.append((ux, (
+                name, primary_group_name_label(groups), supplementary_count_label(groups),
+                "Y" if ux.hasSudo else "N", str(ux.keyCount),
+                str(authorized_key_count(ux.userName)),
+            )))
+
+        # Same selectable c_menu_item table pattern as Disk Manager. Measure
+        # the data once, preserving full account/group names and numeric counts.
+        widths = [
+            max([len(title)] + [len(cells[i]) for _, cells in rows])
+            for i, title in enumerate(columns)
+        ]
+
+        def table_row(cells):
+            return " | ".join(
+                value.ljust(widths[i]) if i < 2 else value.rjust(widths[i])
+                for i, value in enumerate(cells)
+            )
+
+        if rows:
+            header = table_row(columns)
+            self.menu.extend([
+                c_menu_item(text_color(header, color=en_color.BRIGHT_BLACK)),
+                c_menu_item(text_color("-" * len(header), color=en_color.BRIGHT_BLACK)),
+            ])
+            for idx, (ux, cells) in enumerate(rows):
+                self.menu.append(c_menu_item(
+                    table_row(cells), str(idx), menu_user_edit(),
+                    data=sshMenu_data(ux),
+                ))
             self.menu.append(c_menu_item(
-                ux.userName,
-                str(c),
-                menu_user_edit(),
-                None,
-                sshMenu_data(ux),
-                atRight=TXT_SSH_USER_KEY_SUMMARY.format(
-                    role=TXT_MENU_01 if ux.hasSudo else TXT_MENU_00,
-                    managed=ux.keyCount,
-                    authorized=authorized_key_count(ux.userName),
-                ) + " | " + group_summary_short(group_summary_or_none(ux.userName))
+                text_color(TXT_USER_TABLE_LEGEND, color=en_color.BRIGHT_BLACK)
             ))
-            c+=1
         
         self.menu.extend([
             None,
