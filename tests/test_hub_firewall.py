@@ -114,7 +114,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
     def test_active_menu_prioritizes_edit_and_explicit_guarded_runtime_actions(self):
         self.assertEqual(firewall_menu._HUB_PROVIDER_KEY_, "ufw")
         self.assertTrue(callable(firewall_menu.hub_collect))
-        self.assertEqual(firewall_menu.menu._VERSION_, "0.16.1")
+        self.assertEqual(firewall_menu.menu._VERSION_, "0.16.2")
         screen = firewall_menu.menu()
         with patch.object(
             firewall_menu,
@@ -220,7 +220,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
             ctx.fnPrefix = kwargs["fnPrefix"]
             header_rows = list(kwargs["header"](ctx))
             self.assertIn(
-                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.16.1"), "c"),
+                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.16.2"), "c"),
                 header_rows,
             )
             self.assertIn(
@@ -253,7 +253,10 @@ class HubFirewallCollectorTests(unittest.TestCase):
         )
 
     def test_inactive_menu_keeps_editors_and_blocks_missing_ssh_port(self):
-        for reason in ("", "Missing SSH port 12345"):
+        for reason in (
+            "",
+            "Missing SSH port 12345 " + "very long diagnostic text " * 12,
+        ):
             screen = firewall_menu.menu()
             with self.subTest(reason=reason), patch.object(
                 firewall_menu, "inspect_ufw_service",
@@ -269,8 +272,23 @@ class HubFirewallCollectorTests(unittest.TestCase):
             for choice in ("e", "n", "lists", "v", "p", "c"):
                 self.assertTrue(items[choice].enabled)
             self.assertEqual(items["a"].enabled, not reason)
+            self.assertEqual(
+                items["a"].atRight,
+                firewall_menu.TXT_FW_ACTIVATION_BLOCKED if reason
+                else firewall_menu.TXT_FW_ACTIVATION_READY,
+            )
             if reason:
-                self.assertIn("12345", items["a"].atRight)
+                start = screen.menu.index(items["a"]) + 1
+                stop = screen.menu.index(items["v"])
+                info_rows = screen.menu[start:stop]
+                self.assertGreater(len(info_rows), 1)
+                self.assertTrue(all(not row.choice and row.onSelect is None
+                                    for row in info_rows))
+                labels = [firewall_menu.text_remove_terminal_ASCII_ESC(row.label)
+                          for row in info_rows]
+                self.assertTrue(all(len(label) <= 68 for label in labels))
+                self.assertIn("12345", " ".join(labels))
+                self.assertIn("very long diagnostic text", " ".join(labels))
             self.assertNotIn("d", items)
 
     def test_inactive_callback_rechecks_ssh_preflight_before_confirmation(self):

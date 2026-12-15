@@ -5,6 +5,7 @@ from math import ceil
 from pathlib import Path
 import re
 import shlex
+from textwrap import wrap
 from time import time
 
 from .lng.default import *
@@ -28,7 +29,9 @@ from libs.JBLibs.input import (
     anyKey, confirm, get_input, select, select_item, selectFile,
     terminal, terminal_command, terminal_context,
 )
-from libs.JBLibs.term import clearRow, en_color, savePos, text_color
+from libs.JBLibs.term import (
+    clearRow, en_color, savePos, text_color, text_remove_terminal_ASCII_ESC,
+)
 
 from .ack import is_pending_acknowledged
 from .apply import (
@@ -92,7 +95,7 @@ _BEFORE6_RULES = Path("/etc/ufw/before6.rules")
 
 
 class menu(c_menu):
-    _VERSION_ = "0.16.1"
+    _VERSION_ = "0.16.2"
     ESC_is_quit = True
     minMenuWidth = 78
 
@@ -231,6 +234,18 @@ class menu(c_menu):
             return
         if service.status == "inactive":
             reason = self._activation_block_reason()
+            # atRight is a short status, not a diagnostic body. Keep dynamic
+            # menu sizing, and put the reason in bounded informational rows.
+            details = [
+                c_menu_item(text_color(line, en_color.BRIGHT_YELLOW))
+                for line in wrap(
+                    TXT_FW_ACTIVATION_REASON.format(
+                        reason=text_remove_terminal_ASCII_ESC(reason)
+                    ),
+                    width=68,
+                    subsequent_indent="  ",
+                )
+            ] if reason else []
             self.menu = self._management_items() + [
                 c_menu_title_label(TXT_FW_RUNTIME_SECTION),
                 c_menu_item(
@@ -239,10 +254,11 @@ class menu(c_menu):
                     self.apply_rules,
                     enabled=not reason,
                     atRight=(
-                        TXT_FW_ACTIVATION_BLOCKED.format(reason=reason)
+                        TXT_FW_ACTIVATION_BLOCKED
                         if reason else TXT_FW_ACTIVATION_READY
                     ),
                 ),
+                *details,
                 c_menu_item(TXT_FW_PENDING_DETAIL, "v", self.preview_pending_changes),
                 c_menu_title_label(TXT_FW_SECTION_INSPECT),
                 c_menu_item(TXT_FW_INSPECT, "i", self.inspect_rules),
