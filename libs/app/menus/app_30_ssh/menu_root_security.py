@@ -15,7 +15,7 @@ from libs.app.network_lists import (
     NetworkListError, NetworkLists, load as load_network_lists,
 )
 from libs.app.runtime_lock import runtime_operation
-from .menu_network_lists import menu_network_lists
+from libs.app.menu_network_lists import menu_network_lists, TXT_NETLIST_MENU
 from .security_policy import (
     RootSshPolicy, RootSshPolicyError, SshSecurityPaths, apply_root_policy,
     fallback_admins, load_policy, preflight, render_root_sshd, resolve_sources,

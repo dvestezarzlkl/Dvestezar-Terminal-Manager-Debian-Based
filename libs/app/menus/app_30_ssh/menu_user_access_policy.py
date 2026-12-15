@@ -39,7 +39,7 @@ from libs.app.network_lists import (
     load as load_network_lists,
 )
 from libs.app.runtime_lock import runtime_operation
-from .menu_network_lists import menu_network_lists
+from libs.app.menu_network_lists import menu_network_lists, TXT_NETLIST_MENU
 from .ssh_menu import ssh_menu
 from .totp_manager import user_enabled as totp_user_enabled
 from .user_access_policy import (

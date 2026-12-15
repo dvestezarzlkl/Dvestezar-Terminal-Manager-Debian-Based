@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- UX Společný editor IP/CIDR seznamů je přímo dostupný z HOME, SSH, Firewall Manageru a Hubu. Jeden katalog, stejná synchronizace a žádný automatický SSH/UFW Apply.
+
 ## v2.26.0
 
 - TEST Koordinované vydání: změna release.json spouští všechny existující regresní workflow; Hub CI navíc zahrnuje dříve vynechané Hub/Firewall testovací moduly. Migrace 014–016 zůstávají explicitní až po ověřeném fleet upgrade a záloze. První runtime akceptace na izolovaném dev-vm; žádný automatický UFW/SSH Apply.

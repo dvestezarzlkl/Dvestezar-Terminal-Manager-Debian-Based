@@ -12,7 +12,7 @@ from libs.app.menus.app_30_ssh import headless as ssh_headless
 from libs.app.menus.app_30_ssh import hub_provider as ssh_hub
 from libs.app.menus.app_30_ssh import menu_user_edit as user_menu
 from libs.app.menus.app_30_ssh import menu_user_authorized_keys as auth_keys_menu
-from libs.app.menus.app_30_ssh import menu_network_lists as network_menu
+from libs.app import menu_network_lists as network_menu
 from libs.app.menus.app_30_ssh import menu_root_security as root_menu
 from libs.JBLibs.session_ack import SessionInfo, create_pending_ack
 
@@ -158,6 +158,19 @@ class NetworkListMenuTests(unittest.TestCase):
         self.assertEqual(by_name["work"].atRight, "(20)")
         self.assertEqual(by_name["vpn"].atRight, "(1)")
         self.assertNotIn("192.0.2.", by_name["work"].atRight)
+
+    def test_shared_entry_opens_same_menu_with_compact_count(self):
+        cfg = network_lists.NetworkLists({"work": ("192.0.2.10/32",)})
+        with patch.object(network_menu, "load_network_lists", return_value=cfg):
+            for choice in ("lists", "custom"):
+                item = network_menu.network_lists_menu_item(choice)
+                self.assertEqual(item.choice, choice)
+                self.assertEqual(item.atRight, "(1)")
+                self.assertIsInstance(item.onSelect, network_menu.menu_network_lists)
+        with patch.object(network_menu, "load_network_lists", side_effect=network_lists.NetworkListError("invalid")):
+            item = network_menu.network_lists_menu_item()
+            self.assertEqual(item.atRight, network_menu.TXT_NETLIST_STATUS_ERROR)
+            self.assertIsInstance(item.onSelect, network_menu.menu_network_lists)
 
     def test_edit_list_uses_shared_ip_cidr_editor_and_saves_result(self):
         cfg = network_lists.NetworkLists({"work": ("192.0.2.10/32",)})
