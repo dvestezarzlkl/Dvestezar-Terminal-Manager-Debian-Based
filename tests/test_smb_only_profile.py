@@ -98,3 +98,45 @@ class SmbOnlyProfileTests(unittest.TestCase):
         ):
             self.assertEqual(core.enable_smb_only("alice").state, "active")
         self.assertEqual(events, ["pending", "shell", "lock", "deny", "active"])
+
+
+@unittest.skipUnless(os.environ.get("SMB_SSHD_CONTAINER"), "requires isolated OpenSSH parser")
+class RealSmbOnlyPolicyTests(unittest.TestCase):
+    def test_denial_applies_only_to_selected_user_and_releases_cleanly(self):
+        import subprocess
+        container = os.environ["SMB_SSHD_CONTAINER"]
+        modern = os.environ["SMB_SSHD_BACKEND"] == "dropin"
+
+        def runner(args, *, check=False, timeout=20):
+            return subprocess.run(
+                ["docker", "exec", container, "/usr/sbin/sshd", *args[1:]],
+                text=True, capture_output=True, check=check, timeout=timeout,
+            )
+
+        with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as tmp:
+            root = Path(tmp)
+            paths = core.sshd.SshdConfigPaths(main=root / "sshd_config", dropin_dir=root / "sshd_config.d")
+            paths.dropin_dir.mkdir()
+            original = (
+                (f"Include {paths.dropin_dir}/*.conf\n" if modern else "")
+                + "Port 2222\nUsePAM yes\nPasswordAuthentication yes\n"
+                + "PubkeyAuthentication yes\nDenyUsers nobody\nDenyUsers daemon\n"
+                + "Subsystem sftp internal-sftp\n"
+            )
+            paths.main.write_text(original, encoding="utf-8")
+            self.assertEqual(core.sshd.detect_sshd_config_backend(paths=paths, runner=runner),
+                             os.environ["SMB_SSHD_BACKEND"])
+            before = core._deny_users("root", "127.0.0.1", paths=paths, runner=runner)
+            reloads = []
+            def reload_fn(**kwargs):
+                reloads.append(True)
+            core._set_ssh_deny("www-data", True, paths=paths, runner=runner, reload_fn=reload_fn)
+            self.assertTrue(core.ssh_denied("www-data", paths=paths, runner=runner))
+            for addr in ("127.0.0.1", "::1"):
+                self.assertIn("www-data", core._deny_users("www-data", addr, paths=paths, runner=runner))
+                self.assertEqual(core._deny_users("root", addr, paths=paths, runner=runner), before)
+            core._set_ssh_deny("www-data", False, paths=paths, runner=runner, reload_fn=reload_fn)
+            self.assertFalse(core.ssh_denied("www-data", paths=paths, runner=runner))
+            self.assertEqual(core._deny_users("root", "127.0.0.1", paths=paths, runner=runner), before)
+            self.assertEqual(paths.main.read_text(encoding="utf-8").strip(), original.strip())
+            self.assertEqual(len(reloads), 2)

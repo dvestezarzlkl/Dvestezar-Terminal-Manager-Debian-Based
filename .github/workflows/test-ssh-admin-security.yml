@@ -145,3 +145,40 @@ jobs:
           assert re.search(r'_VERSION_: str = "1\.5\.7"', menu)
           assert re.search(r'^__version__ = "1\.2\.68"$', jblibs, re.M)
           PY
+
+  real-smb-only-sshd-parser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ubuntu: "18.04"
+            backend: main
+          - ubuntu: "24.04"
+            backend: dropin
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: false
+      - run: git submodule update --init --checkout -- libs/JBLibs
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Prepare log directory
+        run: |
+          sudo mkdir -p /var/log/jb_sys_apps
+          sudo chown "$(id -u):$(id -g)" /var/log/jb_sys_apps
+      - name: Prepare isolated OpenSSH parser
+        run: |
+          docker run -d --name smb-sshd-test -v "$RUNNER_TEMP:$RUNNER_TEMP:ro" ubuntu:${{ matrix.ubuntu }} sleep infinity
+          docker exec smb-sshd-test sh -ec 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server && mkdir -p /run/sshd'
+          docker exec smb-sshd-test dpkg-query -W openssh-server
+      - name: Verify SMB-only denial on actual parser without reload
+        env:
+          SMB_SSHD_CONTAINER: smb-sshd-test
+          SMB_SSHD_BACKEND: ${{ matrix.backend }}
+        run: python -m unittest -v tests.test_smb_only_profile.RealSmbOnlyPolicyTests
+      - name: Remove isolated container
+        if: always()
+        run: docker rm -f smb-sshd-test || true
