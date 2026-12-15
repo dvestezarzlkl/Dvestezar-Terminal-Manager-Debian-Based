@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "commit_message": "Integrate optional Samba lifecycle with existing SSH user management",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/default.py",
+      "old": "TXT_MAIN_NAME = ",
+      "new": "TXT_SAMBA_MENU = \"Samba account\"\nTXT_SAMBA_STATE = \"Samba state\"\nTXT_SAMBA_BACKEND = \"Passdb backend\"\nTXT_SAMBA_STATE_PROTECTED = \"PROTECTED\"\nTXT_SAMBA_PROTECTED = \"This account is protected.\"\nTXT_SAMBA_MANAGED = \"Hub-managed account: use its owning workflow.\"\nTXT_SAMBA_SFTP = \"SFTP-managed account; use SFTP Manager.\"\nTXT_SAMBA_UNKNOWN = \"Account ownership cannot be verified.\"\nTXT_SAMBA_CHANGED = \"Account state changed; open the menu again.\"\nTXT_SAMBA_UNIX_ONLY = \"Unix only\"\nTXT_SAMBA_UNIX_CREATE = \"Unix + create Samba account with same password\"\nTXT_SAMBA_UNIX_UPDATE = \"Unix + update Samba password\"\nTXT_SAMBA_CREATE_SELECT = \"Select account creation mode\"\nTXT_SAMBA_PASSWORD_SELECT = \"Select password change mode\"\nTXT_SAMBA_CANCELLED = \"Cancelled.\"\nTXT_SAMBA_ORPHAN = \"A Samba identity already exists for this name; resolve it before creating the Unix account.\"\nTXT_SAMBA_CREATE_PARTIAL = \"Unix account created, Samba step failed: {reason}\"\nTXT_SAMBA_PASSWORD_PARTIAL = \"Unix password changed, Samba step failed: {reason}\"\nTXT_SAMBA_UNIX_LOCK_UNKNOWN = \"Cannot verify the Unix password lock; combined change cancelled.\"\nTXT_SAMBA_DELETE_WITH_UNIX = \"Delete the Samba identity of {user} as part of Unix account removal?\"\nTXT_SAMBA_DELETE_UNVERIFIED = \"Cannot verify the Samba account; Unix deletion blocked.\"\nTXT_SAMBA_DELETE_ABORT = \"Samba removal failed; Unix account retained: {reason}\"\nTXT_SAMBA_DELETE_PARTIAL = \"Samba identity removed, Unix deletion incomplete: {reason}\"\nTXT_SAMBA_CREATE = \"Create Samba account\"\nTXT_SAMBA_UPDATE = \"Change Samba password\"\nTXT_SAMBA_DELETE = \"Delete Samba account\"\nTXT_SAMBA_UNAVAILABLE = \"No supported local passdb available.\"\nTXT_SAMBA_LOCAL_NOTE = \"Only the Samba identity; no share or ACL changes.\"\nTXT_SAMBA_CONFIRM_CREATE = \"Create a local Samba account for {user}?\"\nTXT_SAMBA_CONFIRM_UPDATE = \"Change only Samba password for {user}?\"\nTXT_SAMBA_CONFIRM_DELETE = \"Delete only the Samba account for {user}?\"\nTXT_SAMBA_DONE = \"Samba state verified: {state}\"\nTXT_SAMBA_FAILED = \"Samba operation failed: {reason}\"\n\nTXT_MAIN_NAME = ",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/lng/cs-CZ.py",
+      "old": "TXT_MAIN_NAME = ",
+      "new": "TXT_SAMBA_MENU = \"Samba účet\"\nTXT_SAMBA_STATE = \"Stav Samba účtu\"\nTXT_SAMBA_BACKEND = \"Passdb backend\"\nTXT_SAMBA_STATE_PROTECTED = \"PROTECTED\"\nTXT_SAMBA_PROTECTED = \"Tento účet je chráněný.\"\nTXT_SAMBA_MANAGED = \"Účet spravuje Hub; použijte jeho správu.\"\nTXT_SAMBA_SFTP = \"Účet spravuje SFTP Manager.\"\nTXT_SAMBA_UNKNOWN = \"Vlastnictví účtu nelze ověřit.\"\nTXT_SAMBA_CHANGED = \"Stav účtu se změnil; otevřete menu znovu.\"\nTXT_SAMBA_UNIX_ONLY = \"Pouze Unix\"\nTXT_SAMBA_UNIX_CREATE = \"Unix + vytvořit Samba účet se stejným heslem\"\nTXT_SAMBA_UNIX_UPDATE = \"Unix + aktualizovat Samba heslo\"\nTXT_SAMBA_CREATE_SELECT = \"Zvolte režim vytvoření účtu\"\nTXT_SAMBA_PASSWORD_SELECT = \"Zvolte režim změny hesla\"\nTXT_SAMBA_CANCELLED = \"Zrušeno.\"\nTXT_SAMBA_ORPHAN = \"Samba identita tohoto jména již existuje; vyřešte ji před vytvořením Unix účtu.\"\nTXT_SAMBA_CREATE_PARTIAL = \"Unix účet vytvořen, Samba krok selhal: {reason}\"\nTXT_SAMBA_PASSWORD_PARTIAL = \"Unix heslo změněno, Samba krok selhal: {reason}\"\nTXT_SAMBA_UNIX_LOCK_UNKNOWN = \"Nelze ověřit uzamčení Unix hesla; společná změna zrušena.\"\nTXT_SAMBA_DELETE_WITH_UNIX = \"Při smazání Unix účtu {user} odstranit také jeho Samba identitu?\"\nTXT_SAMBA_DELETE_UNVERIFIED = \"Samba účet nelze ověřit; mazání Unix účtu blokováno.\"\nTXT_SAMBA_DELETE_ABORT = \"Samba odstranění selhalo; Unix účet zachován: {reason}\"\nTXT_SAMBA_DELETE_PARTIAL = \"Samba identita odstraněna, mazání Unix účtu nedokončeno: {reason}\"\nTXT_SAMBA_CREATE = \"Vytvořit Samba účet\"\nTXT_SAMBA_UPDATE = \"Změnit Samba heslo\"\nTXT_SAMBA_DELETE = \"Odstranit Samba účet\"\nTXT_SAMBA_UNAVAILABLE = \"Lokální podporovaný passdb není dostupný.\"\nTXT_SAMBA_LOCAL_NOTE = \"Pouze Samba identita; bez změn share a ACL.\"\nTXT_SAMBA_CONFIRM_CREATE = \"Vytvořit lokální Samba účet pro {user}?\"\nTXT_SAMBA_CONFIRM_UPDATE = \"Změnit pouze Samba heslo pro {user}?\"\nTXT_SAMBA_CONFIRM_DELETE = \"Odstranit pouze Samba účet pro {user}?\"\nTXT_SAMBA_DONE = \"Samba stav ověřen: {state}\"\nTXT_SAMBA_FAILED = \"Operace Samba selhala: {reason}\"\n\nTXT_MAIN_NAME = ",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu.py",
+      "old": "from .menu_user_edit import menu_user_edit",
+      "new": "from .menu_user_edit import menu_user_edit\nfrom .menu_user_samba import create_system_user",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu.py",
+      "old": "        from libs.JBLibs.systemUserManager import sshMng\n        return sshMng.createSysUser()",
+      "new": "        return create_system_user()",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "from .menu_user_totp import menu_user_totp",
+      "new": "from .menu_user_totp import menu_user_totp\nfrom .menu_user_samba import (\n    menu_user_samba, samba_status_label, change_system_password, delete_system_user,\n)",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "        self.menu.append(c_menu_item(TXT_MENU2_TITLE_09, \"p\", self.pwdUser))",
+      "new": "        self.menu.append(c_menu_item(TXT_MENU2_TITLE_09, \"p\", self.pwdUser))\n        self.menu.append(c_menu_item(\n            TXT_SAMBA_MENU, \"smb\", menu_user_samba(), data=self._mData,\n            atRight=samba_status_label(username),\n        ))",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "        \"\"\"Není podporováno z bezpečnostních důvodů, user musí jít do terminálu a smazat sám\n        \"\"\"\n        if self._mData.selectedUser.userName == \"root\":\n            return TXT_ROOT_PROTECTED\n        from libs.app.remove_instance import remove_node_instance\n        if (e:=remove_node_instance(self._mData.selectedUser.userName,True)):\n            return e\n        return onSelReturn(endMenu=True)",
+      "new": "        \"\"\"Confirmed backup, Samba identity cleanup and verified Unix removal.\"\"\"\n        username = self._mData.selectedUser.userName\n        if username == \"root\":\n            return TXT_ROOT_PROTECTED\n        error = delete_system_user(username)\n        if error:\n            return error\n        # A cancelled confirmation must not close the still-existing user menu.\n        import pwd\n        try:\n            pwd.getpwnam(username)\n        except KeyError:\n            return onSelReturn(endMenu=True)\n        return None",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
+      "old": "        from libs.JBLibs.systemUserManager import sshMng\n        return sshMng.changeSystemUserPwd(self._mData.selectedUser.userName)",
+      "new": "        return change_system_password(self._mData.selectedUser.userName)",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_30_ssh/AGENTS.md",
+      "old": "# SSH Manager instructions\n",
+      "new": "# SSH Manager instructions\n\n- Local Samba account management is an explicit ordinary-user workflow in `menu_user_samba.py` using `JBLibs.samba_passdb`. Show concise read-only state; protect UID0, authoritative Hub identities, SFTP-managed accounts and the service credential. Unix-only remains available; combined creation/password change passes the same newly entered password in memory once after Unix success and lock restoration. Report partial failures; do not log/persist credentials, mutate shares/ACL or change the global Samba config. Unix deletion must run the confirmed backup path, remove and verify a local Samba identity before verified userdel, and report incomplete two-backend deletion. Unsupported/unknown passdb blocks combined deletion rather than assuming absence.\n",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/remove_instance.py",
+      "old": "import os, shutil",
+      "new": "import os, shutil, pwd\nfrom libs.JBLibs.systemUserManager import remove_system_user, SystemUserLifecycleError",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/remove_instance.py",
+      "old": "def remove_node_instance(username: str,ignoreCheckInstance:bool=False, noAnyKey:bool=False) -> str:",
+      "new": "def remove_node_instance(username: str,ignoreCheckInstance:bool=False, noAnyKey:bool=False, *, expected_uid: int | None = None, before_user_delete=None) -> str:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/remove_instance.py",
+      "old": "    cls()\n    if not confirm(TXT_MENU_INSTN_del_inst0):",
+      "new": "    guarded_home = None\n    if expected_uid is not None:\n        try:\n            entry = pwd.getpwnam(username)\n        except (KeyError, OSError):\n            return TX_REM_ERR2\n        if (\n            entry.pw_uid != expected_uid or expected_uid <= 0\n            or entry.pw_dir != '/home/' + username\n            or os.path.islink(entry.pw_dir)\n        ):\n            return TXT_REM_SAFE_HOME\n        guarded_home = entry.pw_dir\n\n    cls()\n    if not confirm(TXT_MENU_INSTN_del_inst0):",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/remove_instance.py",
+      "old": "    backup_node_instance_for(username)\n\n    # Remove the user from the system\n    os.system(f'sudo userdel -r {username}')",
+      "new": "    if guarded_home is not None:\n        if os.path.exists(guarded_home):\n            backup_result = backup_node_instance_for(username)\n            if backup_result != TX_OK:\n                return TXT_REM_BACKUP_FAILED.format(reason=backup_result)\n        try:\n            current = pwd.getpwnam(username)\n            if current.pw_uid != expected_uid or current.pw_dir != guarded_home:\n                return TX_REM_ERR2\n            if before_user_delete is not None:\n                error = before_user_delete(username)\n                if error:\n                    return error\n            current = pwd.getpwnam(username)\n            if current.pw_uid != expected_uid or current.pw_dir != guarded_home:\n                return TX_REM_ERR2\n            remove_system_user(username, expected_home=guarded_home)\n        except (KeyError, OSError, SystemUserLifecycleError) as exc:\n            return TXT_REM_VERIFY_FAILED.format(reason=str(exc))\n        print(TX_REM_TXT_OK.format(name=username))\n        if not noAnyKey:\n            anyKey()\n        return None\n\n    backup_node_instance_for(username)\n\n    # Remove the user from the system (legacy Node-RED path)\n    os.system(f'sudo userdel -r {username}')",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/lng/default.py",
+      "old": "TX_FND ",
+      "new": "TXT_REM_SAFE_HOME = \"Cannot safely verify a standard local home for account removal.\"\nTXT_REM_BACKUP_FAILED = \"Backup failed; account removal cancelled: {reason}\"\nTXT_REM_VERIFY_FAILED = \"Account removal could not be verified: {reason}\"\n\nTX_FND ",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/lng/cs-CZ.py",
+      "old": "TX_FND ",
+      "new": "TXT_REM_SAFE_HOME = \"Nelze bezpečně ověřit standardní lokální home pro odstranění účtu.\"\nTXT_REM_BACKUP_FAILED = \"Záloha selhala; odstranění účtu zrušeno: {reason}\"\nTXT_REM_VERIFY_FAILED = \"Odstranění účtu nelze ověřit: {reason}\"\n\nTX_FND ",
+      "expected": 1
+    }
+  ]
+}
