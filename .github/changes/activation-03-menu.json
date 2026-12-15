@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "commit_message": "Expose inactive firewall configuration and gate activation in the UI",
+  "replacements": [
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "    diagnose_ufw_port,\n    disable_ufw,",
+      "new": "    diagnose_ufw_port,\n    disable_ufw,\n    inspect_activation_ssh,",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "    _VERSION_ = \"0.16.0\"",
+      "new": "    _VERSION_ = \"0.16.1\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "        self.menu = [\n            c_menu_title_label(\n                text_color(TXT_FW_SECTION_MANAGE, en_color.BRIGHT_CYAN)\n            ),\n            c_menu_item(\n                text_color(TXT_FW_EDIT_RULES, en_color.BRIGHT_CYAN),\n                \"e\",\n                FirewallRulesMenu(),\n            ),\n            c_menu_item(\n                text_color(TXT_FW_NODE_RED_PORTS, en_color.BRIGHT_CYAN),\n                \"n\",\n                NodeRedFirewallListMenu(),\n            ),\n            network_lists_menu_item(),\n            c_menu_title_label(\n                text_color(TXT_FW_RUNTIME_SECTION, en_color.BRIGHT_YELLOW)\n            ),",
+      "new": "        self.menu = self._management_items() + [\n            c_menu_title_label(\n                text_color(TXT_FW_RUNTIME_SECTION, en_color.BRIGHT_YELLOW)\n            ),",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "    def onShowMenu(self) -> None:",
+      "new": "    def _management_items(self) -> list:\n        return [\n            c_menu_title_label(\n                text_color(TXT_FW_SECTION_MANAGE, en_color.BRIGHT_CYAN)\n            ),\n            c_menu_item(\n                text_color(TXT_FW_EDIT_RULES, en_color.BRIGHT_CYAN),\n                \"e\",\n                FirewallRulesMenu(),\n            ),\n            c_menu_item(\n                text_color(TXT_FW_NODE_RED_PORTS, en_color.BRIGHT_CYAN),\n                \"n\",\n                NodeRedFirewallListMenu(),\n            ),\n            network_lists_menu_item(),\n        ]\n\n    def _activation_block_reason(self) -> str:\n        try:\n            local = resolve_local_firewall_config(load_config())\n            central = load_central_policy_update()\n            machine_id = str(\n                getattr(getattr(app_cfg, \"machineInfo\", None), \"machine_id\", \"\")\n                or \"\"\n            )\n            composed = compose_firewall_policy(local, central, machine_id=machine_id)\n            inspect_activation_ssh(composed.config)\n        except (\n            OSError, UnicodeError, FirewallConfigError, FirewallPolicyError,\n            FirewallCentralPolicyError, FirewallCompositionError, FirewallApplyError,\n        ) as exc:\n            return str(exc)\n        return \"\"\n\n    def onShowMenu(self) -> None:",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "        if service.status == \"inactive\":\n            self.menu = [\n                c_menu_item(\n                    text_color(TXT_FW_ACTIVATE, en_color.BRIGHT_RED),\n                    \"a\",\n                    self.apply_rules,\n                ),\n            ]\n            return",
+      "new": "        if service.status == \"inactive\":\n            reason = self._activation_block_reason()\n            self.menu = self._management_items() + [\n                c_menu_title_label(TXT_FW_RUNTIME_SECTION),\n                c_menu_item(\n                    text_color(TXT_FW_ACTIVATE, en_color.BRIGHT_RED),\n                    \"a\",\n                    self.apply_rules,\n                    enabled=not reason,\n                    atRight=(\n                        TXT_FW_ACTIVATION_BLOCKED.format(reason=reason)\n                        if reason else TXT_FW_ACTIVATION_READY\n                    ),\n                ),\n                c_menu_item(TXT_FW_PENDING_DETAIL, \"v\", self.preview_pending_changes),\n                c_menu_title_label(TXT_FW_SECTION_INSPECT),\n                c_menu_item(TXT_FW_INSPECT, \"i\", self.inspect_rules),\n                c_menu_item(TXT_FW_STATUS, \"s\", self.inspect_status),\n                c_menu_item(TXT_FW_PREVIEW, \"p\", self.preview_local_config),\n                c_menu_item(TXT_FW_COMPOSE_PREVIEW, \"c\", self.preview_composed_policy),\n                c_menu_title_label(TXT_FW_SECTION_IMPORT),\n                c_menu_item(TXT_FW_IMPORT_LEGACY, \"l\", self.import_legacy_config),\n            ]\n            return",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/menu.py",
+      "old": "            compiled, result4, result6 = self._build_preview_for_config(\n                composed.config\n            )\n        except (\n            OSError,\n            UnicodeError,\n            FirewallPolicyError,\n            FirewallConfigError,\n            FirewallCentralPolicyError,\n            FirewallCompositionError,\n        ) as exc:\n            return onSelReturn().errRet(TXT_FW_APPLY_FAIL.format(reason=str(exc)))",
+      "new": "            compiled, result4, result6 = self._build_preview_for_config(\n                composed.config\n            )\n            if service.status == \"inactive\":\n                inspect_activation_ssh(composed.config)\n        except (\n            OSError,\n            UnicodeError,\n            FirewallPolicyError,\n            FirewallConfigError,\n            FirewallCentralPolicyError,\n            FirewallCompositionError,\n            FirewallApplyError,\n        ) as exc:\n            return onSelReturn().errRet(TXT_FW_APPLY_FAIL.format(reason=str(exc)))",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/lng/default.py",
+      "old": "TXT_FW_MENU = \"Firewall Manager (UFW)\"",
+      "new": "TXT_FW_MENU = \"Firewall Manager (UFW)\"\nTXT_FW_ACTIVATION_BLOCKED = \"BLOCKED: {reason}\"\nTXT_FW_ACTIVATION_READY = \"SSH port preflight OK; guarded Apply required\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/lng/cs-CZ.py",
+      "old": "TXT_FW_MENU = \"Firewall Manager (UFW)\"",
+      "new": "TXT_FW_MENU = \"Firewall Manager (UFW)\"\nTXT_FW_ACTIVATION_BLOCKED = \"BLOKOVÁNO: {reason}\"\nTXT_FW_ACTIVATION_READY = \"Kontrola SSH portů OK; chráněný Apply\"",
+      "expected": 1
+    },
+    {
+      "path": "libs/app/menus/app_40_firewall/AGENTS.md",
+      "old": "- Module 0.16.0 owns",
+      "new": "- Inactive UFW must expose desired-rule/CIDR/Node-RED editors and read-only previews. Activation requires an explicit inbound TCP allow for each resolved SSH port in the exact managed candidate or persistent native UFW rules; current SSH source/family must also be covered when known. Unknown ports or missing definitions block menu and backend before mutation; recheck native rules/config/ports before enable. Declaration check does not prove complete chain reachability: keep independent rollback, dry-run and fresh SSH ACK mandatory. Do not silently add an unrestricted rule.\n- Module 0.16.1 owns",
+      "expected": 1
+    },
+    {
+      "path": "changelog.md",
+      "old": "## Unreleased\n",
+      "new": "## Unreleased\n\n- FIX Firewall Manager 0.16.1: inactive UFW zpřístupňuje přípravu pravidel a náhledy; aktivace vyžaduje explicitní povolení skutečných SSH TCP portů (managed/native), kontrolu aktuálního zdroje, revalidaci a původní rollback/fresh SSH ACK.\n",
+      "expected": 1
+    }
+  ]
+}
