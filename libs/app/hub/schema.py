@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import json
 from pathlib import Path
 import re
 from typing import Any
@@ -38,10 +39,9 @@ _ALLOWED_TABLES = frozenset({
     "break_glass_grant_targets",
 })
 
-# Migrations 005-016 are additive. New clients can continue syncing core and
-# older datasets while these tables are pending; providers declare the minimum
-# schema they require. Never accept unknown future migrations.
-_OPTIONAL_ADDITIVE_MIGRATIONS = frozenset({5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
+# This versioned policy is also readable directly from a candidate Git commit.
+# Optional migrations permit old compatible Hub schemas without running DDL.
+SCHEMA_POLICY_NAME = "schema_policy.json"
 
 
 @dataclass(frozen=True)
@@ -100,36 +100,129 @@ def split_migration_statements(sql_text: str) -> tuple[str, ...]:
     return tuple(statements)
 
 
-def load_migrations() -> tuple[Migration, ...]:
-    root = Path(__file__).with_name("migrations")
+def parse_migration_sources(sources: dict[str, str]) -> tuple[Migration, ...]:
+    """Parse local or exact-release migration text without executing SQL."""
     migrations: list[Migration] = []
     versions: set[int] = set()
-    for path in sorted(root.glob("*.sql")):
-        match = _MIGRATION_FILE_RE.fullmatch(path.name)
+    for filename, template in sorted(sources.items()):
+        match = _MIGRATION_FILE_RE.fullmatch(filename)
         if not match:
-            raise ValueError(f"Invalid migration filename: {path.name}")
+            raise ValueError(f"Invalid migration filename: {filename}")
         version = int(match.group(1))
-        if version in versions:
-            raise ValueError(f"Duplicate migration version: {version}")
+        if version in versions or version <= 0:
+            raise ValueError(f"Duplicate or invalid migration version: {version}")
         versions.add(version)
-        template = path.read_text(encoding="utf-8")
         checksum = hashlib.sha256(template.encode("utf-8")).hexdigest()
-        migration = Migration(version, path.name, template, checksum)
+        migration = Migration(version, filename, template, checksum)
         migration.render("sysapps_")
         migrations.append(migration)
     if not migrations:
         raise ValueError("No SysApps Hub migrations were found.")
+    if versions != set(range(1, max(versions) + 1)):
+        raise ValueError("Migration versions must form a contiguous sequence.")
     return tuple(migrations)
+
+
+def load_migrations() -> tuple[Migration, ...]:
+    root = Path(__file__).with_name("migrations")
+    return parse_migration_sources({
+        path.name: path.read_text(encoding="utf-8")
+        for path in sorted(root.glob("*.sql"))
+    })
+
+
+@dataclass(frozen=True)
+class HubSchemaContract:
+    """Same compatibility rules for the running and candidate releases."""
+
+    migrations: tuple[Migration, ...]
+    optional_versions: frozenset[int]
+
+    @classmethod
+    def from_policy(
+        cls, migrations: tuple[Migration, ...], policy_text: str,
+    ) -> "HubSchemaContract":
+        policy = json.loads(policy_text)
+        if (
+            not isinstance(policy, dict)
+            or set(policy) != {"format", "required", "optional"}
+            or type(policy["format"]) is not int or policy["format"] != 1
+        ):
+            raise ValueError("Unknown or invalid Hub schema policy format.")
+        classified: dict[str, set[int]] = {}
+        for key in ("required", "optional"):
+            values = policy[key]
+            if (
+                not isinstance(values, list)
+                or any(type(value) is not int or value <= 0 for value in values)
+                or len(set(values)) != len(values)
+            ):
+                raise ValueError("Invalid Hub migration classification.")
+            classified[key] = set(values)
+        known = {migration.version for migration in migrations}
+        if (
+            not known or 1 not in classified["required"]
+            or classified["required"] & classified["optional"]
+            or classified["required"] | classified["optional"] != known
+        ):
+            raise ValueError("Every Hub migration needs one explicit classification.")
+        return cls(migrations, frozenset(classified["optional"]))
+
+    @property
+    def latest_version(self) -> int:
+        return self.migrations[-1].version
+
+    def check_applied(self, applied: dict[int, str] | None) -> SchemaCheck:
+        """Read-only comparison, never a request to initialize or migrate."""
+        latest = self.latest_version
+        if applied is None:
+            return SchemaCheck(False, False, 0, latest)
+        current = max(applied, default=0)
+        known = {migration.version for migration in self.migrations}
+        unknown = sorted(set(applied) - known)
+        if unknown:
+            return SchemaCheck(
+                True, False, current, latest,
+                f"Unsupported schema migrations: {unknown}. "
+                "Update SysApps before using this database.",
+            )
+        # Providers use the highest installed version to select a dataset.
+        # A hole below that version is never a valid optional pending suffix.
+        if set(applied) != set(range(1, current + 1)):
+            return SchemaCheck(
+                True, False, current, latest,
+                "Non-contiguous applied schema migrations.",
+            )
+        missing: list[int] = []
+        for migration in self.migrations:
+            if migration.version not in applied:
+                missing.append(migration.version)
+                continue
+            if applied[migration.version] != migration.checksum:
+                return SchemaCheck(
+                    True, False, current, latest,
+                    f"Checksum mismatch for migration {migration.filename}.",
+                )
+        compatible = all(version in self.optional_versions for version in missing)
+        return SchemaCheck(True, compatible, current, latest)
+
+
+def load_schema_contract() -> HubSchemaContract:
+    return HubSchemaContract.from_policy(
+        load_migrations(),
+        Path(__file__).with_name(SCHEMA_POLICY_NAME).read_text(encoding="utf-8"),
+    )
 
 
 class HubSchemaManager:
     def __init__(self, settings: HubSettings):
         self.settings = settings
-        self.migrations = load_migrations()
+        self.contract = load_schema_contract()
+        self.migrations = self.contract.migrations
 
     @property
     def latest_version(self) -> int:
-        return self.migrations[-1].version
+        return self.contract.latest_version
 
     def _migration_table_exists(self, cursor: Any) -> bool:
         cursor.execute(
@@ -139,54 +232,25 @@ class HubSchemaManager:
         )
         return cursor.fetchone() is not None
 
-    def check(self, connection: Any) -> SchemaCheck:
+    def read_applied(self, connection: Any) -> dict[int, str] | None:
+        """Read only the existing migration ledger; never create a table."""
         with connection.cursor() as cursor:
             if not self._migration_table_exists(cursor):
-                return SchemaCheck(False, False, 0, self.latest_version)
+                return None
             table = table_identifier(self.settings, "schema_migrations")
             cursor.execute(
                 f"SELECT version, checksum_sha256 FROM {table} ORDER BY version"
             )
-            applied = {int(row[0]): str(row[1]) for row in cursor.fetchall()}
+            return {int(row[0]): str(row[1]) for row in cursor.fetchall()}
 
-        current_version = max(applied, default=0)
-        known_versions = {migration.version for migration in self.migrations}
-        unknown_versions = sorted(set(applied) - known_versions)
-        if unknown_versions:
-            return SchemaCheck(
-                True, False, current_version, self.latest_version,
-                f"Unsupported schema migrations: {unknown_versions}. "
-                "Update SysApps before using this database.",
-            )
+    def check(self, connection: Any) -> SchemaCheck:
+        return self.contract.check_applied(self.read_applied(connection))
 
-        missing_versions: list[int] = []
-        for migration in self.migrations:
-            applied_checksum = applied.get(migration.version)
-            if applied_checksum is None:
-                missing_versions.append(migration.version)
-                continue
-            if applied_checksum != migration.checksum:
-                return SchemaCheck(
-                    True,
-                    False,
-                    current_version,
-                    self.latest_version,
-                    f"Checksum mismatch for migration {migration.filename}.",
-                )
-
-        # The previous schema can still serve existing inventory writers if
-        # every missing migration is explicitly marked additive/optional.
-        # Never silently tolerate a missing structural/required migration.
-        compatible = not missing_versions or all(
-            version in _OPTIONAL_ADDITIVE_MIGRATIONS
-            for version in missing_versions
-        )
-        return SchemaCheck(
-            True,
-            compatible,
-            current_version,
-            self.latest_version,
-        )
+    def check_candidate(
+        self, connection: Any, contract: HubSchemaContract,
+    ) -> SchemaCheck:
+        """Check candidate compatibility using the same read-only ledger."""
+        return contract.check_applied(self.read_applied(connection))
 
     def apply(self, connection: Any) -> int:
         lock_name = (
