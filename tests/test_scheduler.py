@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+from contextlib import nullcontext
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from libs.app import cfg
+from libs.app import scheduler_state as state, scheduler_tick as tick
+from libs.app import scheduled_release as gate
+from libs.app.self_updater import ReleaseTarget, UpdateAvailability
+
+
+class SchedulerStateTests(unittest.TestCase):
+    def test_persistent_history_and_pending_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            args = dict(path=directory / "state.json", owner_uid=os.getuid())
+            history = state.load_history(**args)
+            history.check.start(1000)
+            history.check.finish(1002, "available", ok=True)
+            history.available_version = "2.26.9"
+            state.save_history(history, **args)
+            self.assertEqual(state.load_history(**args), history)
+            self.assertEqual(args["path"].stat().st_mode & 0o777, 0o600)
+            pending_args = dict(path=directory / "pending.json", owner_uid=os.getuid())
+            marker = state.begin_install("a" * 40, "b" * 40, "2.26.9", **pending_args)
+            self.assertEqual(state.load_pending(**pending_args), marker)
+            with self.assertRaises(state.SchedulerStateError):
+                state.begin_install("a" * 40, "c" * 40, "2.26.10", **pending_args)
+            state.finish_install(marker, **pending_args)
+            self.assertIsNone(state.load_pending(**pending_args))
+            args["path"].chmod(0o644)
+            with self.assertRaises(state.SchedulerStateError):
+                state.load_history(**args)
+
+    def test_due_is_based_on_success_and_bounded_retry(self):
+        job = state.Job(1000, 900, "failed")
+        self.assertFalse(state.due(job, 1200, 1800))
+        self.assertFalse(state.due(job, 1700, 1800))
+        self.assertTrue(state.due(job, 2700, 1800))
+        self.assertTrue(state.due(job, 800, 1800))
+
+
+class SchedulerTickTests(unittest.TestCase):
+    def test_lookup_failure_does_not_block_independent_hub_sync(self):
+        history = state.History()
+        with patch.object(cfg, "load"), patch.object(cfg, "SCHEDULER_UPDATE_CHECK", True), patch.object(
+            cfg, "SCHEDULER_AUTO_INSTALL", True,
+        ), patch.object(cfg, "HUB_ENABLED", True), patch.object(
+            cfg, "HUB_SYNC_INTERVAL_MINUTES", 60,
+        ), patch.object(tick, "effective_sync_mode", return_value="timer"), patch.object(
+            tick, "load_history", return_value=history,
+        ), patch.object(tick, "load_pending", return_value=None), patch.object(
+            tick, "save_history",
+        ), patch.object(tick, "ApplicationUpdater") as updater, patch.object(
+            tick, "_child", return_value=0,
+        ) as child:
+            updater.return_value.check_availability.side_effect = OSError("network")
+            self.assertEqual(tick.tick(Path("/fixture")), 0)
+            child.assert_called_once_with(Path("/fixture"), ["--hub-sync"], 600)
+        self.assertEqual(history.check.result, "unknown")
+        self.assertEqual(history.hub.result, "ok")
+
+    def test_busy_interactive_menu_never_starts_install(self):
+        history = state.History()
+        with patch.object(tick, "save_history"), patch.object(
+            tick, "try_acquire_interactive_lock", return_value=(None, object()),
+        ), patch.object(tick, "ApplicationUpdater") as update:
+            self.assertFalse(tick._attempt_update(Path("/fixture"), ReleaseTarget(
+                "2.26.9", "b" * 40, "sys-apps-v2.26.9"
+            ), history))
+            update.assert_not_called()
+        self.assertEqual(history.update.result, "busy")
+
+    def test_partial_install_requires_repair_before_any_further_job(self):
+        history = state.History()
+        pending = state.PendingInstall("a" * 40, "b" * 40, "2.26.9", 100)
+        with patch.object(cfg, "load"), patch.object(tick, "load_history", return_value=history), patch.object(
+            tick, "load_pending", return_value=pending,
+        ), patch.object(tick, "save_history"), patch.object(
+            tick, "ApplicationUpdater",
+        ) as updater, patch.object(tick, "_child") as child:
+            self.assertEqual(tick.tick(Path("/fixture")), 1)
+            updater.assert_not_called()
+            child.assert_not_called()
+        self.assertEqual(history.update.result, "repair-required")
+
+    def test_marker_cleared_only_after_fresh_verification(self):
+        target = ReleaseTarget("2.26.9", "b" * 40, "sys-apps-v2.26.9")
+        pending = state.PendingInstall("a" * 40, target.sha, target.version, 100)
+        for verified in (False, True):
+            history = state.History()
+            lock = SimpleNamespace(close=lambda: None, operation_scope=lambda name: nullcontext())
+            with patch.object(tick, "save_history"), patch.object(
+                tick, "try_acquire_interactive_lock", return_value=(lock, None),
+            ), patch.object(tick, "hub_sync_lock", return_value=nullcontext()), patch.object(
+                tick, "load_pending", side_effect=[None, pending],
+            ), patch.object(tick, "ApplicationUpdater") as updater, patch.object(
+                tick, "verify_installed_subprocess", return_value=verified,
+            ), patch.object(tick, "finish_install") as finish:
+                updater.return_value.run.return_value = SimpleNamespace(success=True, warnings=[])
+                self.assertEqual(tick._attempt_update(Path("/fixture"), target, history), verified)
+                if verified:
+                    finish.assert_called_once_with(pending)
+                else:
+                    finish.assert_not_called()
+            self.assertEqual(history.update.result, "installed" if verified else "repair-required")
+
+
+class CandidatePolicyTests(unittest.TestCase):
+    def test_exact_git_policy_and_runtime_change_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def git(*args):
+                return subprocess.check_output(["git", "-C", str(root), *args], text=True, stderr=subprocess.DEVNULL).strip()
+            def commit():
+                git("add", ".")
+                git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "fixture")
+                return git("rev-parse", "HEAD")
+            git("init")
+            (root / "setup.sh").write_text("baseline\n")
+            before = commit()
+            (root / gate.POLICY_NAME).write_text('{"format":1,"allow_unattended":false}\n')
+            blocked = commit()
+            (root / gate.POLICY_NAME).write_text('{"format":1,"allow_unattended":true}\n')
+            allowed = commit()
+            (root / "setup.sh").write_text("changed\n")
+            changed = commit()
+            with patch.object(gate.platform, "freedesktop_os_release", return_value={"ID":"ubuntu", "VERSION_ID":"24.04"}), patch.object(
+                gate.sys, "prefix", "/venv",
+            ), patch.object(gate.sys, "base_prefix", "/usr"):
+                with self.assertRaises(gate.ScheduledCompatibilityError):
+                    gate.verify_scheduled_target(root, before=before, target=blocked)
+                gate.verify_scheduled_target(root, before=before, target=allowed)
+                with self.assertRaises(gate.ScheduledCompatibilityError):
+                    gate.verify_scheduled_target(root, before=before, target=changed)

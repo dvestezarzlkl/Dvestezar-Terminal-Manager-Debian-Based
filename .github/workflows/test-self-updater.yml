@@ -5,6 +5,10 @@ on:
     paths:
       - "libs/JBLibs"
       - "libs/app/self_updater.py"
+      - "libs/app/scheduler_*.py"
+      - "libs/app/scheduled_release.py"
+      - "scheduled_release_policy.json"
+      - "tests/test_scheduler.py"
       - "libs/app/cfg.py"
       - "release.json"
       - "readme.md"
@@ -103,8 +107,13 @@ jobs:
             tests/test_venv_install_step.py \
             tests/test_sftp_cifs_reconcile.py \
             tests/test_self_updater.py \
+            libs/app/scheduler_state.py \
+            libs/app/scheduler_tick.py \
+            libs/app/scheduler_menu.py \
+            libs/app/scheduled_release.py \
+            tests/test_scheduler.py \
             tests/test_startup_diagnostics.py
 
       - name: Run updater and startup diagnostic tests
         shell: bash
-        run: python -m unittest -v tests.test_venv_install_step tests.test_self_updater tests.test_startup_diagnostics
+        run: python -m unittest -v tests.test_venv_install_step tests.test_self_updater tests.test_startup_diagnostics tests.test_scheduler
