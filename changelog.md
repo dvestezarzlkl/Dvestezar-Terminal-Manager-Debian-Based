@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- ADD SSH Manager 1.5.1: primární skupina a počet doplňkových skupin v seznamu a detailu; samostatný potvrzovaný editor doplňkového členství přes JBLibs, s ochranou UID 0, centrálních profilů, SFTP a skupin spravovaných SSH politikou. Primární skupina pouze read-only.
+
 - FIX Firewall Manager 0.16.1: inactive UFW zpřístupňuje přípravu pravidel a náhledy; aktivace vyžaduje explicitní povolení skutečných SSH TCP portů (managed/native), kontrolu aktuálního zdroje, revalidaci a původní rollback/fresh SSH ACK.
 
 - UX Společný editor IP/CIDR seznamů je přímo dostupný z HOME, SSH, Firewall Manageru a Hubu. Jeden katalog, stejná synchronizace a žádný automatický SSH/UFW Apply.

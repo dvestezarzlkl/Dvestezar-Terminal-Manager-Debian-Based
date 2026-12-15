@@ -11,6 +11,10 @@ from .menu_user_login_history import (
     menu_user_login_history,
 )
 from .menu_user_template_preview import menu_user_template_preview
+from .menu_user_groups import (
+    menu_user_groups, group_summary_or_none, primary_group_label,
+    supplementary_count_label,
+)
 from .menu_user_totp import menu_user_totp
 from .menu_user_access_policy import menu_user_access_policy
 from libs.JBLibs.input import confirm,anyKey,get_input
@@ -71,6 +75,7 @@ class menu_user_edit (ssh_menu):
         managed_key_count=self._mData.selectedUser.keyCount
         active_key_count=authorized_key_count(username)
         managed_control=self._managed_control()
+        groups=group_summary_or_none(username)
 
         t=TXT_MENU2_TITLE_01 + " (" + ( TXT_MENU_01 if self._mData.selectedUser.hasSudo else TXT_MENU_00 ) + ")"
         managed_cl=en_color.GREEN if managed_key_count>0 else en_color.BRIGHT_BLACK
@@ -121,6 +126,8 @@ class menu_user_edit (ssh_menu):
                 ( TXT_MENU2_TITLE_40, recipient or TXT_MENU2_TITLE_41 ),
                 ( TXT_MENU2_TITLE_48, text_color(shell or TXT_MENU2_TITLE_49, color=shell_color) ),
                 ( TXT_USER_PWD_STATE, text_color(unix_pwd_label, color=unix_pwd_color) ),
+                ( TXT_GROUPS_PRIMARY, primary_group_label(groups) ),
+                ( TXT_GROUPS_SUPPLEMENTARY, supplementary_count_label(groups) ),
             ]),
             self._mData.selectedUser.userName
         )
@@ -185,6 +192,13 @@ class menu_user_edit (ssh_menu):
             atRight=TXT_LOGIN_HISTORY_LAST.format(
                 count=LOGIN_HISTORY_LIMIT,
             ),
+        ))
+        self.menu.append(c_menu_item(
+            TXT_GROUPS_MENU,
+            "groups",
+            menu_user_groups(),
+            data=self._mData,
+            atRight=supplementary_count_label(groups),
         ))
         if username != "root":
             self.menu.append(c_menu_item(

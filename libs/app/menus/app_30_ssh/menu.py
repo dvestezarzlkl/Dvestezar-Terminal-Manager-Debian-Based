@@ -5,6 +5,7 @@ loadLng()
 from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label,onSelReturn
 from .ssh_menu import ssh_menu,getSshManager,sshMenu_data
 from .menu_user_edit import menu_user_edit
+from .menu_user_groups import group_summary_or_none, group_summary_short
 from .menu_admin_security import menu_admin_security
 from libs.app.menu_network_lists import network_lists_menu_item
 from .hub_provider import HUB_PROVIDER_KEY, hub_collect
@@ -18,7 +19,7 @@ _HUB_PROVIDER_KEY_ = HUB_PROVIDER_KEY
 
 # ******* SSH    MANAGER   MENU    *******
 class menu (ssh_menu):
-    _VERSION_: str = "1.5.0"
+    _VERSION_: str = "1.5.1"
 
     choiceBack=None
     choiceQuit=None
@@ -55,7 +56,7 @@ class menu (ssh_menu):
                     role=TXT_MENU_01 if ux.hasSudo else TXT_MENU_00,
                     managed=ux.keyCount,
                     authorized=authorized_key_count(ux.userName),
-                )
+                ) + " | " + group_summary_short(group_summary_or_none(ux.userName))
             ))
             c+=1
         

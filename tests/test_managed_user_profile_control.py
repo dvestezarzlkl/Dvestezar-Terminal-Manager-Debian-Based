@@ -6,6 +6,7 @@ import unittest
 from libs.app.managed_user_profile_control import (
     FIELD_AUTHORIZED_KEYS,
     FIELD_CONTACT,
+    FIELD_GROUPS,
     FIELD_PASSWORD_SECRET,
     FIELD_SSH_ACCESS,
     FIELD_TOTP_POLICY,
@@ -41,6 +42,7 @@ class ManagedUserProfileControlTests(unittest.TestCase):
         )
         self.assertEqual(local.mode, MODE_LOCAL)
         self.assertFalse(local.field_locked(FIELD_AUTHORIZED_KEYS))
+        self.assertFalse(local.field_locked(FIELD_GROUPS))
 
         audit = managed_profile_control(
             "alice",
@@ -49,6 +51,7 @@ class ManagedUserProfileControlTests(unittest.TestCase):
         )
         self.assertEqual(audit.mode, MODE_TEMPLATE_AUDIT)
         self.assertFalse(audit.field_locked(FIELD_SSH_ACCESS))
+        self.assertFalse(audit.field_locked(FIELD_GROUPS))
 
     def test_sync_locks_managed_fields_but_not_keep_local_secrets(self):
         control = managed_profile_control(
@@ -60,6 +63,7 @@ class ManagedUserProfileControlTests(unittest.TestCase):
         self.assertTrue(control.field_locked(FIELD_AUTHORIZED_KEYS))
         self.assertTrue(control.field_locked(FIELD_SSH_ACCESS))
         self.assertTrue(control.field_locked(FIELD_TOTP_POLICY))
+        self.assertTrue(control.field_locked(FIELD_GROUPS))
         self.assertFalse(control.field_locked(FIELD_PASSWORD_SECRET))
         self.assertFalse(control.field_locked(FIELD_CONTACT))
 
