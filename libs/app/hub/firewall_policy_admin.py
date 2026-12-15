@@ -22,6 +22,7 @@ from .firewall_policy_store import (
     load_effective_central_policy,
     sync_policy_host_state,
 )
+from .host_groups import group_member_rows, host_group_ids
 from .models import (
     HubCentralFirewallRule,
     HubCentralFirewallVpnServer,
@@ -157,8 +158,9 @@ class HubFirewallPolicyAdmin:
             assert host_id is not None
             return {host_id}
         assert group_id is not None
-        cursor.execute(f"SELECT id FROM {hosts} WHERE group_id=%s", (group_id,))
-        return {int(row[0]) for row in cursor.fetchall()}
+        return {member_id for member_id, _ in group_member_rows(
+            cursor, self.settings, group_id=group_id,
+        )}
 
     @staticmethod
     def _validate_revision(expected_revision: int, current: int) -> None:
@@ -309,13 +311,19 @@ class HubFirewallPolicyAdmin:
             hosts = table_identifier(self.settings, "hosts")
             cursor.execute(f"SELECT group_id FROM {hosts} WHERE id=%s", (host_id,))
             row = cursor.fetchone()
-            host_group_id = int(row[0]) if row and row[0] is not None else None
+            if row is None:
+                raise HubFirewallPolicyAdminError("Target host is missing.")
+            group_ids = host_group_ids(
+                cursor, self.settings, host_id=host_id,
+                legacy_group_id=int(row[0]) if row[0] is not None else None,
+            )
+            placeholders = ",".join(["%s"] * len(group_ids)) or "NULL"
             cursor.execute(
                 f"SELECT 1 FROM {table} WHERE server_uid=%s AND origin='central' AND ("
                 "(target_kind='all' AND host_id IS NULL AND group_id IS NULL) OR "
                 "(target_kind='host' AND host_id=%s AND group_id IS NULL) OR "
-                "(target_kind='group' AND host_id IS NULL AND group_id=%s)) LIMIT 1",
-                (vpn_server_uid, host_id, host_group_id),
+                f"(target_kind='group' AND host_id IS NULL AND group_id IN ({placeholders}))) LIMIT 1",
+                (vpn_server_uid, host_id, *group_ids),
             )
         if cursor.fetchone() is None:
             raise HubFirewallPolicyAdminError(
@@ -395,6 +403,7 @@ class HubFirewallPolicyAdmin:
         with self.database.connect() as connection:
             try:
                 with connection.cursor() as cursor:
+                    current_policy_revision(cursor, self.settings, lock=True)
                     kind, host_id, group_id = self._resolve_target(cursor, target)
                     self._validate_vpn_reference(
                         cursor,
@@ -493,6 +502,7 @@ class HubFirewallPolicyAdmin:
         with self.database.connect() as connection:
             try:
                 with connection.cursor() as cursor:
+                    current_policy_revision(cursor, self.settings, lock=True)
                     cursor.execute(
                         f"SELECT origin,target_kind,host_id,group_id FROM {table} "
                         "WHERE rule_uid=%s LIMIT 1 FOR UPDATE",
@@ -553,6 +563,7 @@ class HubFirewallPolicyAdmin:
         with self.database.connect() as connection:
             try:
                 with connection.cursor() as cursor:
+                    current_policy_revision(cursor, self.settings, lock=True)
                     kind, host_id, group_id = self._resolve_target(cursor, target)
                     affected = self._affected_host_ids(cursor, target)
                     cursor.execute(
@@ -620,6 +631,7 @@ class HubFirewallPolicyAdmin:
         with self.database.connect() as connection:
             try:
                 with connection.cursor() as cursor:
+                    current_policy_revision(cursor, self.settings, lock=True)
                     kind, host_id, group_id = self._resolve_target(cursor, target)
                     cursor.execute(
                         f"SELECT id FROM {table} WHERE server_uid=%s AND origin='central' "

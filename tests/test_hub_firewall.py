@@ -23,6 +23,47 @@ from tests.test_hub_firewall_policy import before_rules, before_rules_two_server
 
 
 class HubFirewallCollectorTests(unittest.TestCase):
+    def test_multigroup_cache_preserves_policy_hash_and_precedence(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from libs.app.hub.firewall_policy import firewall_policy_hash
+        from libs.app.hub.models import HubCentralFirewallRule, HubFirewallPolicyUpdate
+        from libs.app.menus.app_40_firewall.central_policy import (
+            FirewallCentralPolicyError, load_central_policy_update, save_central_policy,
+        )
+        from libs.app.menus.app_40_firewall.composition import compose_firewall_policy
+
+        host = "machine-test"
+        rule = HubCentralFirewallRule(
+            rule_uid="a" * 32, target_kind="group", position=0,
+            rule_type="standard", enabled=True, source="192.0.2.3/32",
+        )
+        legacy = HubFirewallPolicyUpdate(
+            machine_id=host, group_id=1, generated_at=datetime.now(timezone.utc),
+            rules=(rule,),
+        )
+        multi = replace(legacy, group_ids=(1, 2))
+        self.assertEqual(firewall_policy_hash(legacy), firewall_policy_hash(multi))
+        second = replace(rule, rule_uid="b" * 32, source="2001:db8::3/128")
+        changed = replace(multi, rules=(second, rule))
+        self.assertNotEqual(firewall_policy_hash(multi), firewall_policy_hash(changed))
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "policy.json"
+            save_central_policy(changed, path)
+            cached = load_central_policy_update(path)
+            self.assertEqual(cached.group_ids, (1, 2))
+            self.assertEqual(cached.policy_hash, firewall_policy_hash(changed))
+            composed = compose_firewall_policy(FirewallConfig(), cached, machine_id=host)
+            self.assertEqual(composed.central_group_ids, (1, 2))
+            self.assertEqual(
+                tuple(item.rule_id for item in composed.config.rules),
+                (rule.rule_uid, second.rule_uid),
+            )
+            with self.assertRaises(FirewallCentralPolicyError):
+                save_central_policy(replace(changed, group_ids=(2, 1)), path)
+            self.assertEqual(load_central_policy_update(path), cached)
+
     def test_ufw_active_service_uses_only_readonly_cli(self):
         calls = []
 

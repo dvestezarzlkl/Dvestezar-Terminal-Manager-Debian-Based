@@ -430,9 +430,7 @@ class menu(c_menu):
             ))
             block.append((
                 TXT_FW_COMPOSE_GROUP,
-                str(composed.central_group_id)
-                if composed.central_group_id is not None
-                else "-",
+                ", ".join(str(group_id) for group_id in composed.central_group_ids) or "-",
             ))
 
         block.append("-")

@@ -1,5 +1,9 @@
 # SysApps Hub
 
+### N:M host groups (schema 016)
+
+Migration 016 backfills the legacy primary group and retains it as a compatibility/display mirror. After migration, `host_group_memberships` is the only membership authority. Before migration, the shared resolver uses the legacy single group. Host sync never writes membership. `HubHostGroupAdmin` requires authenticated `hub.groups.read`/`hub.groups.write` and an exact membership snapshot SHA for replacement. Firewall targeting includes every assigned group; same-scope VPN UID ambiguity is rejected. Break-Glass resolves memberships only at issuance and never expands existing grants. The policy revision lock serializes central writes and desired-state delivery. Membership changes refresh desired state only; no remote UFW Apply is allowed. Coordinate fleet upgrade and backup before applying schema 016.
+
 SysApps Hub je centrální inventář instalací Terminal Manageru. MySQL/MariaDB slouží jako přenosová a úložná vrstva; lokální funkce aplikace musí zůstat použitelné i při výpadku Hubu.
 
 ## Konfigurace

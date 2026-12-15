@@ -94,6 +94,13 @@ def _validate(update: HubFirewallPolicyUpdate) -> None:
         raise FirewallCentralPolicyError("Invalid central firewall policy update.")
     if not update.machine_id:
         raise FirewallCentralPolicyError("Central firewall policy has no machine ID.")
+    if (
+        not isinstance(update.group_ids, tuple)
+        or any(type(value) is not int or value <= 0 for value in update.group_ids)
+        or tuple(sorted(set(update.group_ids))) != update.group_ids
+        or (update.group_ids and update.group_id is not None and update.group_id not in update.group_ids)
+    ):
+        raise FirewallCentralPolicyError("Invalid central firewall group IDs.")
     if isinstance(update.policy_revision, bool) or int(update.policy_revision) < 0:
         raise FirewallCentralPolicyError("Invalid central firewall policy revision.")
 
@@ -173,6 +180,7 @@ def save_central_policy(
             "version": CACHE_VERSION,
             "machine_id": update.machine_id,
             "group_id": update.group_id,
+            "group_ids": list(update.group_ids),
             "generated_at": update.generated_at.isoformat(),
             "policy_hash": policy_hash,
             "policy_revision": int(update.policy_revision),
@@ -190,6 +198,7 @@ def load_central_policy(path: Path | None = None) -> dict:
             "version": CACHE_VERSION,
             "machine_id": "",
             "group_id": None,
+            "group_ids": [],
             "generated_at": "",
             "policy_hash": "",
             "policy_revision": 0,
@@ -236,6 +245,7 @@ def load_central_policy_update(
         update = HubFirewallPolicyUpdate(
             machine_id=str(raw["machine_id"]),
             group_id=group_id,
+            group_ids=tuple(raw.get("group_ids", ())),
             generated_at=generated_at,
             policy_hash=str(raw.get("policy_hash") or ""),
             policy_revision=int(raw.get("policy_revision") or 0),

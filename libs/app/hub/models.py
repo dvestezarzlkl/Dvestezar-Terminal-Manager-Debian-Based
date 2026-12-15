@@ -149,6 +149,7 @@ class HubFirewallPolicyUpdate:
     policy_revision: int = 0
     vpn_servers: tuple[HubCentralFirewallVpnServer, ...] = field(default_factory=tuple)
     rules: tuple[HubCentralFirewallRule, ...] = field(default_factory=tuple)
+    group_ids: tuple[int, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
