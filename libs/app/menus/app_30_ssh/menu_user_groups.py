@@ -1,4 +1,4 @@
-"""Unix group presentation and guarded supplementary membership editor."""
+"""Unix group presentation and guarded local group membership editor."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,14 +10,17 @@ from .lng.default import *
 from libs.JBLibs.helper import loadLng
 loadLng()
 
-from libs.JBLibs.c_menu import c_menu_block_items, c_menu_item, c_menu_title_label, onSelReturn
+from libs.JBLibs.c_menu import c_menu_block_items, c_menu_item, onSelReturn
 from libs.JBLibs.input import confirm, select, select_item
 from libs.JBLibs.systemUserManager import (
     SystemUserGroupError,
     ensure_user_group,
     get_user_groups,
     remove_user_group,
+    set_user_primary_group,
+    sshMng,
 )
+from libs.JBLibs.ssh_security import effective_sudo
 from libs.JBLibs.sftp.glob import BASE_DIR
 from libs.app.managed_user_profile_control import FIELD_GROUPS, managed_profile_control
 from libs.app.runtime_lock import RuntimeLockError, runtime_operation
@@ -153,8 +156,32 @@ def _group_choices(summary: UserGroupSummary, *, add: bool) -> tuple[tuple[str, 
     }))
 
 
+def _primary_block_reason(summary: UserGroupSummary) -> str:
+    reason = _group_block_reason(summary)
+    if reason:
+        return reason
+    try:
+        protected = _protected_group_ids(grp.getgrall())
+        if summary.primary_gid in protected or _policy_group(summary.primary_name):
+            return TXT_GROUPS_PRIMARY_PROTECTED
+        if sshMng.is_sudoer(summary.username) or effective_sudo(summary.username) is not False:
+            return TXT_GROUPS_PRIMARY_ADMIN_LOCK
+    except (OSError, KeyError, SystemUserGroupError):
+        return TXT_GROUPS_UNAVAILABLE
+    return ""
+
+
+def _primary_choices(summary: UserGroupSummary) -> tuple[tuple[str, int], ...]:
+    catalog = grp.getgrall()
+    protected = _protected_group_ids(catalog)
+    return tuple(sorted({
+        (group.gr_name, group.gr_gid) for group in catalog
+        if _editable_group(group.gr_name, group.gr_gid, summary, protected)
+    }))
+
+
 class menu_user_groups(ssh_menu):
-    """Inspect primary/supplementary groups; mutate one secondary membership."""
+    """Inspect all memberships; change one explicit group after confirmation."""
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True
@@ -170,30 +197,29 @@ class menu_user_groups(ssh_menu):
             ]),
             username,
         )
-        self.menu = [c_menu_title_label(TXT_GROUPS_SUPPLEMENTARY)]
+        self.menu = []
         if summary is None:
-            self.menu.append(c_menu_item(TXT_GROUPS_UNAVAILABLE, enabled=False))
+            self.menu.append(c_menu_item(TXT_GROUPS_UNAVAILABLE))
             return
-        for name in summary.supplementary:
-            self.menu.append(c_menu_item(_safe_name(name), enabled=False))
-        if not summary.supplementary:
-            self.menu.append(c_menu_item(TXT_GROUPS_EMPTY, enabled=False))
         reason = _group_block_reason(summary)
-        remove_reason = reason
-        if not remove_reason:
-            try:
-                if not summary.supplementary or not _group_choices(summary, add=False):
-                    remove_reason = TXT_GROUPS_NO_CHOICES
-            except (OSError, KeyError, SystemUserGroupError):
-                remove_reason = TXT_GROUPS_UNAVAILABLE
+        primary_reason = _primary_block_reason(summary)
         self.menu.extend([
-            None,
+            c_menu_item(TXT_GROUPS_CHANGE_PRIMARY, "p", self.change_primary,
+                        enabled=not primary_reason,
+                        atRight=TXT_GROUPS_READ_ONLY if primary_reason else ""),
+            c_menu_item(TXT_GROUPS_MEMBERSHIPS, "g", self.remove_group,
+                        enabled=bool(summary.supplementary),
+                        atRight=supplementary_count_label(summary)),
             c_menu_item(TXT_GROUPS_ADD, "a", self.add_group,
-                        enabled=not reason, atRight=reason),
-            c_menu_item(TXT_GROUPS_REMOVE, "d", self.remove_group,
-                        enabled=not remove_reason, atRight=remove_reason),
-            c_menu_item(TXT_GROUPS_POLICY_NOTE, enabled=False),
+                        enabled=not reason,
+                        atRight=TXT_GROUPS_READ_ONLY if reason else ""),
+            None,
+            c_menu_item(TXT_GROUPS_POLICY_NOTE),
         ])
+        if primary_reason:
+            self.menu.append(c_menu_item(primary_reason))
+        if reason and reason != primary_reason:
+            self.menu.append(c_menu_item(reason))
 
     def add_group(self, selItem: c_menu_item):
         return self._change_group(add=True)
@@ -201,20 +227,78 @@ class menu_user_groups(ssh_menu):
     def remove_group(self, selItem: c_menu_item):
         return self._change_group(add=False)
 
+    def change_primary(self, selItem: c_menu_item):
+        username = self._mData.selectedUser.userName
+        try:
+            before = read_group_summary(username)
+            reason = _primary_block_reason(before)
+            if reason:
+                return onSelReturn().errRet(reason)
+            choices = _primary_choices(before)
+            if not choices:
+                return onSelReturn().errRet(TXT_GROUPS_NO_CHOICES)
+            selected = select(
+                TXT_GROUPS_CHANGE_PRIMARY,
+                [select_item(f"{name} ({gid})", data=(name, gid))
+                 for name, gid in choices],
+                title=TXT_GROUPS_MENU, processingText="", itemsOnPage=25,
+            ).item
+            if selected is None:
+                return None
+            if selected.data not in choices:
+                return onSelReturn().errRet(TXT_GROUPS_CHANGED)
+            name, gid = selected.data
+            if not confirm(TXT_GROUPS_CONFIRM_PRIMARY.format(
+                user=username, old=before.primary_name, new=name,
+            )):
+                return None
+            with runtime_operation("ssh.groups"):
+                current = read_group_summary(username)
+                if current != before or (name, gid) not in _primary_choices(current):
+                    return onSelReturn().errRet(TXT_GROUPS_CHANGED)
+                reason = _primary_block_reason(current)
+                if reason:
+                    return onSelReturn().errRet(reason)
+                set_user_primary_group(
+                    username, name, expected_uid=before.uid,
+                    expected_gid=before.primary_gid, expected_target_gid=gid,
+                )
+                after = read_group_summary(username)
+                self.menuRecycle = True
+                if after.uid != before.uid or after.home != before.home or after.primary_gid != gid:
+                    return onSelReturn().errRet(TXT_GROUPS_PRIMARY_VERIFY_FAILED)
+            return onSelReturn().okRet(TXT_GROUPS_PRIMARY_SAVED)
+        except (SystemUserGroupError, KeyError, OSError, RuntimeLockError):
+            self.menuRecycle = True
+            return onSelReturn().errRet(TXT_GROUPS_PRIMARY_VERIFY_FAILED)
+
     def _change_group(self, *, add: bool):
         username = self._mData.selectedUser.userName
         try:
             before = read_group_summary(username)
             reason = _group_block_reason(before)
-            if reason:
+            if add and reason:
                 return onSelReturn().errRet(reason)
-            choices = _group_choices(before, add=add)
-            if not choices:
-                return onSelReturn().errRet(TXT_GROUPS_NO_CHOICES)
+            choices = _group_choices(before, add=add) if not reason else ()
+            if add:
+                rows = [select_item(f"{name} ({gid})", data=(name, gid))
+                        for name, gid in choices]
+            else:
+                rows = []
+                for name in before.supplementary:
+                    gid = grp.getgrnam(name).gr_gid
+                    label = f"{_safe_name(name)} ({gid})"
+                    if (name, gid) in choices:
+                        rows.append(select_item(label, data=(name, gid)))
+                    else:
+                        rows.append(c_menu_item(label, atRight=TXT_GROUPS_READ_ONLY))
+            if not rows:
+                return onSelReturn().errRet(
+                    TXT_GROUPS_NO_CHOICES if add else TXT_GROUPS_EMPTY,
+                )
             selected = select(
-                TXT_GROUPS_ADD if add else TXT_GROUPS_REMOVE,
-                [select_item(f"{name} ({gid})", data=(name, gid))
-                 for name, gid in choices],
+                TXT_GROUPS_ADD if add else TXT_GROUPS_MEMBERSHIP_HELP,
+                rows,
                 title=TXT_GROUPS_MENU,
                 processingText="",
                 itemsOnPage=25,

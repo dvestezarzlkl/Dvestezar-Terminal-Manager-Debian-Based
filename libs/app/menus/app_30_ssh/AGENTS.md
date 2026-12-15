@@ -1,6 +1,6 @@
 # SSH Manager instructions
 
-- Long group catalogs use `JBLibs.input.select(itemsOnPage=25)`, not a private selector. Disable removal if there is no editable supplementary group; always revalidate in the callback.
+- Long group catalogs use `JBLibs.input.select(itemsOnPage=25)`, not a private selector. The parent shows counts, the membership view shows all groups once with choice-less `c_menu_item` rows for protected memberships; selecting an editable row directly confirms removal. Explicit primary changes use JBLibs `set_user_primary_group` after verified non-sudo and ownership checks, confirm usermod home effects, and revalidate under runtime lock. No implicit primary-GID change.
 
 - Unix group UI uses JBLibs get_user_groups/ensure_user_group/remove_user_group. Display primary name/GID and supplementary count; never change primary group implicitly. Group changes are explicit, one membership at a time, with fresh account/group/ownership checks and read-back. UID0, authoritative managed profiles and SFTP-managed accounts are read-only; sudo/dialout/TOTP and other SSH policy groups use their dedicated workflows. Existing sessions may retain prior credentials.
 

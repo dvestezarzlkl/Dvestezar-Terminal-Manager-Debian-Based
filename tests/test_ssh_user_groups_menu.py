@@ -135,33 +135,107 @@ class UserGroupsMenuTests(unittest.TestCase):
                 groups.TXT_GROUPS_SFTP_LOCK,
             )
 
-    def test_root_group_menu_shows_memberships_but_disables_changes(self):
+    def test_root_can_view_but_not_edit_group_memberships(self):
         with patch.object(
             groups, "group_summary_or_none", return_value=replace(self.before, uid=0),
         ), patch.object(self.screen, "_setAppHeader"):
             self.screen.onShowMenu()
         items = {item.choice: item for item in self.screen.menu if getattr(item, "choice", "")}
         self.assertFalse(items["a"].enabled)
-        self.assertFalse(items["d"].enabled)
+        self.assertFalse(items["p"].enabled)
+        self.assertTrue(items["g"].enabled)
 
-    def test_remove_disabled_for_empty_or_only_protected_membership(self):
+    def test_memberships_only_one_view_and_empty_view_disabled(self):
         for summary in (
             replace(self.before, supplementary=()),
             replace(self.before, supplementary=("sudo",)),
         ):
             with self.subTest(summary=summary), patch.object(
                 groups, "group_summary_or_none", return_value=summary,
-            ), patch.object(
-                groups, "_group_block_reason", return_value="",
-            ), patch.object(
-                groups, "_group_choices", return_value=(),
+            ), patch.object(groups, "_group_block_reason", return_value=""), patch.object(
+                groups, "_primary_block_reason", return_value="",
             ), patch.object(self.screen, "_setAppHeader"):
                 self.screen.onShowMenu()
             items = {item.choice: item for item in self.screen.menu
                      if getattr(item, "choice", "")}
             self.assertTrue(items["a"].enabled)
-            self.assertFalse(items["d"].enabled)
-            self.assertIn(groups.TXT_GROUPS_NO_CHOICES, items["d"].atRight)
+            self.assertTrue(items["p"].enabled)
+            self.assertEqual(items["g"].enabled, bool(summary.supplementary))
+            self.assertNotIn("d", items)
+            self.assertFalse(any(item.label.strip() == "sudo" for item in items.values()))
+
+    def test_membership_view_keeps_protected_rows_as_plain_information(self):
+        before = replace(self.before, supplementary=("dev", "sudo"))
+        with patch.object(groups, "read_group_summary", return_value=before), patch.object(
+            groups, "_group_block_reason", return_value="",
+        ), patch.object(
+            groups.grp, "getgrall", return_value=self.catalog,
+        ), patch.object(groups.grp, "getgrnam", side_effect=self.lookup), patch.object(
+            groups, "select", return_value=SimpleNamespace(item=None),
+        ) as select, patch.object(groups, "remove_user_group") as remove:
+            self.screen.remove_group(None)
+        rows = select.call_args.args[1]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0].data, ("dev", 2001))
+        self.assertIsInstance(rows[1], groups.c_menu_item)
+        self.assertFalse(rows[1].choice)
+        self.assertIsNone(rows[1].onSelect)
+        self.assertEqual(rows[1].atRight, groups.TXT_GROUPS_READ_ONLY)
+        self.assertEqual(select.call_args.kwargs["itemsOnPage"], 25)
+        remove.assert_not_called()
+
+    def test_primary_change_requires_verified_nonadmin_and_protected_gids_excluded(self):
+        with patch.object(groups, "_group_block_reason", return_value=""), patch.object(
+            groups.grp, "getgrall", return_value=self.catalog,
+        ), patch.object(groups.grp, "getgrnam", side_effect=self.lookup), patch.object(
+            groups.sshMng, "is_sudoer", return_value=False,
+        ):
+            for state in (True, None, False):
+                with self.subTest(state=state), patch.object(
+                    groups, "effective_sudo", return_value=state,
+                ):
+                    self.assertEqual(groups._primary_block_reason(self.before),
+                                     "" if state is False else groups.TXT_GROUPS_PRIMARY_ADMIN_LOCK)
+            self.assertEqual(groups._primary_choices(self.before),
+                             (("dev", 2001), ("team", 2002)))
+            self.assertEqual(groups._primary_block_reason(replace(
+                self.before, primary_gid=27, primary_name="sudo-alias",
+            )), groups.TXT_GROUPS_PRIMARY_PROTECTED)
+
+    def test_primary_change_revalidates_and_uses_shared_primitive(self):
+        after = replace(self.before, primary_gid=2002, primary_name="team")
+        with patch.object(
+            groups, "read_group_summary", side_effect=[self.before, self.before, after],
+        ), patch.object(groups, "_primary_block_reason", return_value=""), patch.object(
+            groups.grp, "getgrall", return_value=self.catalog,
+        ), patch.object(groups.grp, "getgrnam", side_effect=self.lookup), patch.object(
+            groups, "select", return_value=SimpleNamespace(item=SimpleNamespace(data=("team", 2002))),
+        ), patch.object(groups, "confirm", return_value=True) as confirm, patch.object(
+            groups, "set_user_primary_group",
+        ) as change:
+            result = self.screen.change_primary(None)
+        self.assertTrue(result.ok)
+        change.assert_called_once_with("alice", "team", expected_uid=1001,
+                                       expected_gid=1001, expected_target_gid=2002)
+        self.assertIn("team", confirm.call_args.args[0])
+
+    def test_primary_change_aborts_if_admin_or_account_changes(self):
+        for current, reasons in (
+            (replace(self.before, uid=1002), [""]),
+            (self.before, ["", groups.TXT_GROUPS_PRIMARY_ADMIN_LOCK]),
+        ):
+            with self.subTest(current=current, reasons=reasons), patch.object(
+                groups, "read_group_summary", side_effect=[self.before, current],
+            ), patch.object(groups, "_primary_block_reason", side_effect=reasons), patch.object(
+                groups.grp, "getgrall", return_value=self.catalog,
+            ), patch.object(groups.grp, "getgrnam", side_effect=self.lookup), patch.object(
+                groups, "select", return_value=SimpleNamespace(item=SimpleNamespace(data=("team", 2002))),
+            ), patch.object(groups, "confirm", return_value=True), patch.object(
+                groups, "set_user_primary_group",
+            ) as change:
+                result = self.screen.change_primary(None)
+            self.assertFalse(result.ok)
+            change.assert_not_called()
 
     def test_add_and_remove_use_only_existing_membership_primitives(self):
         for add, selected, after in (
