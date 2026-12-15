@@ -114,7 +114,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
     def test_active_menu_prioritizes_edit_and_explicit_guarded_runtime_actions(self):
         self.assertEqual(firewall_menu._HUB_PROVIDER_KEY_, "ufw")
         self.assertTrue(callable(firewall_menu.hub_collect))
-        self.assertEqual(firewall_menu.menu._VERSION_, "0.16.2")
+        self.assertEqual(firewall_menu.menu._VERSION_, "0.16.3")
         screen = firewall_menu.menu()
         with patch.object(
             firewall_menu,
@@ -132,13 +132,34 @@ class HubFirewallCollectorTests(unittest.TestCase):
         self.assertEqual(actionable[0].choice, "e")
         self.assertEqual(
             [item.choice for item in actionable],
-            ["e", "n", "lists", "a", "v", "r", "d", "u", "i", "s", "p", "c", "l"],
+            ["e", "n", "lists", "a", "v", "r", "d", "u", "i", "s", "f", "x", "p", "c", "l"],
         )
         apply_item = next(item for item in actionable if item.choice == "a")
         self.assertEqual(apply_item.atRight, "UP TO DATE")
         self.assertTrue(hasattr(firewall_menu.menu, "apply_rules"))
         self.assertTrue(hasattr(firewall_menu.menu, "disable_runtime"))
         self.assertTrue(hasattr(firewall_menu.menu, "manage_native_ufw_rules"))
+
+    def test_firewall_ack_one_liner_preserves_standalone_sudo_fallback(self):
+        screen = firewall_menu.menu()
+        output = io.StringIO()
+        with (
+            patch.object(firewall_menu, "current_authenticated_user", return_value="alice"),
+            patch.object(firewall_menu, "current_session_info", return_value=SimpleNamespace(
+                ssh_connection="192.0.2.8 41000 192.0.2.9 2222",
+            )),
+            patch("libs.JBLibs.ssh_security.get_ssh_ports", return_value=(2222,)),
+            patch("libs.JBLibs.helper.getInterfaces", return_value=()),
+            patch.object(firewall_menu, "is_pending_acknowledged", return_value=True),
+            patch.object(firewall_menu, "savePos"),
+            patch.object(firewall_menu, "clearRow"),
+            redirect_stdout(output),
+        ):
+            self.assertTrue(screen._acknowledge_live_apply("AABBCCDD", 9999999999))
+        text = output.getvalue()
+        self.assertIn("sudo sys_apps ufw AABBCCDD", text)
+        self.assertIn("ControlMaster=no -o ControlPath=none", text)
+        self.assertIn('-p 2222 alice@192.0.2.9 "sudo sys_apps ufw AABBCCDD"', text)
 
     def test_apply_runtime_state_reflects_effective_live_diff(self):
         screen = firewall_menu.menu()
@@ -220,7 +241,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
             ctx.fnPrefix = kwargs["fnPrefix"]
             header_rows = list(kwargs["header"](ctx))
             self.assertIn(
-                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.16.2"), "c"),
+                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.16.3"), "c"),
                 header_rows,
             )
             self.assertIn(
@@ -269,7 +290,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
                 screen.onShowMenu()
             items = {item.choice: item for item in screen.menu
                      if getattr(item, "choice", "")}
-            for choice in ("e", "n", "lists", "v", "p", "c"):
+            for choice in ("e", "n", "lists", "v", "f", "x", "p", "c"):
                 self.assertTrue(items[choice].enabled)
             self.assertEqual(items["a"].enabled, not reason)
             self.assertEqual(

@@ -55,7 +55,7 @@ class menu_network_lists(c_menu):
         for idx, (name, values) in enumerate(sorted(cfg.lists.items())):
             self.menu.append(c_menu_item(
                 name, str(idx), self.edit_list, data=name,
-                atRight=f"({len(values)})",
+                atRight=str(len(values)),
             ))
         self.menu.extend([
             None,
@@ -170,7 +170,7 @@ class menu_network_lists(c_menu):
 def network_lists_menu_item(choice: str = "lists") -> c_menu_item:
     """Open the same catalog from every consumer, with a compact live count."""
     try:
-        count = f"({len(load_network_lists().lists)})"
+        count = str(len(load_network_lists().lists))
     except NetworkListError:
         count = TXT_NETLIST_STATUS_ERROR
     return c_menu_item(

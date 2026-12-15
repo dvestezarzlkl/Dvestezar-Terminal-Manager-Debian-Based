@@ -155,8 +155,8 @@ class NetworkListMenuTests(unittest.TestCase):
         rows = [item for item in screen.menu if getattr(item, "data", None) in {"work", "vpn"}]
         self.assertEqual(len(rows), 2)
         by_name = {item.data: item for item in rows}
-        self.assertEqual(by_name["work"].atRight, "(20)")
-        self.assertEqual(by_name["vpn"].atRight, "(1)")
+        self.assertEqual(by_name["work"].atRight, "20")
+        self.assertEqual(by_name["vpn"].atRight, "1")
         self.assertNotIn("192.0.2.", by_name["work"].atRight)
 
     def test_shared_entry_opens_same_menu_with_compact_count(self):
@@ -165,7 +165,7 @@ class NetworkListMenuTests(unittest.TestCase):
             for choice in ("lists", "custom"):
                 item = network_menu.network_lists_menu_item(choice)
                 self.assertEqual(item.choice, choice)
-                self.assertEqual(item.atRight, "(1)")
+                self.assertEqual(item.atRight, "1")
                 self.assertIsInstance(item.onSelect, network_menu.menu_network_lists)
         with patch.object(network_menu, "load_network_lists", side_effect=network_lists.NetworkListError("invalid")):
             item = network_menu.network_lists_menu_item()

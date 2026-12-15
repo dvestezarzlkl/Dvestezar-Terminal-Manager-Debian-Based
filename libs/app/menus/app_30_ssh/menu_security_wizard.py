@@ -1,13 +1,12 @@
 """Interactive idempotent SSH administrator security wizard."""
 from __future__ import annotations
 
-from ipaddress import IPv4Address
 from math import ceil
 from time import time
 
 from .lng.default import *
 from libs.JBLibs.c_menu import onSelReturn
-from libs.JBLibs.helper import getInterfaces, loadLng
+from libs.JBLibs.helper import loadLng
 loadLng()
 
 from libs.JBLibs.input import (
@@ -17,10 +16,12 @@ from libs.JBLibs.input import (
     select,
     select_item,
 )
-from libs.JBLibs.session_ack import is_pending_acknowledged
+from libs.JBLibs.session_ack import (
+    build_ssh_ack_commands, current_session_info, is_pending_acknowledged,
+    ssh_ack_remote_command,
+)
 from libs.JBLibs.ssh_security import (
     authorized_key_count,
-    get_ssh_ports,
     inspect_admin_accounts,
     password_state,
     totp_state,
@@ -429,8 +430,7 @@ def _prepare_key_only(username: str) -> None:
 
 
 def _ack_remote_command(username: str, token: str) -> str:
-    prefix = "" if username == "root" else "sudo "
-    return f"{prefix}sys_apps ssh-ack {token}"
+    return ssh_ack_remote_command(username, ("sys_apps", "ssh-ack", token))
 
 
 def _ack_auth_variants(profile: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -473,53 +473,11 @@ def _ssh_ack_commands(
     token: str,
     profile: str,
 ) -> tuple[tuple[str, str], ...]:
-    ports = get_ssh_ports()
-    if not ports:
-        return ()
-
-    addresses: list[tuple[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-    for interface in getInterfaces():
-        name = str(getattr(interface, "name", "") or "").strip()
-        ipv4 = str(getattr(interface, "ipv4", "") or "").strip()
-        if not name or not ipv4:
-            continue
-        try:
-            address = IPv4Address(ipv4)
-        except ValueError:
-            continue
-        if address.is_loopback or address.is_unspecified:
-            continue
-        item = (name, str(address))
-        if item not in seen:
-            seen.add(item)
-            addresses.append(item)
-
-    remote = _ack_remote_command(username, token)
-    variants = _ack_auth_variants(profile)
-    multiple_variants = len(variants) > 1
-    multiple_ports = len(ports) > 1
-    commands: list[tuple[str, str]] = []
-    for interface, address in addresses:
-        for port in ports:
-            for variant, auth_options in variants:
-                parts = [
-                    "ssh",
-                    "-t",
-                    "-o", "ControlMaster=no",
-                    "-o", "ControlPath=none",
-                    *auth_options,
-                    "-p", str(port),
-                    f"{username}@{address}",
-                    f'"{remote}"',
-                ]
-                label = interface
-                if multiple_ports:
-                    label += f":{port}"
-                if multiple_variants:
-                    label += f" / {variant}"
-                commands.append((label, " ".join(parts)))
-    return tuple(commands)
+    return build_ssh_ack_commands(
+        username, ("sys_apps", "ssh-ack", token),
+        auth_variants=_ack_auth_variants(profile),
+        session=current_session_info(),
+    )
 
 
 def _wait_ack(
