@@ -25,3 +25,5 @@ The SSH wizard and guarded firewall Apply use one JBLibs renderer. Copy the full
 4. Check shared list counts no longer have duplicate parentheses.
 
 No new Hub migration or automatic activation is required. The unreleased #3843 read-only compatibility preflight already on main is included in this tag; it does not install or activate an automatic scheduler.
+
+For a long report use `sudo less /tmp/cur_fw.rules`; verify the file with `stat -c '%a %U %n' /tmp/cur_fw.rules`. The file is a local diagnostic report and can expose network policy, so keep its private permissions and delete it when no longer needed. The native UFW terminal (`u`) remains separate from the complete live snapshot.
