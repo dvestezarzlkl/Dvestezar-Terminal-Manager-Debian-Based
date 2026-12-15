@@ -144,6 +144,25 @@ class UserGroupsMenuTests(unittest.TestCase):
         self.assertFalse(items["a"].enabled)
         self.assertFalse(items["d"].enabled)
 
+    def test_remove_disabled_for_empty_or_only_protected_membership(self):
+        for summary in (
+            replace(self.before, supplementary=()),
+            replace(self.before, supplementary=("sudo",)),
+        ):
+            with self.subTest(summary=summary), patch.object(
+                groups, "group_summary_or_none", return_value=summary,
+            ), patch.object(
+                groups, "_group_block_reason", return_value="",
+            ), patch.object(
+                groups, "_group_choices", return_value=(),
+            ), patch.object(self.screen, "_setAppHeader"):
+                self.screen.onShowMenu()
+            items = {item.choice: item for item in self.screen.menu
+                     if getattr(item, "choice", "")}
+            self.assertTrue(items["a"].enabled)
+            self.assertFalse(items["d"].enabled)
+            self.assertIn(groups.TXT_GROUPS_NO_CHOICES, items["d"].atRight)
+
     def test_add_and_remove_use_only_existing_membership_primitives(self):
         for add, selected, after in (
             (True, ("team", 2002), replace(self.before, supplementary=("dev", "team"))),
@@ -159,7 +178,7 @@ class UserGroupsMenuTests(unittest.TestCase):
                 groups.grp, "getgrnam", side_effect=self.lookup,
             ), patch.object(
                 groups, "select", return_value=SimpleNamespace(item=SimpleNamespace(data=selected)),
-            ), patch.object(
+            ) as select, patch.object(
                 groups, "confirm", return_value=True,
             ), patch.object(
                 groups, "ensure_user_group",
@@ -168,6 +187,7 @@ class UserGroupsMenuTests(unittest.TestCase):
             ) as remove:
                 result = self.screen._change_group(add=add)
             self.assertTrue(result.ok)
+            self.assertEqual(select.call_args.kwargs["itemsOnPage"], 25)
             if add:
                 ensure.assert_called_once_with("alice", "team")
                 remove.assert_not_called()
