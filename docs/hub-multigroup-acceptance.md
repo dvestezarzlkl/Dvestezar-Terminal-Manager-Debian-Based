@@ -34,3 +34,19 @@ schema 016, a verified database backup exists, and the coordinated release is re
 
 Dynamic source groups and central named source references are a subsequent
 stage; do not mark #3693 complete merely because membership targeting works.
+
+## Cache and coordinated release gate
+
+- Save and reload a multi-group policy; compare all group IDs and the exact
+  semantic policy hash. A membership change without any effective rule change
+  must not change that hash. Adding or removing an effective rule must change it.
+- Invalid group-ID order, duplicates or ambiguous scoped VPN identities must
+  fail validation without replacing the last valid cache. Preserve legacy
+  single-group cache loading and do not advance applied state on rejection.
+- Run the Hub/MariaDB and updater tests on the final reconciled head, with the
+  recorded JBLibs gitlink. Re-run Desired-State and SSH regressions for the
+  coordinated release; test the ordinary update on an isolated dev-vm first.
+- Never migrate the shared production database for this first VM test. Use a
+  separate test Hub database for migration and membership changes; keep the
+  production fleet on its existing schema until all Hub clients are upgraded
+  and a verified backup and explicit migration approval exist.
