@@ -1,0 +1,29 @@
+# Scheduler release compatibility — stage 1 (#3843)
+
+The installed Hub schema checker and the candidate release verifier share
+one contract. Every migration is explicitly classified in
+`libs/app/hub/schema_policy.json`. New required migrations prevent an
+unattended update on older schemas; missing optional additive suffixes are
+allowed. Unknown applied migrations, gaps and differing SHA-256 checksums
+are never compatible.
+
+`read_target_hub_contract(root, sha=..., version=...)` reads regular Git
+blobs from a fetched exact SHA (with replacement objects disabled), validates
+the version and policy, and computes checksums from the candidate SQL source
+with the same newline normalization as the installed loader. It does not
+execute or import candidate code, check out a branch, fetch a remote, apply
+SQL or expose credentials. Old releases without this policy cannot qualify
+for unattended installation.
+
+`HubSchemaManager.check_candidate(connection, contract)` reads the existing
+migration ledger using the same two SELECTs as its installed schema check.
+It cannot initialize or migrate anything. Existing manual migration and
+provider minimum-schema behavior remain in the owning Hub layer.
+
+This is the read-only compatibility foundation, not a scheduler rollout.
+The next integration must use the existing updater's exact authenticated
+release tag before fast-forward, preserve interactive and Hub sync locks,
+verify OS/Python/setup compatibility and recover partial setup failures.
+The systemd cadence, local defaults, persistent job status and UI will be
+implemented in the scheduler stage. Do not enable unattended installation
+until end-to-end canary verification.
