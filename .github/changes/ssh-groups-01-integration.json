@@ -34,8 +34,8 @@
     },
     {
       "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
-      "old": "from .menu_user_login_history import (",
-      "new": "from .menu_user_login_history import (\nfrom .menu_user_groups import (\n    menu_user_groups, group_summary_or_none, primary_group_label,\n    supplementary_count_label,\n)",
+      "old": "from .menu_user_template_preview import menu_user_template_preview",
+      "new": "from .menu_user_template_preview import menu_user_template_preview\nfrom .menu_user_groups import (\n    menu_user_groups, group_summary_or_none, primary_group_label,\n    supplementary_count_label,\n)",
       "expected": 1
     },
     {
@@ -52,8 +52,8 @@
     },
     {
       "path": "libs/app/menus/app_30_ssh/menu_user_edit.py",
-      "old": "        self.menu.append(c_menu_item(\n            TXT_LOGIN_HISTORY_MENU,\n            \"logins\",\n            menu_user_login_history(),\n            data=self._mData,\n            atRight=TXT_LOGIN_HISTORY_LAST.format(\n                count=LOGIN_HISTORY_LIMIT,",
-      "new": "        self.menu.append(c_menu_item(\n            TXT_LOGIN_HISTORY_MENU,\n            \"logins\",\n            menu_user_login_history(),\n            data=self._mData,\n            atRight=TXT_LOGIN_HISTORY_LAST.format(\n                count=LOGIN_HISTORY_LIMIT,\n        self.menu.append(c_menu_item(\n            TXT_GROUPS_MENU,\n            \"groups\",\n            menu_user_groups(),\n            data=self._mData,\n            atRight=supplementary_count_label(groups),\n        ))",
+      "old": "        self.menu.append(c_menu_item(\n            TXT_LOGIN_HISTORY_MENU,\n            \"logins\",\n            menu_user_login_history(),\n            data=self._mData,\n            atRight=TXT_LOGIN_HISTORY_LAST.format(\n                count=LOGIN_HISTORY_LIMIT,\n            ),\n        ))",
+      "new": "        self.menu.append(c_menu_item(\n            TXT_LOGIN_HISTORY_MENU,\n            \"logins\",\n            menu_user_login_history(),\n            data=self._mData,\n            atRight=TXT_LOGIN_HISTORY_LAST.format(\n                count=LOGIN_HISTORY_LIMIT,\n            ),\n        ))\n        self.menu.append(c_menu_item(\n            TXT_GROUPS_MENU,\n            \"groups\",\n            menu_user_groups(),\n            data=self._mData,\n            atRight=supplementary_count_label(groups),\n        ))",
       "expected": 1
     },
     {
