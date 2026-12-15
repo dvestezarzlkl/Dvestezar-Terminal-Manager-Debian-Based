@@ -765,9 +765,9 @@ class IdentityUserHandler:
         resources: ResourceStore,
     ) -> bool:
         from libs.app.user_access_profiles import terminal_restricted
-        if terminal_restricted(_desired_identity(operation, resources).username):
-            return False
         if not isinstance(snapshot, _IdentitySnapshot):
+            return False
+        if terminal_restricted(snapshot.state.username):
             return False
         # The snapshot is captured under the executor lock. Require it to still
         # equal the exact state used by Plan before any mutation starts.
