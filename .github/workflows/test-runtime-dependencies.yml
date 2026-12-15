@@ -3,6 +3,7 @@ name: Test runtime dependencies
 on:
   pull_request:
     paths:
+      - "release.json"
       - "setup.sh"
       - "libs/JBLibs"
       - "libs/app/menus/app_33_sftpmanagr/cifs_reconcile.py"
