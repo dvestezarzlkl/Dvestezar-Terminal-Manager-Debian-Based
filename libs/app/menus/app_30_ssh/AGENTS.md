@@ -1,5 +1,7 @@
 # SSH Manager instructions
 
+- Unix group UI uses JBLibs get_user_groups/ensure_user_group/remove_user_group. Display primary name/GID and supplementary count; never change primary group implicitly. Group changes are explicit, one membership at a time, with fresh account/group/ownership checks and read-back. UID0, authoritative managed profiles and SFTP-managed accounts are read-only; sudo/dialout/TOTP and other SSH policy groups use their dedicated workflows. Existing sessions may retain prior credentials.
+
 - SSH Manager controls ordinary system-user SSH access: the managed key may be used for an interactive terminal login and, through the same account, also for SCP/SFTP file transfer. Do not describe this account as an SFTP-only sandbox.
 - Ordinary SSH users should use Bash for the expected interactive terminal experience. Read and change the configured login shell through `JBLibs.systemUserManager.sshMng`; never rewrite `/etc/passwd` directly. If an existing account is not using Bash, show the current shell and offer an explicit confirmed switch to `/bin/bash` instead of changing it automatically.
 - Key delivery uses the shared `libs.app.mail_hlp` SMTP wrapper and `libs.app.ssh_key_bundle`; do not implement another SMTP client or ZIP writer in this menu.

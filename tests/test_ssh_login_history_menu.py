@@ -172,6 +172,12 @@ class UserLoginHistoryMenuTests(unittest.TestCase):
             history_menu.menu_user_login_history,
         )
         self.assertEqual(item.data, screen._mData)
+        group_item = next(
+            item for item in screen.menu
+            if getattr(item, "choice", "") == "groups"
+        )
+        self.assertIsInstance(group_item.onSelect, user_menu.menu_user_groups)
+        self.assertEqual(group_item.data, screen._mData)
 
 
 if __name__ == "__main__":

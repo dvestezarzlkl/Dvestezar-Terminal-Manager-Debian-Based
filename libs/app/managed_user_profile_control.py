@@ -25,6 +25,7 @@ MODE_ERROR: Final = "ERROR"
 FIELD_SHELL: Final = "shell"
 FIELD_PRIVILEGE: Final = "privilege"
 FIELD_DIALOUT: Final = "dialout"
+FIELD_GROUPS: Final = "groups"
 FIELD_AUTHORIZED_KEYS: Final = "authorized_keys"
 FIELD_SSH_ACCESS: Final = "ssh_access"
 FIELD_PASSWORD_STATE: Final = "password_state"
@@ -38,6 +39,7 @@ MANAGED_IDENTITY_FIELDS: Final = frozenset({
     FIELD_SHELL,
     FIELD_PRIVILEGE,
     FIELD_DIALOUT,
+    FIELD_GROUPS,
     FIELD_AUTHORIZED_KEYS,
     FIELD_SSH_ACCESS,
     FIELD_PASSWORD_STATE,
