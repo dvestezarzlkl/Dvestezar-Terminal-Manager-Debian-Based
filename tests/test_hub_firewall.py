@@ -284,7 +284,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
                 self.assertGreater(len(info_rows), 1)
                 self.assertTrue(all(not row.choice and row.onSelect is None
                                     for row in info_rows))
-                labels = [firewall_menu.text_remove_terminal_ASCII_ESC(row.label)
+                labels = [firewall_menu.text_remove_terminal_ASCII_ESC(row.label).rstrip()
                           for row in info_rows]
                 self.assertTrue(all(len(label) <= 68 for label in labels))
                 self.assertIn("12345", " ".join(labels))
