@@ -29,3 +29,13 @@ Redmine #3841. Test on a disposable VM with independent console access.
 
 Never test first activation on a production server with only one management
 path. Hub, startup, timer and remote settings may not perform UFW Apply.
+
+## Compact diagnostics (0.16.2)
+
+When first activation is blocked, the status at the right is short and the
+reason appears below it in separate choice-less information rows. Verify on
+a normal-width terminal that the full missing SSH port and reason remain
+readable without stretching the header. Each diagnostic content line is at
+most 68 characters before standard c_menu alignment padding. No automatic
+OFF marker is shown for an unavailable action. Existing preflight, rollback
+and fresh SSH confirmation remain unchanged.
