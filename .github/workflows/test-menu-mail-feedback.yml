@@ -3,6 +3,7 @@ name: Test menu versions and mail feedback
 on:
   pull_request:
     paths:
+      - "release.json"
       - "libs/app/menus/menuBoss.py"
       - "libs/app/menus/menu.md"
       - "libs/app/mail_hlp.py"
