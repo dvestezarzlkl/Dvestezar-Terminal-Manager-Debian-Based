@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "commit_message": "Verify live terminal header at updated Firewall Manager version",
+  "replacements": [
+    {
+      "path": "tests/test_hub_firewall.py",
+      "old": "TXT_FW_LIVE_TERMINAL_TITLE.format(version=\"0.16.2\")",
+      "new": "TXT_FW_LIVE_TERMINAL_TITLE.format(version=\"0.16.3\")",
+      "expected": 1
+    }
+  ]
+}
