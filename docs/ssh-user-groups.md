@@ -16,6 +16,10 @@ workflow, not a side effect of supplementary group editing.
   exact selected group on a long group catalog. Remove is disabled when
   no editable supplementary membership exists. Callback still validates
   the selected group and current ownership before mutation.
+  For example, filter `^backup` on a test catalog, navigate back and forth,
+  enter an empty filter to restore the full catalog, and press ESC to cancel
+  without changing membership. The original choice number and `(name, gid)`
+  stay associated even when the visible rows change.
 
 - Verify column alignment with both short names and long backup account/group
   names, including multi-digit group and key counts. Open two different rows
