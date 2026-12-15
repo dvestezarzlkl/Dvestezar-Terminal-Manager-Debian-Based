@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.26.1
 
 - ADD SSH Manager 1.5.1: primární skupina a počet doplňkových skupin v seznamu a detailu; samostatný potvrzovaný editor doplňkového členství přes JBLibs, s ochranou UID 0, centrálních profilů, SFTP a skupin spravovaných SSH politikou. Primární skupina pouze read-only.
 
