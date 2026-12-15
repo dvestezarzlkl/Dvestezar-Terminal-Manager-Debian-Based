@@ -15,6 +15,12 @@ if "--break-glass-expire" in sys.argv[1:]:
     from libs.app.break_glass_headless import main as break_glass_headless_main
     sys.exit(break_glass_headless_main())
 
+# Scheduler selects headless execution before terminal imports. Its update path
+# takes the same nonblocking interactive lock; Hub jobs keep their own lock.
+if sys.argv[1:2] and sys.argv[1] in ("--scheduler-tick", "--scheduler-verify"):
+    from libs.app.scheduler_tick import main as scheduler_main
+    sys.exit(scheduler_main(sys.argv[1:]))
+
 # Headless collector must be selected before terminal imports and the menu lock.
 if "--hub-sync" in sys.argv[1:]:
     if sys.argv[1:] != ["--hub-sync"]:
@@ -50,6 +56,21 @@ _bootstrap_started = perf_counter()
 _runtime_args_started = perf_counter()
 sys.argv[1:] = list(configure_runtime_args(sys.argv[1:]))
 _runtime_args_elapsed = perf_counter() - _runtime_args_started
+
+# Acquire before loading application modules. A scheduler must not replace
+# Python source while an interactive bootstrap is importing it.
+_interactive_lock = None
+if sys.argv[1:2] not in (["ufw"], ["ssh-ack"]):
+    from libs.app.runtime_lock import try_acquire_interactive_lock, acquire_interactive_lock_with_recovery
+    _interactive_lock, _owner = try_acquire_interactive_lock()
+    if _interactive_lock is None:
+        from libs.app.runtime_lock import _scheduled_owner
+        if _owner is not None and _scheduled_owner(_owner):
+            print("SysApps automatic update is running; retry after completion.", file=sys.stderr)
+            sys.exit(1)
+        _interactive_lock = acquire_interactive_lock_with_recovery()
+    if _interactive_lock is None:
+        sys.exit(1)
 
 _cfg_import_started = perf_counter()
 import libs.app.cfg as cfg
@@ -122,8 +143,6 @@ check_root_user()
 
 # Zajištění jediného interaktivního běhu aplikace. flock zůstává autorita;
 # metadata slouží pouze pro diagnostiku a explicitní guarded recovery.
-from libs.app.runtime_lock import acquire_interactive_lock_with_recovery
-_interactive_lock = acquire_interactive_lock_with_recovery()
 if _interactive_lock is None:
     sys.exit(1)
 log.info("Startup bootstrap runtime preflight: done in %.3fs", perf_counter() - _preflight_started)

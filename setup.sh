@@ -263,6 +263,9 @@ fi
 echo "Synchronizuji SFTP CIFS boot-reconcile službu..."
 "$VENV_DIR/bin/python" -m libs.app.menus.app_33_sftpmanagr.cifs_reconcile_service --sync-install
 
+echo "Synchronizuji SysApps scheduler..."
+"$VENV_DIR/bin/python" -m libs.app.hub.scheduler --sync-install
+
 if [ "$RUN_APP" = true ]; then
     echo "Spouštím $RUN_WRAPPER..."
     ./"$RUN_WRAPPER"

@@ -127,8 +127,11 @@ def _ordinary(username: str):
     entry = _entry(username)
     if current_authenticated_user() == username or os.environ.get("SUDO_USER") == username:
         raise LocalProfileError("Cannot change the current administrative login profile.")
-    if effective_sudo(username) is not False:
-        raise LocalProfileError("Remove or verify effective sudo privileges first.")
+    sudo_state = effective_sudo(username)
+    if sudo_state is True:
+        raise LocalProfileError("User has effective sudo privileges; remove the actual sudoers rule first.")
+    if sudo_state is None:
+        raise LocalProfileError("Cannot verify effective sudo (policy query failed); inspect sudo -n -l -U for this account.")
     try:
         if PRIVILEGED_GROUPS.intersection(get_user_groups(username)):
             raise LocalProfileError("Remove privileged group memberships first.")

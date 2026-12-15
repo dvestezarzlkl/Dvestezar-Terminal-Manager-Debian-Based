@@ -283,12 +283,18 @@ def owner_still_matches(owner: RuntimeLockOwner, path: Path = LOCK_PATH) -> bool
     )
 
 
+def _scheduled_owner(owner: RuntimeLockOwner) -> bool:
+    return "--scheduler-tick" in owner.identity.command.split() or owner.operation == "sysapps.scheduled-update"
+
+
 def terminate_lock_owner(
     owner: RuntimeLockOwner,
     *,
     force: bool = False,
     path: Path = LOCK_PATH,
 ) -> None:
+    if _scheduled_owner(owner):
+        raise RuntimeLockError("Scheduled Update cannot be terminated by menu recovery.")
     if not owner_still_matches(owner, path):
         raise RuntimeLockError("Lock owner identity changed or is not a verified SysApps process.")
     os.kill(owner.identity.pid, signal.SIGKILL if force else signal.SIGTERM)
@@ -371,7 +377,9 @@ def acquire_interactive_lock_with_recovery(
             select_item(TXT_RUNTIME_LOCK_WAIT, "w", "wait"),
         ]
         message = None
-        if recent:
+        if _scheduled_owner(owner):
+            message = TXT_RUNTIME_LOCK_SCHEDULED
+        elif recent:
             message = TXT_RUNTIME_LOCK_RECENT
         elif legacy_recent:
             message = TXT_RUNTIME_LOCK_RECENT_LEGACY

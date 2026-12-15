@@ -9,6 +9,7 @@ from libs.app.plugin_manager import PluginRegistry
 from libs.app.plugin_settings import PluginSettingsMenu
 from libs.app.self_updater import UpdateAvailability, check_update_availability
 from libs.app.hub.menu import HubSettingsMenu
+from libs.app.scheduler_menu import scheduler_menu_item
 from libs.app.hub.models import HubState
 from libs.app.hub.runtime import hub_runtime
 from libs.app.settings_menu import SettingsPackageMenu
@@ -121,6 +122,7 @@ class menuBoss(menu):
             )
         other_items.extend([
             network_lists_menu_item(),
+            scheduler_menu_item(),
             c_menu_item(
                 text_color('App settings', en_color.BRIGHT_GREEN),
                 'm',
@@ -639,7 +641,9 @@ def init() -> bool:
     if choice_counter:
         phase_started = perf_counter()
         log.info("Startup update availability check: start")
-        _update_availability = check_update_availability(getMainScriptDir())
+        _update_availability = (check_update_availability(getMainScriptDir())
+                                if cfg.SCHEDULER_UPDATE_CHECK is True
+                                else UpdateAvailability(detail="Automatic release checks disabled."))
         log.info(
             "Startup update availability check: done in %.3fs (state=%s, cached=%s)",
             perf_counter() - phase_started,

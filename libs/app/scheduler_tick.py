@@ -86,7 +86,7 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
         if lock is None:
             history.update.finish(int(time.time()), "busy")
             return False
-        with hub_sync_lock():
+        with lock.operation_scope("sysapps.scheduled-update"), hub_sync_lock():
             if load_pending() is not None:
                 history.update.finish(int(time.time()), "repair-required")
                 return False

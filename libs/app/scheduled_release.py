@@ -21,6 +21,7 @@ POLICY_NAME = "scheduled_release_policy.json"
 PROTECTED_RUNTIME_FILES = (
     "setup.sh", "venv_install_step.py", "requirements.txt", ".gitmodules",
     "pluginy.jsonc", "libs/app/menus/app_33_sftpmanagr/cifs_reconcile_service.py",
+    "venv_run.py", "libs/app/scheduler_state.py", "libs/app/hub/scheduler.py",
 )
 _OS = {"ubuntu": {"18.04", "20.04", "22.04", "24.04"},
        "debian": {"10", "11", "12", "13"}}

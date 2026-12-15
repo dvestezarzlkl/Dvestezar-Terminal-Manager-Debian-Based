@@ -1,4 +1,4 @@
-"""Managed systemd oneshot/timer units for local SysApps Hub synchronization."""
+"""Managed base systemd timer; Hub cadence and release checks are separate jobs."""
 from __future__ import annotations
 
 import os
@@ -10,6 +10,7 @@ from .sync_policy import SYNC_MODES
 
 UNIT_DIR = Path("/etc/systemd/system")
 SERVICE_NAME = "jb-sysapps-hub.service"
+MANUAL_SERVICE_NAME = "jb-sysapps-hub-manual.service"
 TIMER_NAME = "jb-sysapps-hub.timer"
 MANAGED_MARKER = "# Managed by SysApps Hub. Edit through sys_apps, not manually.\n"
 _APP_ROOT = Path(__file__).resolve().parents[3]
@@ -33,7 +34,7 @@ def render_units(root: Path | None = None) -> tuple[str, str]:
     service = (
         MANAGED_MARKER
         + "[Unit]\n"
-        + "Description=SysApps Hub inventory collection\n"
+        + "Description=SysApps scheduler tick\n"
         + "Wants=network-online.target\n"
         + "After=network-online.target\n\n"
         + "[Service]\n"
@@ -41,16 +42,15 @@ def render_units(root: Path | None = None) -> tuple[str, str]:
         + "User=root\n"
         + "Group=root\n"
         + f"WorkingDirectory={directory}\n"
-        + f"ExecStart={command} --hub-sync\n"
-        + "TimeoutStartSec=10min\n"
-        + "NoNewPrivileges=true\n"
+        + f"ExecStart={command} --scheduler-tick\n"
+        + "TimeoutStartSec=25min\n"
     )
     timer = (
         MANAGED_MARKER
         + "[Unit]\n"
-        + "Description=Collect SysApps Hub inventory hourly\n\n"
+        + "Description=SysApps scheduler every 15 minutes\n\n"
         + "[Timer]\n"
-        + "OnCalendar=hourly\n"
+        + "OnCalendar=*:0/15\n"
         + "AccuracySec=1min\n"
         + "RandomizedDelaySec=2min\n"
         + "Persistent=true\n"
@@ -59,6 +59,14 @@ def render_units(root: Path | None = None) -> tuple[str, str]:
         + "WantedBy=timers.target\n"
     )
     return service, timer
+
+
+def render_manual_unit(root: Path | None = None) -> str:
+    """Explicit manual Hub-only service; it never installs releases."""
+    service, _ = render_units(root)
+    return (service.replace("SysApps scheduler tick", "SysApps manual Hub collection")
+            .replace(" --scheduler-tick\n", " --hub-sync\n")
+            .replace("TimeoutStartSec=25min\n", "TimeoutStartSec=10min\nNoNewPrivileges=true\n"))
 
 
 def _read_managed(path: Path) -> bytes | None:
@@ -107,7 +115,8 @@ def _restore_units(backup: dict[Path, bytes | None]) -> None:
 
 
 def set_schedule(
-    mode: str, *, root: Path | None = None, unit_dir: Path | None = None
+    mode: str, *, root: Path | None = None, unit_dir: Path | None = None,
+    update_check: bool | None = None
 ) -> None:
     """Apply OS-side schedule, then caller may persist HUB_SYNC_MODE.
 
@@ -121,8 +130,11 @@ def set_schedule(
     directory = UNIT_DIR if unit_dir is None else unit_dir
     service_path = directory / SERVICE_NAME
     timer_path = directory / TIMER_NAME
-    if mode != "timer":
-        # A normal startup/manual-only installation has no timer to disable.
+    if update_check is None:
+        from libs.app import cfg
+        update_check = cfg.SCHEDULER_UPDATE_CHECK is True
+    if mode != "timer" and not update_check:
+        # Hub OFF is not the same as disabling automatic release checks.
         if _read_managed(timer_path) is not None:
             _systemctl("disable", "--now", TIMER_NAME)
         return
@@ -130,13 +142,16 @@ def set_schedule(
     if not directory.is_dir():
         raise RuntimeError(f"systemd unit directory does not exist: {directory}")
     service, timer = render_units(root)
+    manual_path = directory / MANUAL_SERVICE_NAME
     backup = {
         service_path: _read_managed(service_path),
         timer_path: _read_managed(timer_path),
+        manual_path: _read_managed(manual_path),
     }
     updated = {
         service_path: service.encode("utf-8"),
         timer_path: timer.encode("utf-8"),
+        manual_path: render_manual_unit(root).encode("utf-8"),
     }
     try:
         for path, data in updated.items():
@@ -160,6 +175,34 @@ def set_schedule(
         raise
 
 
+def sync_install() -> int:
+    """Setup hook; never starts the scheduler oneshot directly."""
+    from libs.app import cfg
+    from .sync_policy import effective_sync_mode
+    if not Path("/run/systemd/system").is_dir():
+        print("SysApps scheduler skipped: systemd is not running.")
+        return 0
+    try:
+        cfg.load()
+        old_mode = cfg.HUB_SYNC_MODE
+        mode = effective_sync_mode()
+        if not old_mode and mode == "startup":
+            mode = "timer"
+        set_schedule(mode)
+        if not old_mode and mode == "timer":
+            cfg.HUB_SYNC_MODE = mode
+            try:
+                cfg.save()
+            except Exception:
+                cfg.HUB_SYNC_MODE = old_mode
+                set_schedule(effective_sync_mode())
+                raise
+        return 0
+    except Exception:
+        print("SysApps scheduler setup failed; existing unit ownership/config must be reviewed.")
+        return 1
+
+
 def timer_status() -> str:
     path = UNIT_DIR / TIMER_NAME
     if not path.is_file():
@@ -172,3 +215,8 @@ def timer_status() -> str:
     except (OSError, subprocess.SubprocessError):
         return "unavailable"
     return result.stdout.strip() or "unavailable"
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(sync_install() if sys.argv[1:] == ["--sync-install"] else 2)

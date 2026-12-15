@@ -48,7 +48,7 @@ class HubHeadlessTests(unittest.TestCase):
             cfg, "load"
         ), patch.object(cfg, "HUB_ENABLED", False), patch(
             "libs.JBLibs.helper.setLng"
-        ), patch("libs.app.hub.runtime.hub_runtime.sync_all_locked") as collector:
+        ), patch("libs.app.hub.runtime.hub_runtime.sync_all") as collector:
             self.assertEqual(headless.main(), 0)
             collector.assert_not_called()
 
@@ -58,7 +58,7 @@ class HubHeadlessTests(unittest.TestCase):
         ), patch.object(cfg, "HUB_ENABLED", True), patch(
             "libs.JBLibs.helper.setLng"
         ), patch.object(provider_discovery, "register_collectors", return_value=[]), patch(
-            "libs.app.hub.runtime.hub_runtime.sync_all_locked",
+            "libs.app.hub.runtime.hub_runtime.sync_all",
             return_value=HubSyncReport(core_synced=True, warnings=["broken provider"]),
         ):
             self.assertEqual(headless.main(), 2)

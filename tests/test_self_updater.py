@@ -346,8 +346,14 @@ class SelfUpdaterTests(unittest.TestCase):
                     self.updater, "_run_live", side_effect=live
                 ), patch(
                     "libs.app.hub.release_compatibility.verify_target_hub_compatibility", side_effect=verify
-                ):
+                ), patch("libs.app.scheduled_release.verify_scheduled_target") as gate, patch("libs.app.scheduler_state.begin_install") as marker:
                     self.assertEqual(self.updater._update_main_repository(), allowed)
+                    if allowed:
+                        gate.assert_called_once_with(self.root, before=before, target=target.sha)
+                        marker.assert_called_once_with(before, target.sha, target.version)
+                    else:
+                        gate.assert_not_called()
+                        marker.assert_not_called()
                 self.assertEqual(events, ["fetch", "verify", "merge"] if allowed else ["fetch", "verify"])
                 self.assertEqual(self.updater.report.core_changed, allowed)
                 if not allowed:
