@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,6 +13,12 @@ from libs.app.hub.runtime import HubRuntime
 
 
 class HubHeadlessTests(unittest.TestCase):
+    def setUp(self):
+        # Fake root in this unit test, not the actual CI process UID.
+        lock = patch("libs.app.hub.sync_lock.hub_sync_lock", return_value=nullcontext())
+        lock.start()
+        self.addCleanup(lock.stop)
+
     def test_discovery_uses_plugin_enable_policy_and_standalone_modules(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
@@ -48,7 +55,7 @@ class HubHeadlessTests(unittest.TestCase):
             cfg, "load"
         ), patch.object(cfg, "HUB_ENABLED", False), patch(
             "libs.JBLibs.helper.setLng"
-        ), patch("libs.app.hub.runtime.hub_runtime.sync_all_locked") as collector:
+        ), patch("libs.app.hub.runtime.hub_runtime.sync_all") as collector:
             self.assertEqual(headless.main(), 0)
             collector.assert_not_called()
 
@@ -58,7 +65,7 @@ class HubHeadlessTests(unittest.TestCase):
         ), patch.object(cfg, "HUB_ENABLED", True), patch(
             "libs.JBLibs.helper.setLng"
         ), patch.object(provider_discovery, "register_collectors", return_value=[]), patch(
-            "libs.app.hub.runtime.hub_runtime.sync_all_locked",
+            "libs.app.hub.runtime.hub_runtime.sync_all",
             return_value=HubSyncReport(core_synced=True, warnings=["broken provider"]),
         ):
             self.assertEqual(headless.main(), 2)

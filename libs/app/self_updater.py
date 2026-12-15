@@ -54,6 +54,7 @@ class UpdateAvailability:
     development_ahead: bool = False
     detail: str = ""
     cached: bool = False
+    target_sha: str = ""
 
     @property
     def status_text(self) -> str:
@@ -79,6 +80,7 @@ class UpdateReport:
     steps: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
+    scheduled_status: str = "blocked"
 
     @property
     def changed(self) -> bool:
@@ -130,6 +132,7 @@ class ApplicationUpdater:
         self.plugins = PluginRegistry(self.root)
         self._base_env = os.environ.copy()
         self._base_env["GIT_TERMINAL_PROMPT"] = "0"
+        self._base_env["GIT_NO_REPLACE_OBJECTS"] = "1"
 
     def _capture(
         self,
@@ -148,7 +151,7 @@ class ApplicationUpdater:
                 stderr=subprocess.STDOUT,
                 text=True,
                 check=False,
-                timeout=timeout,
+                timeout=timeout if timeout is not None else (60 if self.scheduled_target else None),
             )
         except subprocess.TimeoutExpired:
             return 124, "Command timed out."
@@ -165,7 +168,8 @@ class ApplicationUpdater:
         env: dict[str, str] | None = None,
     ) -> bool:
         print(f"\n--- {label} ---")
-        print("$ " + shlex.join(list(cmd)))
+        if self.scheduled_target is None:
+            print("$ " + shlex.join(list(cmd)))
         touch_runtime_operation()
         try:
             proc = subprocess.run(
@@ -173,9 +177,13 @@ class ApplicationUpdater:
                 cwd=str(cwd or self.root),
                 env=env or self._base_env,
                 check=False,
+                **({
+                    "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+                    "stderr": subprocess.DEVNULL, "timeout": 600,
+                } if self.scheduled_target is not None else {}),
             )
-        except OSError as exc:
-            print(f"Command failed to start: {exc}")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print("Scheduled update command failed or timed out." if self.scheduled_target else f"Command failed to start: {exc}")
             return False
         touch_runtime_operation()
         if proc.returncode == 0:
@@ -231,6 +239,7 @@ class ApplicationUpdater:
             development_ahead=bool(data.get("development_ahead", False)),
             detail=str(data.get("detail", "")),
             cached=True,
+            target_sha=str(data.get("target_sha", "")),
         )
 
     def _save_update_check_cache(self, result: UpdateAvailability) -> None:
@@ -244,6 +253,7 @@ class ApplicationUpdater:
             "local_version": result.local_version,
             "remote_version": result.remote_version,
             "remote_tag": result.remote_tag,
+            "target_sha": result.target_sha,
             "development_ahead": result.development_ahead,
             "detail": result.detail,
         }
@@ -419,6 +429,7 @@ class ApplicationUpdater:
             local_version=local_version,
             remote_version=target.version,
             remote_tag=target.tag,
+            target_sha=target.sha,
             development_ahead=bool(remote_head and remote_head != target.sha),
             detail=(
                 ""
@@ -716,9 +727,23 @@ class ApplicationUpdater:
                     self.root, sha=target.sha, version=target.version,
                 )
             except ReleaseCompatibilityError as exc:
+                self.report.scheduled_status = "blocked-hub"
                 self.report.error = str(exc)
                 return False
             self.report.steps.append("Verified scheduled release Hub schema compatibility")
+            from libs.app.scheduled_release import ScheduledCompatibilityError, verify_scheduled_target
+            from libs.app.scheduler_state import SchedulerStateError, begin_install
+            try:
+                verify_scheduled_target(self.root, before=before, target=target.sha)
+                begin_install(before, target.sha, target.version)
+            except ScheduledCompatibilityError as exc:
+                self.report.scheduled_status = "blocked-policy"
+                self.report.error = str(exc)
+                return False
+            except SchedulerStateError as exc:
+                self.report.scheduled_status = "repair-required"
+                self.report.error = str(exc)
+                return False
 
         if before != target.sha:
             if not self._run_live(
@@ -914,11 +939,38 @@ class ApplicationUpdater:
             return False
         return True
 
+    def _verify_scheduled_base(self) -> bool:
+        """Unattended installs require an intact, trusted released base."""
+        if os.geteuid() != 0:
+            return False
+        for path in (self.root, self.root / ".git", self.root / "libs", self.root / "libs/JBLibs"):
+            try:
+                meta = path.stat()
+                if path.is_symlink() or meta.st_uid != 0 or meta.st_mode & 0o022:
+                    return False
+            except OSError:
+                return False
+        version = self._read_release_version()
+        head = self._head()
+        if not version or not head:
+            return False
+        code, tag = self._capture(["git", "rev-parse", f"refs/tags/{RELEASE_TAG_PREFIX}{version}^{{commit}}"])
+        if code or tag != head or not self._verify_submodule("libs/JBLibs")[0]:
+            return False
+        for path in (self.root, self.root / "libs/JBLibs"):
+            code, status = self._capture(["git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=all"], cwd=path)
+            if code or status:
+                return False
+        return True
+
     def run(self) -> UpdateReport:
         if not (self.root / ".git").exists():
             return self._fail(f"{self.root} is not a Git working tree.")
         if not self._verify_clean_worktrees():
             return self.report
+        if self.scheduled_target is not None and not self._verify_scheduled_base():
+            self.report.scheduled_status = "blocked-base"
+            return self._fail("Installed release or runtime ownership cannot be verified.")
         touch_runtime_operation()
         if not self._update_main_repository():
             return self.report
@@ -959,4 +1011,29 @@ def check_update_availability(
 def update_application(root: str | Path) -> UpdateReport:
     """Run the complete sys_apps update and return its structured result."""
 
-    return ApplicationUpdater(root).run()
+    from libs.app.hub.sync_lock import HubSyncBusy, hub_sync_lock
+    from libs.app.scheduler_state import SchedulerStateError, finish_install, load_pending
+    try:
+        with hub_sync_lock():
+            pending = load_pending()
+            updater = ApplicationUpdater(root)
+            report = updater.run()
+            if pending is not None and report.success:
+                from libs.app.scheduler_tick import verify_installed_subprocess
+                sha, version = updater._head(), updater._read_release_version()
+                if not sha or not version or not verify_installed_subprocess(updater.root, sha, version):
+                    report.success = False
+                    report.error = "Pending automatic update repair: fresh runtime verification failed."
+                else:
+                    try:
+                        finish_install(pending)
+                    except (OSError, SchedulerStateError):
+                        report.success = False
+                        report.error = "Pending automatic update repair: cannot clear verified marker."
+                    else:
+                        report.steps.append("Verified and cleared interrupted automatic install")
+            return report
+    except HubSyncBusy:
+        return UpdateReport(error="Hub synchronization is running; retry Update after it completes.")
+    except (OSError, SchedulerStateError):
+        return UpdateReport(error="Cannot verify automatic-update recovery state; review scheduler state.")

@@ -35,15 +35,16 @@ class HubScheduleTests(unittest.TestCase):
                 scheduler, "_systemctl", side_effect=lambda *args: commands.append(args)
             ):
                 scheduler.set_schedule("timer", root=root, unit_dir=unit_dir)
-                self.assertIn("OnCalendar=hourly", (unit_dir / scheduler.TIMER_NAME).read_text())
+                self.assertIn("OnCalendar=*:0/15", (unit_dir / scheduler.TIMER_NAME).read_text())
                 service_text = (unit_dir / scheduler.SERVICE_NAME).read_text()
-                self.assertIn("--hub-sync", service_text)
+                self.assertIn("--scheduler-tick", service_text)
+                self.assertIn("--hub-sync", (unit_dir / scheduler.MANUAL_SERVICE_NAME).read_text())
                 self.assertIn(f"WorkingDirectory={root.resolve()}\n", service_text)
                 self.assertNotIn('WorkingDirectory="', service_text)
                 before = (unit_dir / scheduler.TIMER_NAME).read_bytes()
                 scheduler.set_schedule("timer", root=root, unit_dir=unit_dir)
                 self.assertEqual((unit_dir / scheduler.TIMER_NAME).read_bytes(), before)
-                scheduler.set_schedule("off", root=root, unit_dir=unit_dir)
+                scheduler.set_schedule("off", root=root, unit_dir=unit_dir, update_check=False)
             self.assertEqual(commands[-1], ("disable", "--now", scheduler.TIMER_NAME))
             self.assertEqual(commands.count(("enable", "--now", scheduler.TIMER_NAME)), 2)
 
@@ -79,6 +80,7 @@ class HubScheduleTests(unittest.TestCase):
                     scheduler.set_schedule("timer", root=root, unit_dir=units)
             self.assertFalse((units / scheduler.SERVICE_NAME).exists())
             self.assertFalse((units / scheduler.TIMER_NAME).exists())
+            self.assertFalse((units / scheduler.MANUAL_SERVICE_NAME).exists())
 
     def test_menu_mode_selection_installs_timer_before_saving(self):
         from libs.app.hub import menu as hub_menu

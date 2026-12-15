@@ -11,6 +11,18 @@ def main() -> int:
         print("SysApps Hub collection requires root.", file=sys.stderr)
         return 77
 
+    # Take the collector lock before importing cfg/providers, not only
+    # immediately before database writes. Update holds the same lock.
+    from .sync_lock import HubSyncBusy, hub_sync_lock
+    try:
+        with hub_sync_lock():
+            return _main_locked()
+    except (HubSyncBusy, OSError):
+        print("SysApps Hub collection deferred: another operation owns the lock.", file=sys.stderr)
+        return 1
+
+
+def _main_locked() -> int:
     from libs.app import cfg
     try:
         cfg.load()
@@ -41,7 +53,7 @@ def main() -> int:
         log.exception("SysApps Hub collector discovery failed.")
         return 1
 
-    report = hub_runtime.sync_all_locked()
+    report = hub_runtime.sync_all()
     if report.error:
         log.error("SysApps Hub scheduled collection failed: %s", report.error)
         return 1

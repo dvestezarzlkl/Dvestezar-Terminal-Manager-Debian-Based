@@ -9,12 +9,12 @@ import subprocess
 import time
 
 from .scheduler import (
-    UNIT_DIR, SERVICE_NAME, TIMER_NAME, _read_managed, render_units,
+    UNIT_DIR, SERVICE_NAME, TIMER_NAME, MANUAL_SERVICE_NAME,
+    _read_managed, render_units, render_manual_unit,
 )
 
-# OnCalendar=hourly with AccuracySec=1min and RandomizedDelaySec=2min.
-# 65 minutes allows a small scheduling margin without hiding missed hours.
-MAX_INTERVAL_SECONDS = 65 * 60
+# Base scheduler cadence, independent of the configured Hub job interval.
+MAX_INTERVAL_SECONDS = 20 * 60
 
 
 @dataclass(frozen=True)
@@ -166,28 +166,29 @@ def last_service_run() -> tuple[str | None, str, str, str]:
 
 
 def run_systemd_sync() -> tuple[bool, str]:
-    """Explicit oneshot test without changing the hourly timer's configuration."""
+    """Explicit Hub-only oneshot test without running the scheduler updater."""
     if os.geteuid() != 0:
         return False, "The systemd sync test requires root."
     if not inspect_timer_sync().can_test:
         return False, "The managed systemd timer/service is not ready for a test."
     try:
+        if _read_managed(UNIT_DIR / MANUAL_SERVICE_NAME) != render_manual_unit().encode("utf-8"):
+            return False, "The managed manual Hub service cannot be verified."
         result = subprocess.run(
-            ["systemctl", "start", "--no-ask-password", SERVICE_NAME],
+            ["systemctl", "start", "--no-ask-password", MANUAL_SERVICE_NAME],
             capture_output=True, text=True, check=False, timeout=660,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return False, f"systemctl start failed ({type(exc).__name__})."
     if result.returncode != 0:
         return False, f"systemctl start failed (exit {result.returncode})."
-    after = inspect_timer_sync()
+    after = _show_properties(MANUAL_SERVICE_NAME, (
+        "Result", "ExecMainStatus", "ExecMainExitTimestamp",
+    ))
+    completed = _timestamp_seconds(after.get("ExecMainExitTimestamp", ""))
     if not (
-        after.result == "success" and after.exit_status == "0"
-        and after.completion_age_seconds is not None
-        and 0 <= after.completion_age_seconds <= 120
+        after.get("Result") == "success" and after.get("ExecMainStatus") == "0"
+        and completed is not None and 0 <= time.time() - completed <= 120
     ):
-        return False, (
-            "systemd did not confirm a successful recent service completion "
-            f"(Result={after.result}, ExecMainStatus={after.exit_status})."
-        )
+        return False, "systemd did not confirm successful recent manual Hub collection."
     return True, "The systemd oneshot completed successfully (exit 0)."

@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.8
+
+- FIX #3842: SSH Manager 1.5.8 / JBLibs 1.2.69: effective sudo distinguishes an explicit denial (including sudo list-mode exit 0) from an actual permission or failed query; SMB ONLY conversion remains fail-closed.
+- DEV #3843: single 15-minute base scheduler with independent release checks and Hub cadence, durable job status, protected exact-release unattended install and manual recovery; release opt-in remains false until real canary acceptance.
+
 ## v2.26.7
 
 - ADD #3842: SSH Manager 1.5.7 / JBLibs 1.2.68: UNIX, UNIX+SMB and persistent SMB ONLY profiles. SMB-only accounts retain their ordinary UID/GID, home and ACL groups, but have a nologin shell, locked Unix password and independent managed SSH denial. Common account actions (group editing, Samba, contact, profile transition and confirmed removal) live in a base menu with separate terminal and SMB-only siblings. Explicit transitions verify identity, permissions and SSH configuration; incomplete profiles remain restricted and visibly marked.

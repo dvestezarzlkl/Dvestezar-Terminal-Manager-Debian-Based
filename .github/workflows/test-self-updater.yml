@@ -5,6 +5,10 @@ on:
     paths:
       - "libs/JBLibs"
       - "libs/app/self_updater.py"
+      - "libs/app/scheduler_*.py"
+      - "libs/app/scheduled_release.py"
+      - "scheduled_release_policy.json"
+      - "tests/test_scheduler.py"
       - "libs/app/cfg.py"
       - "release.json"
       - "readme.md"
@@ -57,7 +61,7 @@ jobs:
           from pathlib import Path
 
           package_init = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert '__version__ = "1.2.68"' in package_init
+          assert '__version__ = "1.2.69"' in package_init
           PY
 
       - name: Verify SysApps release metadata
@@ -103,8 +107,56 @@ jobs:
             tests/test_venv_install_step.py \
             tests/test_sftp_cifs_reconcile.py \
             tests/test_self_updater.py \
+            libs/app/scheduler_state.py \
+            libs/app/scheduler_tick.py \
+            libs/app/scheduler_menu.py \
+            libs/app/scheduled_release.py \
+            tests/test_scheduler.py \
             tests/test_startup_diagnostics.py
 
       - name: Run updater and startup diagnostic tests
         shell: bash
-        run: python -m unittest -v tests.test_venv_install_step tests.test_self_updater tests.test_startup_diagnostics
+        run: python -m unittest -v tests.test_venv_install_step tests.test_self_updater tests.test_startup_diagnostics tests.test_scheduler
+
+      - name: Validate generated scheduler units with real systemd parsers
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SYSAPPS_UNIT_FIXTURE="$(mktemp -d)"
+          CGROUP_FIXTURE="$(mktemp -d)"
+          cleanup() {
+            if mountpoint -q "$CGROUP_FIXTURE"; then
+              sudo umount "$CGROUP_FIXTURE" || true
+            fi
+            sudo rmdir "$CGROUP_FIXTURE" || true
+            rm -rf "$SYSAPPS_UNIT_FIXTURE"
+          }
+          trap cleanup EXIT
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from libs.app.hub.scheduler import render_units, render_manual_unit, SERVICE_NAME, TIMER_NAME, MANUAL_SERVICE_NAME
+
+          root = Path(os.environ["SYSAPPS_UNIT_FIXTURE"])
+          wrapper = root / "run.sh"
+          wrapper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+          wrapper.chmod(0o755)
+          service, timer = render_units(root)
+          for name, content in ((SERVICE_NAME, service), (TIMER_NAME, timer), (MANUAL_SERVICE_NAME, render_manual_unit(root))):
+              (root / name).write_text(content, encoding="utf-8")
+          PY
+          systemd-analyze --version
+          systemd-analyze verify "$SYSAPPS_UNIT_FIXTURE"/jb-sysapps-hub{.service,.timer,-manual.service}
+          # Reuse the repository's proven isolated legacy cgroup fixture
+          # from the SFTP CIFS systemd 237 verification.
+          sudo mount -t cgroup -o none,name=systemd none "$CGROUP_FIXTURE"
+          docker run --rm --privileged \
+            -v "$CGROUP_FIXTURE:/sys/fs/cgroup/systemd:rw" \
+            -v "$SYSAPPS_UNIT_FIXTURE:$SYSAPPS_UNIT_FIXTURE:ro" \
+            -e SYSAPPS_UNIT_FIXTURE ubuntu:18.04 bash -ec '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends systemd
+            systemd-analyze --version
+            SYSTEMD_UNIT_PATH="$SYSAPPS_UNIT_FIXTURE:/lib/systemd/system:/usr/lib/systemd/system" \
+              systemd-analyze verify "$SYSAPPS_UNIT_FIXTURE"/jb-sysapps-hub{.service,.timer,-manual.service}
+          '

@@ -22,9 +22,9 @@ def _lock_path() -> Path:
 
 
 @contextmanager
-def hub_sync_lock() -> Iterator[None]:
+def hub_sync_lock(*, path: Path | None = None) -> Iterator[None]:
     """Serialize full and individual provider synchronizations on one host."""
-    path = _lock_path()
+    path = _lock_path() if path is None else path
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
     flags |= getattr(os, "O_CLOEXEC", 0)
     fd = os.open(path, flags, 0o600)

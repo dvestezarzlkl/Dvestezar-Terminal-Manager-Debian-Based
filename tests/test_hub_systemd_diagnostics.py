@@ -11,7 +11,7 @@ from libs.app import cfg
 from libs.app.hub import systemd_diagnostics as diagnostics
 
 
-def _health(*, trigger_age=600, completion_age=590, due=2600, managed=True,
+def _health(*, trigger_age=600, completion_age=590, due=600, managed=True,
             enabled=True, active=True, result="success", status="0"):
     return diagnostics.HubTimerCheck(
         managed=managed, timer_loaded=True, timer_enabled=enabled,
@@ -51,7 +51,7 @@ class HubSystemdDiagnosticsTests(unittest.TestCase):
             "LoadState": "loaded", "UnitFileState": "enabled",
             "ActiveState": "active",
             "LastTriggerUSec": formatted(now - 14 * 60),
-            "NextElapseUSecRealtime": formatted(now + 45 * 60),
+            "NextElapseUSecRealtime": formatted(now + 10 * 60),
         }
         service = {
             "LoadState": "loaded", "ActiveState": "inactive",
@@ -84,32 +84,35 @@ class HubSystemdDiagnosticsTests(unittest.TestCase):
         self.assertFalse(status.can_test)
 
     def test_confirmed_oneshot_uses_systemctl_start_without_timer_changes(self):
+        now = datetime.now().strftime("%a %Y-%m-%d %H:%M:%S")
         with patch.object(diagnostics.os, "geteuid", return_value=0), patch.object(
-            diagnostics, "inspect_timer_sync", side_effect=[
-                _health(trigger_age=None), _health(trigger_age=None, completion_age=3)
-            ]
-        ), patch.object(diagnostics.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+            diagnostics, "inspect_timer_sync", return_value=_health(trigger_age=None),
+        ), patch.object(diagnostics, "render_manual_unit", return_value="manual"), patch.object(
+            diagnostics, "_read_managed", return_value=b"manual",
+        ), patch.object(diagnostics, "_show_properties", return_value={
+            "Result": "success", "ExecMainStatus": "0", "ExecMainExitTimestamp": now,
+        }), patch.object(diagnostics.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
             ok, message = diagnostics.run_systemd_sync()
         self.assertTrue(ok, message)
-        self.assertEqual(run.call_count, 1)
+        run.assert_called_once()
         self.assertEqual(run.call_args.args[0], [
-            "systemctl", "start", "--no-ask-password", diagnostics.SERVICE_NAME
+            "systemctl", "start", "--no-ask-password", diagnostics.MANUAL_SERVICE_NAME
         ])
         self.assertEqual(run.call_args.kwargs["timeout"], 660)
 
     def test_oneshot_failure_and_not_ready_never_report_success(self):
         with patch.object(diagnostics.os, "geteuid", return_value=0), patch.object(
-            diagnostics, "inspect_timer_sync", return_value=_health(active=False)
+            diagnostics, "inspect_timer_sync", return_value=_health(active=False),
         ), patch.object(diagnostics.subprocess, "run") as run:
-            ok, message = diagnostics.run_systemd_sync()
-        self.assertFalse(ok)
-        run.assert_not_called()
-
+            self.assertFalse(diagnostics.run_systemd_sync()[0])
+            run.assert_not_called()
         with patch.object(diagnostics.os, "geteuid", return_value=0), patch.object(
-            diagnostics, "inspect_timer_sync", return_value=_health()
+            diagnostics, "inspect_timer_sync", return_value=_health(),
+        ), patch.object(diagnostics, "render_manual_unit", return_value="manual"), patch.object(
+            diagnostics, "_read_managed", return_value=b"manual",
         ), patch.object(diagnostics.subprocess, "run", return_value=SimpleNamespace(returncode=1)):
-            ok, message = diagnostics.run_systemd_sync()
-        self.assertFalse(ok)
+            self.assertFalse(diagnostics.run_systemd_sync()[0])
+
 
     def test_menu_item_is_present_only_in_timer_mode(self):
         from libs.app.hub import menu as hub_menu
