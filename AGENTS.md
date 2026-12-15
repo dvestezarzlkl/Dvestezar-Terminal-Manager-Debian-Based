@@ -49,6 +49,7 @@
 
 - GitHub konektor při přímé úpravě existujícího souboru vyžaduje kompletní nový obsah. Nepřepisuj proto velký soubor z neúplného nebo zkráceného výpisu.
 - Pro malé změny ve velkých souborech použij `.github/scripts/apply_repo_changes.py`, `.github/workflows/apply-repo-patch.yml` a JSON manifest v `.github/changes/`.
+- GitHub Actions manifest runner cannot push changes to .github/workflows/ with its GITHUB_TOKEN (missing workflows permission). Apply workflow-file changes separately through the authorized GitHub connector from complete current small workflow files, using exact replacements and a guarded branch update. Keep application source patches in the manifest.
 - Vytvoř větev `automation/<nazev>` z aktuálního `main`, přidej manifest a otevři draft PR do `main`. Workflow ověří přesné výskyty, zachová LF/CRLF, provede náhrady, odstraní manifest a commitne výsledek do stejné větve.
 - Po proběhnutí Actions zkontroluj výsledný diff a teprve potom PR sluč.
 - Manifest používá `version`, `commit_message` a pole `replacements`; každá náhrada obsahuje `path`, přesné `old`, `new` a obvykle `expected: 1`.

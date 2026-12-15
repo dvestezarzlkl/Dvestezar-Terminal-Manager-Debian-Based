@@ -388,8 +388,9 @@ class SecurityWizardAckCommandTests(unittest.TestCase):
             SimpleNamespace(name="lo", ipv4="127.0.0.1"),
         ]
         with (
-            patch.object(ui, "get_ssh_ports", return_value=(22,)),
-            patch.object(ui, "getInterfaces", return_value=interfaces),
+            patch("libs.JBLibs.ssh_security.get_ssh_ports", return_value=(22,)),
+            patch("libs.JBLibs.helper.getInterfaces", return_value=interfaces),
+            patch.object(ui, "current_session_info", return_value=SimpleNamespace(ssh_connection="")),
         ):
             rows = ui._ssh_ack_commands(
                 "dvestezar",
@@ -410,8 +411,9 @@ class SecurityWizardAckCommandTests(unittest.TestCase):
             SimpleNamespace(name="enp0s3", ipv4="192.168.88.11"),
         ]
         with (
-            patch.object(ui, "get_ssh_ports", return_value=(22,)),
-            patch.object(ui, "getInterfaces", return_value=interfaces),
+            patch("libs.JBLibs.ssh_security.get_ssh_ports", return_value=(22,)),
+            patch("libs.JBLibs.helper.getInterfaces", return_value=interfaces),
+            patch.object(ui, "current_session_info", return_value=SimpleNamespace(ssh_connection="")),
         ):
             rows = ui._ssh_ack_commands(
                 "alice",

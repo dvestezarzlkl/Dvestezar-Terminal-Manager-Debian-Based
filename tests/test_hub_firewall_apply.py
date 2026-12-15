@@ -753,6 +753,51 @@ class FirewallApplyTransactionTests(unittest.TestCase):
             self.assertEqual(result.status, "NO_CHANGE")
             self.assertEqual(calls, [])
 
+    def test_live_rules_report_reads_kernel_and_exports_private_file(self):
+        calls = []
+        def runner(args, **kwargs):
+            calls.append(tuple(args))
+            return subprocess.CompletedProcess(args, 0, stdout="LIVE " + args[0], stderr="")
+        with (
+            patch.object(firewall_apply, "_binary", side_effect=lambda name: name),
+            patch.object(firewall_apply.shutil, "which", return_value="/usr/sbin/nft"),
+        ):
+            report = firewall_apply.collect_live_firewall_rules(runner=runner)
+        self.assertEqual(calls, [
+            ("ufw", "status", "verbose"), ("iptables-save", "-c"),
+            ("ip6tables-save", "-c"), ("nft", "list", "ruleset"),
+        ])
+        self.assertEqual(report.errors, ())
+        self.assertIn("LIVE iptables-save", report.text)
+        self.assertIn("LIVE ip6tables-save", report.text)
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "cur_fw.rules"
+            self.assertEqual(firewall_apply.export_live_firewall_rules(report, path=target), target)
+            self.assertEqual(target.read_text(), report.text)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+            other = Path(tmp) / "other"
+            other.write_text("unchanged")
+            target.unlink()
+            target.symlink_to(other)
+            with self.assertRaises(FirewallApplyError):
+                firewall_apply.export_live_firewall_rules(report, path=target)
+            self.assertEqual(other.read_text(), "unchanged")
+
+    def test_live_rules_report_marks_partial_source_failure(self):
+        def runner(args, **kwargs):
+            if args[0] == "ip6tables-save":
+                raise FirewallApplyError("IPv6 unavailable")
+            return subprocess.CompletedProcess(args, 0, stdout="LIVE " + args[0], stderr="")
+        with (
+            patch.object(firewall_apply, "_binary", side_effect=lambda name: name),
+            patch.object(firewall_apply.shutil, "which", return_value=None),
+        ):
+            report = firewall_apply.collect_live_firewall_rules(runner=runner)
+        self.assertEqual(report.errors, ("ip6tables-save -c",))
+        self.assertIn("# PARTIAL:", report.text)
+        self.assertIn("IPv6 unavailable", report.text)
+        self.assertIn("nft: executable not available", report.text)
+
     def test_native_console_parser_supports_help_profiles_and_add_forms(self):
         self.assertEqual(parse_console_command(":srv").kind, "services")
         info = parse_console_command(":INFO Apache Full")

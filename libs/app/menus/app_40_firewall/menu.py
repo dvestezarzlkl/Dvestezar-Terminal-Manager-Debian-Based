@@ -33,6 +33,10 @@ from libs.JBLibs.term import (
     clearRow, en_color, savePos, text_color, text_remove_terminal_ASCII_ESC,
 )
 
+from libs.JBLibs.session_ack import (
+    build_ssh_ack_commands, current_authenticated_user,
+    current_session_info, ssh_ack_remote_command,
+)
 from .ack import is_pending_acknowledged
 from .apply import (
     ApplyPaths,
@@ -41,6 +45,8 @@ from .apply import (
     apply_local_config,
     delete_numbered_ufw_rule,
     diagnose_ufw_port,
+    collect_live_firewall_rules,
+    export_live_firewall_rules,
     disable_ufw,
     inspect_activation_ssh,
     list_numbered_ufw_rules,
@@ -95,7 +101,7 @@ _BEFORE6_RULES = Path("/etc/ufw/before6.rules")
 
 
 class menu(c_menu):
-    _VERSION_ = "0.16.2"
+    _VERSION_ = "0.16.3"
     ESC_is_quit = True
     minMenuWidth = 78
 
@@ -263,6 +269,8 @@ class menu(c_menu):
                 c_menu_title_label(TXT_FW_SECTION_INSPECT),
                 c_menu_item(TXT_FW_INSPECT, "i", self.inspect_rules),
                 c_menu_item(TXT_FW_STATUS, "s", self.inspect_status),
+                c_menu_item(TXT_FW_LIVE_RULES, "f", self.inspect_live_rules),
+                c_menu_item(TXT_FW_EXPORT_LIVE_RULES, "x", self.export_live_rules),
                 c_menu_item(TXT_FW_PREVIEW, "p", self.preview_local_config),
                 c_menu_item(TXT_FW_COMPOSE_PREVIEW, "c", self.preview_composed_policy),
                 c_menu_title_label(TXT_FW_SECTION_IMPORT),
@@ -311,6 +319,8 @@ class menu(c_menu):
             c_menu_title_label(TXT_FW_SECTION_INSPECT),
             c_menu_item(TXT_FW_INSPECT, "i", self.inspect_rules),
             c_menu_item(TXT_FW_STATUS, "s", self.inspect_status),
+            c_menu_item(TXT_FW_LIVE_RULES, "f", self.inspect_live_rules),
+            c_menu_item(TXT_FW_EXPORT_LIVE_RULES, "x", self.export_live_rules),
             c_menu_item(TXT_FW_PREVIEW, "p", self.preview_local_config),
             c_menu_item(
                 text_color(TXT_FW_COMPOSE_PREVIEW, en_color.BRIGHT_CYAN),
@@ -323,7 +333,20 @@ class menu(c_menu):
 
     def _acknowledge_live_apply(self, token: str, expires_at: float) -> bool:
         initial_seconds = max(0, ceil(expires_at - time()))
-        print(TXT_FW_APPLY_ACK.format(token=token, seconds=initial_seconds))
+        username = current_authenticated_user()
+        args = ("sys_apps", "ufw", token)
+        print(TXT_FW_APPLY_ACK.format(
+            ack_command=ssh_ack_remote_command(username or "root", args),
+            seconds=initial_seconds,
+        ))
+        commands = build_ssh_ack_commands(
+            username, args, session=current_session_info(),
+        ) if username else ()
+        if commands:
+            print(TXT_FW_APPLY_ACK_COMMANDS)
+            for label, command in commands:
+                print(f"    {label}: {command}")
+            print()
         last_remaining: int | None = None
         savePos()
         while True:
@@ -1113,6 +1136,28 @@ class menu(c_menu):
         self._print_preview(compiled, result4, result6)
         anyKey()
         return onSelReturn(ok=TXT_FW_PREVIEW_DONE)
+
+    def inspect_live_rules(self, selItem: c_menu_item) -> onSelReturn:
+        snapshot = collect_live_firewall_rules()
+        print(text_remove_terminal_ASCII_ESC(snapshot.text))
+        anyKey()
+        if snapshot.errors:
+            return onSelReturn().errRet(TXT_FW_LIVE_RULES_PARTIAL.format(
+                sources=", ".join(snapshot.errors),
+            ))
+        return onSelReturn().okRet(TXT_FW_LIVE_RULES_DONE)
+
+    def export_live_rules(self, selItem: c_menu_item) -> onSelReturn:
+        try:
+            snapshot = collect_live_firewall_rules()
+            path = export_live_firewall_rules(snapshot)
+        except FirewallApplyError as exc:
+            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
+        if snapshot.errors:
+            return onSelReturn().errRet(TXT_FW_EXPORT_PARTIAL.format(
+                path=path, sources=", ".join(snapshot.errors),
+            ))
+        return onSelReturn().okRet(TXT_FW_EXPORT_DONE.format(path=path))
 
     def inspect_status(self, selItem: c_menu_item) -> onSelReturn:
         status = inspect_ufw_service()

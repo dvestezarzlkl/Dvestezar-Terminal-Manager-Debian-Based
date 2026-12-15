@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## v2.26.5
 
+- UX SSH Manager 1.5.5 / Firewall Manager 0.16.3 / JBLibs 1.2.66: unified fresh SSH ACK one-liners, all usable IPv4/IPv6 addresses, actual ports, profile-specific auth, no multiplexing; remote command exits automatically. Existing rollback and token checks unchanged.
+- ADD Firewall Manager: live IPv4/IPv6 kernel rule report (all iptables tables, counters, optional nft ruleset) and private atomic export /tmp/cur_fw.rules; incomplete sources are explicitly reported. No firewall mutation. Shared list count displays without double parentheses.
 - DEV #3843: shared declarative Hub schema compatibility contract, read-only exact-target Git tree preflight foundation. No scheduler or automatic update activation yet, no DB migration.
 
 ## v2.26.4

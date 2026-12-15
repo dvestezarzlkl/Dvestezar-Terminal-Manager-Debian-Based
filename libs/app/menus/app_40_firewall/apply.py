@@ -8,6 +8,7 @@ from __future__ import annotations
 from libs.app.runtime_lock import touch_runtime_operation
 from libs.JBLibs.ssh_security import get_ssh_ports
 from libs.JBLibs.session_ack import current_session_info
+from libs.JBLibs.managed_fs import ManagedFsError, ensure_managed_file
 
 from collections import Counter
 from dataclasses import asdict, dataclass
@@ -133,6 +134,13 @@ class UfwPortDiagnostics:
     ipv6_rules: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class LiveFirewallRules:
+    """Diagnostic report, not a single iptables-restore input file."""
+    text: str
+    errors: tuple[str, ...] = ()
+
+
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 Acknowledge = Callable[[str, float], bool]
 
@@ -233,6 +241,63 @@ def ufw_version(*, runner: Runner = _run) -> str:
     first_line = output.splitlines()[0].strip()
     match = re.match(r"(?i)^ufw\s+(.+)$", first_line)
     return match.group(1).strip() if match else first_line
+
+
+def collect_live_firewall_rules(*, runner: Runner = _run) -> LiveFirewallRules:
+    """Read kernel rulesets, not the desired firewall.json or disk rules."""
+    sections = [
+        ("ufw status verbose", ("ufw", "status", "verbose")),
+        ("iptables-save -c", ("iptables-save", "-c")),
+        ("ip6tables-save -c", ("ip6tables-save", "-c")),
+    ]
+    if shutil.which("nft"):
+        sections.append(("nft list ruleset", ("nft", "list", "ruleset")))
+    errors: list[str] = []
+    output: list[str] = []
+    for label, argv in sections:
+        output.append(f"# --- {label} ---")
+        try:
+            result = runner([_binary(argv[0]), *argv[1:]], check=True, timeout=30)
+            output.append((result.stdout or "").rstrip() or "# (no output)")
+        except FirewallApplyError as exc:
+            errors.append(label)
+            output.append(f"# ERROR: {exc}")
+        output.append("")
+    if len(sections) == 3:
+        output.append("# nft: executable not available; nft-native tables not inspected.")
+    header = [
+        "# SysApps live firewall diagnostic snapshot",
+        "# Collected: " + datetime.now().astimezone().isoformat(),
+        "# Report only; do not pass the combined report to a restore command.",
+        "# PARTIAL: " + ", ".join(errors) if errors else "# Collected sources: OK",
+        "",
+    ]
+    return LiveFirewallRules("\n".join(header + output) + "\n", tuple(errors))
+
+
+def export_live_firewall_rules(
+    snapshot: LiveFirewallRules,
+    *,
+    path: Path = Path("/tmp/cur_fw.rules"),
+) -> Path:
+    """Atomically publish a private diagnostic report; never follow a link."""
+    try:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            info = None
+        if info is not None and (
+            not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+            or info.st_nlink != 1
+        ):
+            raise FirewallApplyError(f"Unsafe firewall report target: {path}")
+        ensure_managed_file(
+            path, snapshot.text.encode("utf-8"),
+            mode=0o600, uid=os.geteuid(), max_file_bytes=16 * 1024 * 1024,
+        )
+    except (OSError, UnicodeError, ManagedFsError) as exc:
+        raise FirewallApplyError(f"Cannot export firewall report: {exc}") from exc
+    return path
 
 
 def add_native_ufw_rule(
