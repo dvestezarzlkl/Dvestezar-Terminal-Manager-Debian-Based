@@ -25,9 +25,9 @@ from libs.app.network_lists import NetworkListError, normalize_name
 from .policy import FirewallPolicyError, UfwInspection, read_legacy_config
 
 CONFIG_NAME = "firewall.json"
-CONFIG_VERSION = 4
+CONFIG_VERSION = 6
 _LEGACY_CONFIG_VERSION = 1
-_PREVIOUS_CONFIG_VERSIONS = (2, 3)
+_PREVIOUS_CONFIG_VERSIONS = (2, 3, 4, 5)
 _RULE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _SERVER_ID_RE = _RULE_ID_RE
 _IFACE_RE = re.compile(r"^[a-zA-Z0-9_.+-]{1,15}$")
@@ -71,6 +71,9 @@ class FirewallRule:
     ban_to: str = ""
     vpn_server_id: str = ""
     source_lists: tuple[str, ...] = field(default_factory=tuple)
+    destination_lists: tuple[str, ...] = field(default_factory=tuple)
+    source_port_lists: tuple[str, ...] = field(default_factory=tuple)
+    destination_port_lists: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -159,7 +162,7 @@ def normalize_port_spec(value: object, label: str) -> str:
     return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in ranges)
 
 
-def normalize_source_lists(raw: object) -> tuple[str, ...]:
+def _normalize_network_list_refs(raw: object) -> tuple[str, ...]:
     if (
         not isinstance(raw, (list, tuple))
         or len(raw) > _MAX_NODE_RED_SOURCES
@@ -172,6 +175,30 @@ def normalize_source_lists(raw: object) -> tuple[str, ...]:
         raise FirewallConfigError(str(exc)) from exc
     if len(refs) != len(set(refs)):
         raise FirewallConfigError("Duplicate network-list reference.")
+    return refs
+
+
+def normalize_source_lists(raw: object) -> tuple[str, ...]:
+    return _normalize_network_list_refs(raw)
+
+
+def normalize_destination_lists(raw: object) -> tuple[str, ...]:
+    return _normalize_network_list_refs(raw)
+
+
+def normalize_port_list_refs(raw: object) -> tuple[str, ...]:
+    if (
+        not isinstance(raw, (list, tuple))
+        or len(raw) > _MAX_NODE_RED_SOURCES
+        or any(not isinstance(value, str) for value in raw)
+    ):
+        raise FirewallConfigError("Invalid port-list references.")
+    try:
+        refs = tuple(normalize_name(value) for value in raw)
+    except NetworkListError as exc:
+        raise FirewallConfigError(str(exc)) from exc
+    if len(refs) != len(set(refs)):
+        raise FirewallConfigError("Duplicate port-list reference.")
     return refs
 
 
@@ -197,6 +224,18 @@ def normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:
     source_lists = normalize_source_lists(raw.get("source_lists", ()))
     if source_lists and (kind != "standard" or vpn_server_id):
         raise FirewallConfigError("Network-list references require a non-VPN standard rule.")
+    destination_lists = normalize_destination_lists(raw.get("destination_lists", ()))
+    if destination_lists and (kind != "standard" or vpn_server_id):
+        raise FirewallConfigError("Network-list references require a non-VPN standard rule.")
+    source_port_lists = normalize_port_list_refs(raw.get("source_port_lists", ()))
+    destination_port_lists = normalize_port_list_refs(
+        raw.get("destination_port_lists", ())
+    )
+    if (
+        (source_port_lists or destination_port_lists)
+        and (kind != "standard" or vpn_server_id)
+    ):
+        raise FirewallConfigError("Port-list references require a non-VPN standard rule.")
 
     if kind == "vpn_ban":
         if not vpn_server_id:
@@ -235,6 +274,10 @@ def normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:
     destination_invert = raw.get("destination_invert", False)
     if type(destination_invert) is not bool:
         raise FirewallConfigError("destination_invert must be boolean.")
+    if destination_invert and destination_lists:
+        raise FirewallConfigError(
+            "Inverted destination cannot be combined with destination lists."
+        )
     if destination_invert and not destination:
         raise FirewallConfigError("Inverted destination requires a destination.")
     interface = str(raw.get("interface") or "").strip()
@@ -254,7 +297,13 @@ def normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:
         if dst_ports and dst_ports != legacy:
             raise FirewallConfigError("Conflicting legacy and destination ports.")
         dst_ports = legacy
-    if protocol not in {"tcp", "udp"} and (port_from is not None or src_ports or dst_ports):
+    if protocol not in {"tcp", "udp"} and (
+        port_from is not None
+        or src_ports
+        or dst_ports
+        or source_port_lists
+        or destination_port_lists
+    ):
         raise FirewallConfigError("Ports are supported only for TCP/UDP.")
 
     return FirewallRule(
@@ -264,6 +313,9 @@ def normalize_rule(data: Mapping[str, Any] | FirewallRule) -> FirewallRule:
         action=action, protocol=protocol, port_from=None, port_to=None,
         src_ports=src_ports, dst_ports=dst_ports, interface=interface,
         vpn_server_id=vpn_server_id, source_lists=source_lists,
+        destination_lists=destination_lists,
+        source_port_lists=source_port_lists,
+        destination_port_lists=destination_port_lists,
     )
 
 

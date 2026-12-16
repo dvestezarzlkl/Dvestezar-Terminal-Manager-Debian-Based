@@ -38,6 +38,9 @@ class DesiredBlock:
     kind: str
     label: str
     rules: tuple[Rule, ...]
+    # Optional traceability only.  Rule IDs are rendered as comments and are
+    # intentionally excluded from the semantic managed digest.
+    rule_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -190,8 +193,16 @@ def compile_firewall(
 ) -> CompiledFirewall:
     """Compile local desired state into deterministic IPv4/IPv6 managed blocks."""
     cfg = normalize_config(config)
-    if any(rule.enabled and rule.source_lists for rule in cfg.rules):
-        raise FirewallPolicyError("Unresolved firewall network-list source policy.")
+    if any(
+        rule.enabled and (
+            rule.source_lists
+            or rule.destination_lists
+            or rule.source_port_lists
+            or rule.destination_port_lists
+        )
+        for rule in cfg.rules
+    ):
+        raise FirewallPolicyError("Unresolved firewall named-list policy.")
     managed_ids = managed_standard_rule_ids(cfg)
 
     ipv4: list[DesiredBlock] = []
@@ -218,6 +229,8 @@ def compile_firewall(
 
     standard4: list[Rule] = []
     standard6: list[Rule] = []
+    standard4_ids: list[str] = []
+    standard6_ids: list[str] = []
     for rule in cfg.rules:
         if (
             not rule.enabled
@@ -225,17 +238,25 @@ def compile_firewall(
             or rule.rule_id in managed_ids
         ):
             continue
-        standard4.extend(_compile_standard_rule(rule, 4))
-        standard6.extend(_compile_standard_rule(rule, 6))
+        compiled4 = _compile_standard_rule(rule, 4)
+        compiled6 = _compile_standard_rule(rule, 6)
+        standard4.extend(compiled4)
+        standard6.extend(compiled6)
+        standard4_ids.extend([rule.rule_id] * len(compiled4))
+        standard6_ids.extend([rule.rule_id] * len(compiled6))
         if len(standard4) + len(standard6) > _MAX_COMPILED_ACTIONS:
             raise FirewallPolicyError("Firewall policy expands to too many actions.")
 
     ipv4.append(
-        DesiredBlock("standard", STANDARD_NAME, tuple(standard4))
+        DesiredBlock(
+            "standard", STANDARD_NAME, tuple(standard4), tuple(standard4_ids)
+        )
     )
     ipv6 = (
         DesiredBlock("hard_sources", HARD_NAME, hard6),
-        DesiredBlock("standard", STANDARD_NAME, tuple(standard6)),
+        DesiredBlock(
+            "standard", STANDARD_NAME, tuple(standard6), tuple(standard6_ids)
+        ),
     )
 
     return CompiledFirewall(
@@ -252,7 +273,16 @@ def _render_block(block: DesiredBlock) -> list[str]:
         f"# *** BOF {block.label}",
         "# Managed by SysApps Firewall Manager - do not edit inside this block",
     ]
-    lines.extend(" ".join(rule) for rule in block.rules)
+    if block.rule_ids and len(block.rule_ids) != len(block.rules):
+        raise FirewallPolicyError(
+            f"Managed block {block.label} has mismatched rule ID metadata."
+        )
+    if block.rule_ids:
+        for rule_id, rule in zip(block.rule_ids, block.rules):
+            lines.append(f"# SysApps rule-id: {rule_id}")
+            lines.append(" ".join(rule))
+    else:
+        lines.extend(" ".join(rule) for rule in block.rules)
     lines.append(f"# *** EOF {block.label}")
     return lines
 

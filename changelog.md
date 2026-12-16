@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.26.12-rc.1
+
+- Firewall Manager: standardní pravidlo nyní podporuje pojmenované cílové síťové seznamy vedle zdrojových seznamů. Efektivní konfigurace vytváří pouze stejno-rodinné IPv4/IPv6 kombinace, zachovává původní ID prvního rozvinutého pravidla a další ID generuje deterministicky; invertovaný cíl zůstává záměrně nepodporovaný.
+- Firewall Manager: zdrojové i cílové porty mají vlastní návratné submenu s předdefinovanými skupinami (`http`, `https`, `mssql`, `mysql`, `smtp`, `rdp`, `imap`, `imaps`, `pop3`, `pops`, `ovpn`, `mqtt`, `mqtts`, `ssh_cfg`, `ssh_default`, `ftp` a další), přímým zadáním a lokálním katalogem vlastních pojmenovaných skupin.
+- `ssh_cfg` čte porty pouze z efektivní konfigurace `sshd -T`; nevyřešený nebo neplatný odkaz se odmítne před Preview/Apply. Hub dostává až konkrétní materializovaná pravidla a disabled nevyřešené odkazy zůstávají lokální.
+- Firewall Manager 0.16.4; automatické ani vzdálené UFW Apply se nemění. RC zůstává opt-in pro unattended instalaci do dokončení testu.
+
 ## v2.26.11
 
 - CLI vstup je oddělený do launcheru a lehkého bootstrap modulu, takže `-v`/`--version`, `-h`/`--help` a `--update` fungují bez menu a změna neblokuje unattended update starších instalací přes chráněný `venv_run.py`.

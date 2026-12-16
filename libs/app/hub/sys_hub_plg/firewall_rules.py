@@ -36,7 +36,12 @@ def hub_collect(context: HubContext) -> HubProviderSnapshot:
         )
         # The existing concrete-rule dataset cannot represent disabled
         # unresolved references; keep their desired definition on the host.
-        for rule in cfg.rules if not rule.source_lists
+        for rule in cfg.rules if not (
+            rule.source_lists
+            or rule.destination_lists
+            or rule.source_port_lists
+            or rule.destination_port_lists
+        )
     )
     return HubProviderSnapshot(
         source_key=HUB_PROVIDER_KEY,

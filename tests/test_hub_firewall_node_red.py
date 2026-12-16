@@ -35,7 +35,7 @@ class FirewallNodeRedAccessTests(unittest.TestCase):
             "vpn_servers": [],
             "rules": [],
         })
-        self.assertEqual(cfg.version, 4)
+        self.assertEqual(cfg.version, 6)
         self.assertEqual(cfg.node_red_access, ())
 
     def test_v3_direct_bindings_migrate_without_references(self):
@@ -47,7 +47,7 @@ class FirewallNodeRedAccessTests(unittest.TestCase):
                 "sources": ["192.0.2.10"],
             }],
         })
-        self.assertEqual(cfg.version, 4)
+        self.assertEqual(cfg.version, 6)
         self.assertEqual(cfg.node_red_access[0].sources, ("192.0.2.10/32",))
         self.assertEqual(cfg.node_red_access[0].source_lists, ())
 
