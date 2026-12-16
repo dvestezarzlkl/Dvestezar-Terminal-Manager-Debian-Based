@@ -1,15 +1,19 @@
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stdout
+import io
+import os
 from pathlib import Path
+import shutil
 import stat
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from libs.app.self_updater import (
     ApplicationUpdater, ReleaseTarget, UpdateReport,
-    UPDATE_CHANNEL_PRERELEASE,
+    UPDATE_CHANNEL_MAIN, UPDATE_CHANNEL_PRERELEASE,
 )
 
 
@@ -29,6 +33,27 @@ class SelfUpdaterTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
+
+    def _local_git(self, cwd: Path, *args: str, check: bool = True) -> str:
+        env = os.environ.copy()
+        env.update({
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+        })
+        result = subprocess.run(
+            ["git", *args],
+            cwd=str(cwd),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        if check and result.returncode != 0:
+            self.fail(
+                f"git {' '.join(args)} failed in {cwd}:\n{result.stdout}"
+            )
+        return result.stdout.strip()
 
     def test_failed_pending_marker_clear_preserves_changed_result(self) -> None:
         from libs.app import scheduler_state
@@ -428,6 +453,267 @@ class SelfUpdaterTests(unittest.TestCase):
 
         self.assertEqual(run_live.call_count, 2)
         self.assertIn("not an ancestor", self.updater.report.error or "")
+
+    def test_real_git_remote_origin_gate_with_local_bare_remote(self) -> None:
+        if os.name == "nt":
+            self.skipTest(
+                "local Git remote transport requires the POSIX/CI Git runtime "
+                "in this environment"
+            )
+        if shutil.which("git") is None:
+            self.skipTest("git executable is required for the local remote test")
+
+        def commit_repo(repo: Path, message: str) -> str:
+            self._local_git(repo, "add", "-A")
+            self._local_git(
+                repo,
+                "-c",
+                "user.name=SysApps real-git test",
+                "-c",
+                "user.email=sysapps-real-git@example.invalid",
+                "commit",
+                "-m",
+                message,
+            )
+            return self._local_git(repo, "rev-parse", "HEAD")
+
+        def make_fixture() -> tuple[tempfile.TemporaryDirectory, Path, str]:
+            temp = tempfile.TemporaryDirectory()
+            root = Path(temp.name)
+            seed = root / "seed"
+            library = root / "library"
+            seed.mkdir()
+            library.mkdir()
+
+            self._local_git(seed, "init")
+            self._local_git(seed, "checkout", "-b", "main")
+            self._local_git(library, "init")
+            self._local_git(library, "checkout", "-b", "main")
+            (library / "library.txt").write_text("test library\n", encoding="utf-8")
+            library_sha = commit_repo(library, "library base")
+
+            (seed / "release.json").write_text(
+                '{"format":1,"version":"2.24.0"}\n',
+                encoding="utf-8",
+            )
+            (seed / "base.txt").write_text("base\n", encoding="utf-8")
+            (seed / ".gitmodules").write_text(
+                "[submodule \"libs/JBLibs\"]\n"
+                "\tpath = libs/JBLibs\n"
+                f"\turl = {library.as_uri()}\n",
+                encoding="utf-8",
+            )
+            self._local_git(seed, "add", ".gitmodules", "release.json", "base.txt")
+            self._local_git(
+                seed,
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"160000,{library_sha},libs/JBLibs",
+            )
+            base_sha = commit_repo(seed, "base")
+            return temp, seed, base_sha
+
+        def finalize_fixture(
+            temp: tempfile.TemporaryDirectory,
+            seed: Path,
+            base_sha: str,
+        ) -> tuple[Path, Path]:
+            root = Path(temp.name)
+            remote = root / "remote.git"
+            self._local_git(root, "clone", "--bare", str(seed), str(remote))
+            scratch = root / "scratch"
+            self._local_git(
+                root,
+                "clone",
+                "--branch",
+                "main",
+                remote.as_uri(),
+                str(scratch),
+            )
+            self._local_git(scratch, "checkout", "--detach", base_sha)
+            return remote, scratch
+
+        def release_commit(seed: Path, version: str, marker: str) -> str:
+            (seed / "release.json").write_text(
+                f'{{"format":1,"version":"{version}"}}\n',
+                encoding="utf-8",
+            )
+            (seed / f"{marker}.txt").write_text(f"{marker}\n", encoding="utf-8")
+            return commit_repo(seed, f"release {version}")
+
+        def add_main_release(seed: Path, version: str) -> tuple[str, str]:
+            self._local_git(seed, "checkout", "main")
+            sha = release_commit(seed, version, "stable")
+            tag = f"sys-apps-v{version}"
+            self._local_git(seed, "tag", tag)
+            return sha, tag
+
+        def add_rc_release(seed: Path, base_sha: str, version: str) -> tuple[str, str]:
+            self._local_git(seed, "checkout", "-b", "prerelease", base_sha)
+            sha = release_commit(seed, version, "candidate")
+            tag = f"sys-apps-v{version}"
+            self._local_git(seed, "tag", tag)
+            return sha, tag
+
+        def assert_valid_update(
+            scratch: Path,
+            channel: str,
+            version: str,
+            tag: str,
+        ) -> None:
+            updater = ApplicationUpdater(scratch, channel=channel)
+            with redirect_stdout(io.StringIO()):
+                self.assertTrue(
+                    updater._update_main_repository(),
+                    updater.report.error or "real Git update failed",
+                )
+            self.assertEqual(
+                self._local_git(scratch, "rev-parse", "HEAD"),
+                self._local_git(scratch, "rev-parse", f"refs/tags/{tag}^{{commit}}"),
+            )
+            self.assertEqual(
+                (scratch / "release.json").read_text(encoding="utf-8"),
+                f'{{"format":1,"version":"{version}"}}\n',
+            )
+            self.assertEqual(
+                self._local_git(
+                    scratch,
+                    "status",
+                    "--porcelain",
+                    "--untracked-files=all",
+                    "--ignore-submodules=all",
+                ),
+                "",
+            )
+
+        def selected_target(scratch: Path, channel: str) -> ReleaseTarget:
+            probe = ApplicationUpdater(scratch, channel=channel)
+            code, output, _remote_head, target = probe._query_remote_release(timeout=15)
+            self.assertEqual(code, 0, output)
+            self.assertIsNotNone(target)
+            return target
+
+        def assert_rejected(
+            scratch: Path,
+            channel: str,
+            expected_error: str,
+        ) -> None:
+            target = selected_target(scratch, channel)
+            before_head = self._local_git(scratch, "rev-parse", "HEAD")
+            before_gitlink = self._local_git(scratch, "ls-tree", "HEAD", "libs/JBLibs")
+            before_status = self._local_git(
+                scratch,
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--ignore-submodules=all",
+            )
+            before_release = (scratch / "release.json").read_text(encoding="utf-8")
+            pending_marker = Path("/etc/jb_sys_apps/scheduled_update_pending.json")
+            before_pending = (
+                pending_marker.read_bytes() if pending_marker.exists() else None
+            )
+            updater = ApplicationUpdater(
+                scratch,
+                scheduled_target=target,
+                channel=channel,
+            )
+            with redirect_stdout(io.StringIO()):
+                self.assertFalse(updater._update_main_repository())
+
+            self.assertEqual(self._local_git(scratch, "rev-parse", "HEAD"), before_head)
+            self.assertEqual(
+                self._local_git(scratch, "ls-tree", "HEAD", "libs/JBLibs"),
+                before_gitlink,
+            )
+            self.assertEqual(
+                self._local_git(
+                    scratch,
+                    "status",
+                    "--porcelain",
+                    "--untracked-files=all",
+                    "--ignore-submodules=all",
+                ),
+                before_status,
+            )
+            self.assertEqual(
+                (scratch / "release.json").read_text(encoding="utf-8"),
+                before_release,
+            )
+            self.assertEqual(
+                pending_marker.read_bytes() if pending_marker.exists() else None,
+                before_pending,
+            )
+            self.assertIn(expected_error, updater.report.error or "")
+
+        with self.subTest("stable tag from main"):
+            temp, seed, base_sha = make_fixture()
+            try:
+                _sha, tag = add_main_release(seed, "2.25.0")
+                _remote, scratch = finalize_fixture(temp, seed, base_sha)
+                assert_valid_update(scratch, UPDATE_CHANNEL_MAIN, "2.25.0", tag)
+            finally:
+                temp.cleanup()
+
+        with self.subTest("RC tag from prerelease"):
+            temp, seed, base_sha = make_fixture()
+            try:
+                _sha, tag = add_rc_release(seed, base_sha, "2.25.0-rc.1")
+                _remote, scratch = finalize_fixture(temp, seed, base_sha)
+                assert_valid_update(
+                    scratch,
+                    UPDATE_CHANNEL_PRERELEASE,
+                    "2.25.0-rc.1",
+                    tag,
+                )
+            finally:
+                temp.cleanup()
+
+        with self.subTest("stable fallback from prerelease channel"):
+            temp, seed, base_sha = make_fixture()
+            try:
+                _sha, stable_tag = add_main_release(seed, "2.26.0")
+                add_rc_release(seed, base_sha, "2.26.0-rc.1")
+                _remote, scratch = finalize_fixture(temp, seed, base_sha)
+                assert_valid_update(
+                    scratch,
+                    UPDATE_CHANNEL_PRERELEASE,
+                    "2.26.0",
+                    stable_tag,
+                )
+            finally:
+                temp.cleanup()
+
+        with self.subTest("stable tag outside main with fast-forwardable local base"):
+            temp, seed, base_sha = make_fixture()
+            try:
+                self._local_git(seed, "checkout", "-b", "legacy", base_sha)
+                _legacy_sha = release_commit(seed, "2.27.0", "legacy")
+                legacy_tag = "sys-apps-v2.27.0"
+                self._local_git(seed, "tag", legacy_tag)
+                self._local_git(seed, "checkout", "main")
+                (seed / "main-only.txt").write_text("main\n", encoding="utf-8")
+                commit_repo(seed, "main moved independently")
+                _remote, scratch = finalize_fixture(temp, seed, base_sha)
+                assert_rejected(scratch, UPDATE_CHANNEL_MAIN, "not an ancestor")
+            finally:
+                temp.cleanup()
+
+        with self.subTest("missing approved branch"):
+            temp, seed, base_sha = make_fixture()
+            try:
+                _sha, tag = add_main_release(seed, "2.28.0")
+                remote, scratch = finalize_fixture(temp, seed, base_sha)
+                self._local_git(remote, "update-ref", "-d", "refs/heads/main")
+                self.assertTrue(tag.startswith("sys-apps-v2.28.0"))
+                assert_rejected(
+                    scratch,
+                    UPDATE_CHANNEL_MAIN,
+                    "did not return both approved branch",
+                )
+            finally:
+                temp.cleanup()
 
     def test_main_channel_can_promote_an_installed_rc_to_stable(self) -> None:
         (self.root / "release.json").write_text(
