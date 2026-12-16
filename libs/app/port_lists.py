@@ -78,6 +78,18 @@ def _terms(raw_values: object, label: str) -> tuple[str, ...]:
     return tuple(normalized.split(","))
 
 
+def _validate_non_overlapping_terms(terms: list[str]) -> None:
+    intervals: list[tuple[int, int]] = []
+    for term in terms:
+        first, separator, last = term.partition("-")
+        intervals.append((int(first), int(last) if separator else int(first)))
+    intervals.sort()
+    if any(first <= previous_last for (_, previous_last), (first, _) in zip(
+        intervals, intervals[1:]
+    )):
+        raise PortListError("Resolved port groups contain overlapping ranges.")
+
+
 _BUILTIN_PORT_LISTS: dict[str, tuple[str, ...]] = {
     "http": ("80",),
     "https": ("443",),
@@ -172,6 +184,7 @@ class PortLists:
 
         if len(values) > _MAX_TERMS:
             raise PortListError("Too many resolved port terms.")
+        _validate_non_overlapping_terms(values)
         return tuple(values)
 
     def resolve_restricted(

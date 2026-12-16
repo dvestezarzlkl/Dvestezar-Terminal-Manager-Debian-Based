@@ -120,7 +120,9 @@ def _rule_context(rule: FirewallRule) -> dict[str, str]:
         ),
         TXT_FW_EDITOR_DEST_LIST_ITEM: _destination_lists_label(rule),
         TXT_FW_EDITOR_DEST_MODE_ITEM: (
-            TXT_FW_EDITOR_DEST_INVERT
+            TXT_FW_EDITOR_DEST_LIST_MODE
+            if rule.destination_lists
+            else TXT_FW_EDITOR_DEST_INVERT
             if rule.destination_invert
             else TXT_FW_EDITOR_DEST_NORMAL
             if rule.destination
@@ -304,13 +306,13 @@ class FirewallRuleEditorMenu(c_menu):
                 self.edit_destination_mode,
                 enabled=destination_enabled and not self.draft.destination_lists,
                 atRight=(
-                    TXT_FW_EDITOR_DEST_INVERT
+                    TXT_FW_EDITOR_DEST_LIST_MODE
+                    if self.draft.destination_lists
+                    else TXT_FW_EDITOR_DEST_INVERT
                     if self.draft.destination_invert
                     else TXT_FW_EDITOR_DEST_NORMAL
-                    if not self.draft.destination_lists
-                    else TXT_FW_EDITOR_DEST_LIST_ITEM
                 )
-                if destination_enabled and not self.draft.destination_lists
+                if destination_enabled
                 else TXT_FW_EDITOR_NOT_APPLICABLE,
             ),
             c_menu_item(

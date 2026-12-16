@@ -37,6 +37,8 @@ class FirewallPortListTests(unittest.TestCase):
             catalog.resolve(("ssh_cfg",), ssh_ports=(2222, 2200)),
             ("2222", "2200"),
         )
+        with self.assertRaises(PortListError):
+            PortLists({"wide": ("80-90",)}).resolve(("http", "wide"))
 
     def test_custom_catalog_cannot_override_builtin_name(self):
         with self.assertRaises(PortListError):
