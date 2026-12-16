@@ -46,11 +46,16 @@ from .menu_helpers import (
 )
 from .menu_vpn import VpnServersMenu
 
+
 def _source_label(rule: FirewallRule) -> str:
     return ", ".join((
         *((rule.source,) if rule.source else ()),
         *(f"@{name}" for name in rule.source_lists),
     )) or "*"
+
+
+def _source_lists_label(rule: FirewallRule) -> str:
+    return ", ".join(f"@{name}" for name in rule.source_lists) or "*"
 
 
 def _rule_label(rule: FirewallRule, cfg: FirewallConfig) -> str:
@@ -82,17 +87,30 @@ def _rule_label(rule: FirewallRule, cfg: FirewallConfig) -> str:
 
 
 def _rule_context(rule: FirewallRule) -> dict[str, str]:
+    destination = rule.destination or "*"
     return {
-        TXT_FW_EDITOR_NAME.rstrip(":"): rule.name,
-        TXT_FW_EDITOR_DIRECTION: color_direction(rule.direction),
-        TXT_FW_EDITOR_ACTION: color_action(rule.action),
-        TXT_FW_EDITOR_PROTOCOL: color_protocol(rule.protocol),
-        TXT_FW_EDITOR_SOURCE_OPTIONAL.rstrip(":"): _source_label(rule),
-        TXT_FW_EDITOR_DEST_OPTIONAL.rstrip(":"):
-            ("!" if rule.destination_invert else "") + (rule.destination or "*"),
-        TXT_FW_EDITOR_SRC_PORTS: rule.src_ports or "*",
-        TXT_FW_EDITOR_DST_PORTS: rule.dst_ports or "*",
-        TXT_FW_EDITOR_INTERFACE_OPTIONAL.rstrip(":"): rule.interface or "*",
+        TXT_FW_EDITOR_NAME_ITEM: rule.name or "*",
+        TXT_FW_EDITOR_ENABLED_ITEM: (
+            TXT_FW_EDITOR_ENABLED if rule.enabled else TXT_FW_EDITOR_DISABLED
+        ),
+        TXT_FW_EDITOR_CHAIN_ITEM: color_direction(rule.direction),
+        TXT_FW_EDITOR_ACTION_ITEM: color_action(rule.action),
+        TXT_FW_EDITOR_PROTOCOL_ITEM: color_protocol(rule.protocol),
+        TXT_FW_EDITOR_FROM_ADDR_ITEM: rule.source or "*",
+        TXT_FW_EDITOR_SOURCE_LIST_ITEM: _source_lists_label(rule),
+        TXT_FW_EDITOR_FROM_PORT_ITEM: rule.src_ports or "*",
+        TXT_FW_EDITOR_TO_ADDR_ITEM: (
+            ("!" if rule.destination_invert else "") + destination
+        ),
+        TXT_FW_EDITOR_DEST_MODE_ITEM: (
+            TXT_FW_EDITOR_DEST_INVERT
+            if rule.destination_invert
+            else TXT_FW_EDITOR_DEST_NORMAL
+            if rule.destination
+            else "*"
+        ),
+        TXT_FW_EDITOR_TO_PORT_ITEM: rule.dst_ports or "*",
+        TXT_FW_EDITOR_INTERFACE_ITEM: rule.interface or "*",
     }
 
 
@@ -102,6 +120,448 @@ def _confirm_rule(rule: FirewallRule, width: int) -> bool:
         render_progress(TXT_FW_STANDARD_FORM, _rule_context(rule), width),
     )
     return confirm(TXT_FW_EDITOR_CONFIRM_SAVE, minMessageWidth=width)
+
+
+class FirewallRuleEditorMenu(c_menu):
+    """Revisitable editor for one standard rule.
+
+    The editor owns only an in-memory draft.  ``result`` is populated after
+    explicit Save and is consumed by the parent rules menu, which performs the
+    desired-state write and Hub synchronization.
+    """
+
+    ESC_is_quit = True
+    minMenuWidth = 78
+
+    def __init__(
+        self,
+        current: FirewallRule | None = None,
+        *,
+        minMenuWidth: int = 78,
+    ) -> None:
+        super().__init__(
+            minMenuWidth=minMenuWidth,
+            title=TXT_FW_STANDARD_FORM,
+        )
+        self._editing_existing = current is not None
+        self.draft = (
+            replace(current)
+            if current is not None
+            else FirewallRule(new_rule_id(), "standard")
+        )
+        self.result: FirewallRule | None = None
+        self._tested = False
+
+    def _context(self) -> dict[str, str]:
+        return _rule_context(self.draft)
+
+    def _display(self, value: object) -> str:
+        return str(value) if value not in (None, "") else "*"
+
+    def _ports_enabled(self) -> bool:
+        return self.draft.protocol in {"tcp", "udp"}
+
+    def _test_status(self) -> str:
+        return (
+            TXT_FW_EDITOR_TEST_VALID
+            if self._tested
+            else TXT_FW_EDITOR_TEST_NOT_RUN
+        )
+
+    def _update(self, **changes: object) -> onSelReturn:
+        self.draft = replace(self.draft, **changes)
+        self._tested = False
+        return onSelReturn()
+
+    def onShowMenu(self) -> None:
+        self.subTitle = c_menu_block_items([
+            (
+                TXT_FW_EDITOR_MODE,
+                TXT_FW_EDITOR_MODE_EDIT
+                if self._editing_existing
+                else TXT_FW_EDITOR_MODE_NEW,
+            ),
+            (TXT_FW_EDITOR_RULE_ID, self.draft.rule_id),
+            (TXT_FW_EDITOR_TEST_STATUS, self._test_status()),
+        ])
+
+        ports_enabled = self._ports_enabled()
+        source_lists_enabled = not bool(self.draft.vpn_server_id)
+        destination_enabled = bool(self.draft.destination)
+        self.menu = [
+            c_menu_item(
+                TXT_FW_EDITOR_NAME_ITEM,
+                "n",
+                self.edit_name,
+                atRight=self._display(self.draft.name),
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_ENABLED_ITEM,
+                "e",
+                self.edit_enabled,
+                atRight=(
+                    TXT_FW_EDITOR_ENABLED
+                    if self.draft.enabled
+                    else TXT_FW_EDITOR_DISABLED
+                ),
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_CHAIN_ITEM,
+                "c",
+                self.edit_direction,
+                atRight=color_direction(self.draft.direction),
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_ACTION_ITEM,
+                "a",
+                self.edit_action,
+                atRight=color_action(self.draft.action),
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_PROTOCOL_ITEM,
+                "p",
+                self.edit_protocol,
+                atRight=color_protocol(self.draft.protocol),
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_FROM_ADDR_ITEM,
+                "f",
+                self.edit_source,
+                atRight=self._display(self.draft.source),
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_SOURCE_LIST_ITEM,
+                "l",
+                self.edit_source_lists,
+                enabled=source_lists_enabled,
+                atRight=(
+                    _source_lists_label(self.draft)
+                    if source_lists_enabled
+                    else TXT_FW_EDITOR_NOT_APPLICABLE
+                ),
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_FROM_PORT_ITEM,
+                "r",
+                self.edit_source_ports,
+                enabled=ports_enabled,
+                atRight=(
+                    self._display(self.draft.src_ports)
+                    if ports_enabled
+                    else TXT_FW_EDITOR_NOT_APPLICABLE
+                ),
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_TO_ADDR_ITEM,
+                "t",
+                self.edit_destination,
+                atRight=(
+                    ("!" if self.draft.destination_invert else "")
+                    + self._display(self.draft.destination)
+                ),
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_DEST_MODE_ITEM,
+                "m",
+                self.edit_destination_mode,
+                enabled=destination_enabled,
+                atRight=(
+                    TXT_FW_EDITOR_DEST_INVERT
+                    if self.draft.destination_invert
+                    else TXT_FW_EDITOR_DEST_NORMAL
+                )
+                if destination_enabled
+                else TXT_FW_EDITOR_NOT_APPLICABLE,
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_TO_PORT_ITEM,
+                "o",
+                self.edit_destination_ports,
+                enabled=ports_enabled,
+                atRight=(
+                    self._display(self.draft.dst_ports)
+                    if ports_enabled
+                    else TXT_FW_EDITOR_NOT_APPLICABLE
+                ),
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_INTERFACE_ITEM,
+                "i",
+                self.edit_interface,
+                atRight=self._display(self.draft.interface),
+            ),
+            c_menu_title_label(TXT_FW_EDITOR_OPERATIONS),
+            c_menu_item(
+                TXT_FW_EDITOR_TEST,
+                "v",
+                self.test_rule,
+                atRight=self._test_status(),
+            ),
+            c_menu_item(
+                TXT_FW_EDITOR_SAVE,
+                "s",
+                self.save_rule,
+            ),
+        ]
+
+    def edit_name(self, _item: c_menu_item) -> onSelReturn:
+        value = prompt(
+            TXT_FW_EDITOR_NAME,
+            width=self.minMenuWidth,
+            current=self.draft.name,
+            required=True,
+            max_len=255,
+            title=TXT_FW_STANDARD_FORM,
+            context=self._context(),
+        )
+        return self._update(name=value) if value is not None else onSelReturn()
+
+    def edit_enabled(self, _item: c_menu_item) -> onSelReturn:
+        value = pick(
+            TXT_FW_EDITOR_ENABLED_PROMPT,
+            [
+                ("y", TXT_FW_EDITOR_ENABLED, True),
+                ("n", TXT_FW_EDITOR_DISABLED, False),
+            ],
+            self.minMenuWidth,
+            title=TXT_FW_STANDARD_FORM,
+            context=self._context(),
+        )
+        return self._update(enabled=value) if value is not None else onSelReturn()
+
+    def edit_direction(self, _item: c_menu_item) -> onSelReturn:
+        value = pick(
+            TXT_FW_EDITOR_DIRECTION,
+            [
+                ("i", text_color(TXT_FW_EDITOR_DIR_INPUT, en_color.RED), "input"),
+                (
+                    "f",
+                    text_color(TXT_FW_EDITOR_DIR_FORWARD, en_color.YELLOW),
+                    "forward",
+                ),
+                ("o", text_color(TXT_FW_EDITOR_DIR_OUTPUT, en_color.GREEN), "output"),
+            ],
+            self.minMenuWidth,
+            title=TXT_FW_STANDARD_FORM,
+            context=self._context(),
+        )
+        return self._update(direction=value) if value is not None else onSelReturn()
+
+    def edit_action(self, _item: c_menu_item) -> onSelReturn:
+        value = pick(
+            TXT_FW_EDITOR_ACTION,
+            [
+                ("a", text_color(TXT_FW_EDITOR_ACTION_ALLOW, en_color.GREEN), "allow"),
+                ("d", text_color(TXT_FW_EDITOR_ACTION_DENY, en_color.YELLOW), "deny"),
+                ("r", text_color(TXT_FW_EDITOR_ACTION_REJECT, en_color.RED), "reject"),
+            ],
+            self.minMenuWidth,
+            title=TXT_FW_STANDARD_FORM,
+            context=self._context(),
+        )
+        return self._update(action=value) if value is not None else onSelReturn()
+
+    def edit_protocol(self, _item: c_menu_item) -> onSelReturn:
+        value = pick(
+            TXT_FW_EDITOR_PROTOCOL,
+            [
+                ("a", TXT_FW_EDITOR_PROTO_ANY, "any"),
+                ("t", color_protocol("tcp"), "tcp"),
+                ("u", color_protocol("udp"), "udp"),
+                ("i", "ICMP", "icmp"),
+            ],
+            self.minMenuWidth,
+            title=TXT_FW_STANDARD_FORM,
+            context=self._context(),
+        )
+        if value is None:
+            return onSelReturn()
+        if value not in {"tcp", "udp"}:
+            return self._update(protocol=value, src_ports="", dst_ports="")
+        return self._update(protocol=value)
+
+    def edit_source(self, _item: c_menu_item) -> onSelReturn:
+        value = prompt(
+            TXT_FW_EDITOR_SOURCE_OPTIONAL,
+            width=self.minMenuWidth,
+            current=self.draft.source,
+            required=False,
+            max_len=64,
+            title=TXT_FW_STANDARD_FORM,
+            context=self._context(),
+        )
+        return self._update(source=value) if value is not None else onSelReturn()
+
+    def _choose_source_lists(
+        self,
+        current: tuple[str, ...],
+    ) -> tuple[str, ...] | None:
+        try:
+            catalog = load_network_lists()
+        except NetworkListError as exc:
+            raise FirewallConfigError(str(exc)) from exc
+
+        selected = set(current)
+        available = sorted(set(catalog.lists) | selected)
+        while True:
+            options = [
+                (
+                    str(index),
+                    f"[{'x' if name in selected else ' '}] {name}",
+                    ("toggle", name),
+                )
+                for index, name in enumerate(available, 1)
+            ]
+            options.extend([
+                ("s", TXT_FW_EDITOR_LIST_SAVE, ("save", "")),
+                ("c", TXT_FW_EDITOR_LIST_CLEAR, ("clear", "")),
+            ])
+            choice = pick(
+                TXT_FW_EDITOR_SOURCE_LISTS,
+                options,
+                self.minMenuWidth,
+                title=TXT_FW_STANDARD_FORM,
+                context=self._context(),
+            )
+            if choice is None:
+                return None
+            action, name = choice
+            if action == "save":
+                retained = tuple(name for name in current if name in selected)
+                return (*retained, *sorted(selected - set(retained)))
+            if action == "clear":
+                selected.clear()
+            elif name in selected:
+                selected.remove(name)
+            else:
+                selected.add(name)
+
+    def edit_source_lists(self, _item: c_menu_item) -> onSelReturn:
+        if self.draft.vpn_server_id:
+            return onSelReturn().errRet(TXT_FW_EDITOR_NOT_APPLICABLE)
+        try:
+            value = self._choose_source_lists(self.draft.source_lists)
+        except (FirewallConfigError, OSError) as exc:
+            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
+        return self._update(source_lists=value) if value is not None else onSelReturn()
+
+    def edit_source_ports(self, _item: c_menu_item) -> onSelReturn:
+        if not self._ports_enabled():
+            return onSelReturn().errRet(TXT_FW_EDITOR_PORTS_NOT_APPLICABLE)
+        value = prompt(
+            TXT_FW_EDITOR_SRC_PORTS,
+            width=self.minMenuWidth,
+            current=self.draft.src_ports,
+            rgx=_PORT_INPUT_RE,
+            max_len=1024,
+            title=TXT_FW_STANDARD_FORM,
+            context=self._context(),
+        )
+        if value is None:
+            return onSelReturn()
+        try:
+            value = normalize_port_spec(value, "source ports")
+        except FirewallConfigError as exc:
+            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
+        return self._update(src_ports=value)
+
+    def edit_destination(self, _item: c_menu_item) -> onSelReturn:
+        value = prompt(
+            TXT_FW_EDITOR_DEST_OPTIONAL,
+            width=self.minMenuWidth,
+            current=self.draft.destination,
+            required=False,
+            max_len=64,
+            title=TXT_FW_STANDARD_FORM,
+            context=self._context(),
+        )
+        if value is None:
+            return onSelReturn()
+        return self._update(
+            destination=value,
+            destination_invert=(self.draft.destination_invert if value else False),
+        )
+
+    def edit_destination_mode(self, _item: c_menu_item) -> onSelReturn:
+        if not self.draft.destination:
+            return onSelReturn().errRet(TXT_FW_EDITOR_DEST_MODE_NOT_APPLICABLE)
+        value = pick(
+            TXT_FW_EDITOR_DEST_MODE,
+            [
+                ("n", TXT_FW_EDITOR_DEST_NORMAL, False),
+                ("x", TXT_FW_EDITOR_DEST_INVERT, True),
+            ],
+            self.minMenuWidth,
+            title=TXT_FW_STANDARD_FORM,
+            context=self._context(),
+        )
+        return (
+            self._update(destination_invert=bool(value))
+            if value is not None
+            else onSelReturn()
+        )
+
+    def edit_destination_ports(self, _item: c_menu_item) -> onSelReturn:
+        if not self._ports_enabled():
+            return onSelReturn().errRet(TXT_FW_EDITOR_PORTS_NOT_APPLICABLE)
+        value = prompt(
+            TXT_FW_EDITOR_DST_PORTS,
+            width=self.minMenuWidth,
+            current=self.draft.dst_ports,
+            rgx=_PORT_INPUT_RE,
+            max_len=1024,
+            title=TXT_FW_STANDARD_FORM,
+            context=self._context(),
+        )
+        if value is None:
+            return onSelReturn()
+        try:
+            value = normalize_port_spec(value, "destination ports")
+        except FirewallConfigError as exc:
+            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
+        return self._update(dst_ports=value)
+
+    def edit_interface(self, _item: c_menu_item) -> onSelReturn:
+        value = pick_interface(
+            width=self.minMenuWidth,
+            context=self._context(),
+            current=self.draft.interface,
+            allow_any=True,
+            title=TXT_FW_STANDARD_FORM,
+        )
+        return self._update(interface=value) if value is not None else onSelReturn()
+
+    def _validate(self) -> FirewallRule:
+        rule = normalize_rule(self.draft)
+        # Resolve the candidate read-only.  An explicitly disabled rule is
+        # still checked with enabled=True when it references a shared list,
+        # preserving the existing editor's fail-closed validation.
+        candidate = replace(rule, enabled=True) if rule.source_lists else rule
+        resolve_local_firewall_config(FirewallConfig(rules=(candidate,)))
+        self.draft = rule
+        return rule
+
+    def test_rule(self, _item: c_menu_item) -> onSelReturn:
+        try:
+            self._validate()
+        except (FirewallConfigError, OSError) as exc:
+            self._tested = False
+            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
+        self._tested = True
+        return onSelReturn(ok=TXT_FW_EDITOR_TEST_OK)
+
+    def save_rule(self, _item: c_menu_item) -> onSelReturn:
+        try:
+            rule = self._validate()
+        except (FirewallConfigError, OSError) as exc:
+            self._tested = False
+            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
+        if not _confirm_rule(rule, self.minMenuWidth):
+            return onSelReturn().errRet(TXT_FW_CANCELLED)
+        self._tested = True
+        self.result = rule
+        return onSelReturn(endMenu=True)
+
 
 class FirewallRulesMenu(c_menu):
     ESC_is_quit = True
@@ -173,8 +633,6 @@ class FirewallRulesMenu(c_menu):
         rule = self._edit_standard(None)
         if rule is None:
             return onSelReturn().errRet(TXT_FW_CANCELLED)
-        if not _confirm_rule(rule, self.minMenuWidth):
-            return onSelReturn().errRet(TXT_FW_CANCELLED)
         try:
             return self._save(append_rule(cfg, rule))
         except FirewallConfigError as exc:
@@ -225,257 +683,15 @@ class FirewallRulesMenu(c_menu):
         edited = self._edit_standard(rule)
         if edited is None:
             return onSelReturn().errRet(TXT_FW_CANCELLED)
-        if not _confirm_rule(edited, self.minMenuWidth):
-            return onSelReturn().errRet(TXT_FW_CANCELLED)
         try:
             return self._save(replace_rule(cfg, edited))
         except FirewallConfigError as exc:
             return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
 
-    def _edit_source_lists(
-        self, current: tuple[str, ...], context: dict[str, str],
-    ) -> tuple[str, ...] | None:
-        """Use the existing JBLibs-backed form picker, never a second editor."""
-        selected = set(current)
-        try:
-            catalog = load_network_lists()
-        except NetworkListError as exc:
-            self.msg = TXT_FW_FAIL.format(reason=str(exc))
-            return None
-        available = sorted(set(catalog.lists) | selected)
-        while True:
-            options = [
-                (str(index), f"[{'x' if name in selected else ' '}] {name}",
-                 ("toggle", name))
-                for index, name in enumerate(available, 1)
-            ]
-            options.extend([
-                ("s", TXT_FW_EDITOR_LIST_SAVE, ("save", "")),
-                ("c", TXT_FW_EDITOR_LIST_CLEAR, ("clear", "")),
-            ])
-            choice = pick(
-                TXT_FW_EDITOR_SOURCE_LISTS, options, self.minMenuWidth,
-                title=TXT_FW_STANDARD_FORM, context=context,
-            )
-            if choice is None:
-                return None
-            action, name = choice
-            if action == "save":
-                # Preserve the order of existing references; append new ones
-                # in stable order so unrelated edits do not reorder policy.
-                retained = tuple(name for name in current if name in selected)
-                return (*retained, *sorted(selected - set(retained)))
-            if action == "clear":
-                selected.clear()
-            elif name in selected:
-                selected.remove(name)
-            else:
-                selected.add(name)
-
     def _edit_standard(self, current: FirewallRule | None) -> FirewallRule | None:
-        context: dict[str, str] = {}
-        name = prompt(
-            TXT_FW_EDITOR_NAME,
-            width=self.minMenuWidth,
-            current=current.name if current else "",
-            required=True,
-            title=TXT_FW_STANDARD_FORM,
-            context=context,
+        editor = FirewallRuleEditorMenu(
+            current,
+            minMenuWidth=self.minMenuWidth,
         )
-        if name is None:
-            return None
-        context[TXT_FW_EDITOR_NAME.rstrip(":")] = name
-
-        direction = pick(
-            TXT_FW_EDITOR_DIRECTION,
-            [
-                ("i", text_color(TXT_FW_EDITOR_DIR_INPUT, en_color.RED), "input"),
-                ("f", text_color(TXT_FW_EDITOR_DIR_FORWARD, en_color.YELLOW), "forward"),
-                ("o", text_color(TXT_FW_EDITOR_DIR_OUTPUT, en_color.GREEN), "output"),
-            ],
-            self.minMenuWidth,
-            title=TXT_FW_STANDARD_FORM,
-            context=context,
-        )
-        if direction is None:
-            return None
-        context[TXT_FW_EDITOR_DIRECTION] = color_direction(direction)
-
-        action = pick(
-            TXT_FW_EDITOR_ACTION,
-            [
-                ("a", text_color(TXT_FW_EDITOR_ACTION_ALLOW, en_color.GREEN), "allow"),
-                ("d", text_color(TXT_FW_EDITOR_ACTION_DENY, en_color.YELLOW), "deny"),
-                ("r", text_color(TXT_FW_EDITOR_ACTION_REJECT, en_color.RED), "reject"),
-            ],
-            self.minMenuWidth,
-            title=TXT_FW_STANDARD_FORM,
-            context=context,
-        )
-        if action is None:
-            return None
-        context[TXT_FW_EDITOR_ACTION] = color_action(action)
-
-        protocol = pick(
-            TXT_FW_EDITOR_PROTOCOL,
-            [
-                ("a", TXT_FW_EDITOR_PROTO_ANY, "any"),
-                ("t", color_protocol("tcp"), "tcp"),
-                ("u", color_protocol("udp"), "udp"),
-                ("i", "ICMP", "icmp"),
-            ],
-            self.minMenuWidth,
-            title=TXT_FW_STANDARD_FORM,
-            context=context,
-        )
-        if protocol is None:
-            return None
-        context[TXT_FW_EDITOR_PROTOCOL] = color_protocol(protocol)
-
-        source = prompt(
-            TXT_FW_EDITOR_SOURCE_OPTIONAL,
-            width=self.minMenuWidth,
-            current=current.source if current else "",
-            required=False,
-            max_len=64,
-            title=TXT_FW_STANDARD_FORM,
-            context=context,
-        )
-        if source is None:
-            return None
-        context[TXT_FW_EDITOR_SOURCE_OPTIONAL.rstrip(":")] = source or "*"
-        source_lists = ()
-        if not (current and current.vpn_server_id):
-            source_mode = pick(
-                TXT_FW_EDITOR_SOURCE_LISTS,
-                [
-                    ("k", TXT_FW_EDITOR_LIST_KEEP, "keep"),
-                    ("l", TXT_FW_EDITOR_LIST_EDIT, "edit"),
-                    ("c", TXT_FW_EDITOR_LIST_CLEAR, "clear"),
-                ],
-                self.minMenuWidth, title=TXT_FW_STANDARD_FORM, context=context,
-            )
-            if source_mode is None:
-                return None
-            if source_mode == "keep":
-                source_lists = current.source_lists if current else ()
-            elif source_mode == "edit":
-                selected = self._edit_source_lists(
-                    current.source_lists if current else (), context,
-                )
-                if selected is None:
-                    return None
-                source_lists = selected
-        if source_lists:
-            context[TXT_FW_EDITOR_SOURCE_OPTIONAL.rstrip(":")] = ", ".join(
-                (*((source,) if source else ()), *(f"@{name}" for name in source_lists))
-            )
-
-        destination = prompt(
-            TXT_FW_EDITOR_DEST_OPTIONAL,
-            width=self.minMenuWidth,
-            current=current.destination if current else "",
-            required=False,
-            max_len=64,
-            title=TXT_FW_STANDARD_FORM,
-            context=context,
-        )
-        if destination is None:
-            return None
-        context[TXT_FW_EDITOR_DEST_OPTIONAL.rstrip(":")] = destination or "*"
-
-        invert = False
-        if destination:
-            choice = pick(
-                TXT_FW_EDITOR_DEST_MODE,
-                [
-                    ("n", TXT_FW_EDITOR_DEST_NORMAL, False),
-                    ("x", TXT_FW_EDITOR_DEST_INVERT, True),
-                ],
-                self.minMenuWidth,
-                title=TXT_FW_STANDARD_FORM,
-                context=context,
-            )
-            if choice is None:
-                return None
-            invert = bool(choice)
-            context[TXT_FW_EDITOR_DEST_MODE] = (
-                TXT_FW_EDITOR_DEST_INVERT
-                if invert else TXT_FW_EDITOR_DEST_NORMAL
-            )
-
-        src_ports = dst_ports = ""
-        if protocol in {"tcp", "udp"}:
-            src_ports = prompt(
-                TXT_FW_EDITOR_SRC_PORTS,
-                width=self.minMenuWidth,
-                current=current.src_ports if current else "",
-                rgx=_PORT_INPUT_RE,
-                max_len=1024,
-                title=TXT_FW_STANDARD_FORM,
-                context=context,
-            )
-            if src_ports is None:
-                return None
-            try:
-                src_ports = normalize_port_spec(src_ports, "source ports")
-            except FirewallConfigError as exc:
-                self.msg = TXT_FW_FAIL.format(reason=str(exc))
-                return None
-            context[TXT_FW_EDITOR_SRC_PORTS] = src_ports or "*"
-
-            dst_ports = prompt(
-                TXT_FW_EDITOR_DST_PORTS,
-                width=self.minMenuWidth,
-                current=current.dst_ports if current else "",
-                rgx=_PORT_INPUT_RE,
-                max_len=1024,
-                title=TXT_FW_STANDARD_FORM,
-                context=context,
-            )
-            if dst_ports is None:
-                return None
-            try:
-                dst_ports = normalize_port_spec(dst_ports, "destination ports")
-            except FirewallConfigError as exc:
-                self.msg = TXT_FW_FAIL.format(reason=str(exc))
-                return None
-            context[TXT_FW_EDITOR_DST_PORTS] = dst_ports or "*"
-
-        interface = pick_interface(
-            width=self.minMenuWidth,
-            context=context,
-            current=current.interface if current else "",
-            allow_any=True,
-            title=TXT_FW_STANDARD_FORM,
-        )
-        if interface is None:
-            return None
-        context[TXT_FW_EDITOR_INTERFACE_OPTIONAL.rstrip(":")] = interface or "*"
-
-        try:
-            rule = normalize_rule(FirewallRule(
-                rule_id=current.rule_id if current else new_rule_id(),
-                kind="standard",
-                enabled=current.enabled if current else True,
-                name=name,
-                source=source,
-                destination=destination,
-                destination_invert=invert,
-                direction=direction,
-                action=action,
-                protocol=protocol,
-                src_ports=src_ports,
-                dst_ports=dst_ports,
-                interface=interface,
-                vpn_server_id=current.vpn_server_id if current else "",
-                source_lists=source_lists,
-            ))
-            if source_lists:
-                resolve_local_firewall_config(FirewallConfig(
-                    rules=(replace(rule, enabled=True),),
-                ))
-            return rule
-        except (FirewallConfigError, OSError) as exc:
-            self.msg = TXT_FW_FAIL.format(reason=str(exc))
-            return None
+        editor.run()
+        return editor.result

@@ -378,6 +378,109 @@ class HubFirewallConfigTests(unittest.TestCase):
         choose.assert_called_once()
         self.assertIsNotNone(result)
 
+    def test_standard_rule_editor_exposes_current_revisitable_fields(self):
+        rule = FirewallRule(
+            "f" * 32,
+            "standard",
+            True,
+            "ssh",
+            source="192.0.2.0/24",
+            destination="198.51.100.10",
+            destination_invert=True,
+            direction="output",
+            action="reject",
+            protocol="tcp",
+            src_ports="100-200",
+            dst_ports="443",
+            interface="eth0",
+        )
+        editor = firewall_menu_rules.FirewallRuleEditorMenu(rule)
+        editor.onShowMenu()
+        rows = {
+            item._label: item
+            for item in editor.menu
+            if getattr(item, "onSelect", None) is not None
+        }
+
+        self.assertEqual(rows[firewall_menu_rules.TXT_FW_EDITOR_NAME_ITEM].atRight, "ssh")
+        self.assertEqual(
+            rows[firewall_menu_rules.TXT_FW_EDITOR_ENABLED_ITEM].atRight,
+            firewall_menu_rules.TXT_FW_EDITOR_ENABLED,
+        )
+        self.assertIn("OUTPUT", rows[firewall_menu_rules.TXT_FW_EDITOR_CHAIN_ITEM].atRight)
+        self.assertIn("REJECT", rows[firewall_menu_rules.TXT_FW_EDITOR_ACTION_ITEM].atRight)
+        self.assertIn("TCP", rows[firewall_menu_rules.TXT_FW_EDITOR_PROTOCOL_ITEM].atRight)
+        self.assertEqual(
+            rows[firewall_menu_rules.TXT_FW_EDITOR_FROM_PORT_ITEM].atRight,
+            "100-200",
+        )
+        self.assertEqual(
+            rows[firewall_menu_rules.TXT_FW_EDITOR_TO_PORT_ITEM].atRight,
+            "443",
+        )
+        self.assertTrue(rows[firewall_menu_rules.TXT_FW_EDITOR_DEST_MODE_ITEM].enabled)
+
+    def test_standard_rule_editor_apply_is_read_only_validation(self):
+        rule = FirewallRule(
+            "f" * 32,
+            "standard",
+            name="https",
+            protocol="tcp",
+            dst_ports="443",
+        )
+        editor = firewall_menu_rules.FirewallRuleEditorMenu(rule)
+        with patch.object(
+            firewall_menu_rules,
+            "resolve_local_firewall_config",
+        ) as resolve, patch.object(
+            firewall_menu_rules,
+            "save_config",
+        ) as save, patch.object(
+            firewall_menu_rules,
+            "sync_local_rules_best_effort",
+        ) as sync:
+            result = editor.test_rule(SimpleNamespace())
+
+        self.assertTrue(result.ok)
+        self.assertIsNone(editor.result)
+        self.assertTrue(editor._tested)
+        resolve.assert_called_once()
+        save.assert_not_called()
+        sync.assert_not_called()
+
+    def test_standard_rule_editor_save_returns_draft_without_writing(self):
+        rule = FirewallRule("f" * 32, "standard", name="ssh")
+        editor = firewall_menu_rules.FirewallRuleEditorMenu(rule)
+        with patch.object(
+            firewall_menu_rules,
+            "_confirm_rule",
+            return_value=True,
+        ), patch.object(
+            firewall_menu_rules,
+            "save_config",
+        ) as save:
+            result = editor.save_rule(SimpleNamespace())
+
+        self.assertTrue(result.endMenu)
+        self.assertEqual(editor.result.name, "ssh")
+        save.assert_not_called()
+
+    def test_standard_rule_editor_protocol_without_ports_clears_old_ports(self):
+        rule = FirewallRule(
+            "f" * 32,
+            "standard",
+            name="icmp",
+            protocol="tcp",
+            src_ports="100",
+            dst_ports="200",
+        )
+        editor = firewall_menu_rules.FirewallRuleEditorMenu(rule)
+        with patch.object(firewall_menu_rules, "pick", return_value="icmp"):
+            editor.edit_protocol(SimpleNamespace())
+        self.assertEqual(editor.draft.protocol, "icmp")
+        self.assertEqual(editor.draft.src_ports, "")
+        self.assertEqual(editor.draft.dst_ports, "")
+
     def test_interface_choices_are_short_unique_and_keep_full_names_as_data(self):
         interfaces = [
             SimpleNamespace(

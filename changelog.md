@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.10
+
+- UX Firewall Manager: standardní pravidlo se nyní upravuje v návratném submenu s aktuálními hodnotami, volbou povoleno/zakázáno a samostatným read-only Apply/Test před uložením desired-state. Hranice chráněného živého UFW Apply zůstává beze změny.
+
 ## v2.26.9
 
 - DEV #3843: finalized the scheduled updater release with one 5-minute base tick, independent release-check and Hub cadences, active-menu deferral, exact-release verification, protected pending-install state, process-group cleanup and explicit repair handling for partial installs.
