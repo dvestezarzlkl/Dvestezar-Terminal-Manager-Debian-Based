@@ -83,6 +83,9 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
     try:
         lock, _owner = try_acquire_interactive_lock()
         if lock is None:
+            # A live interactive menu owns the authoritative flock. Never
+            # wait for it, terminate it, or mutate the checkout beside it;
+            # the next due scheduler attempt will retry the release.
             history.update.finish(int(time.time()), "busy")
             return False
         with lock.operation_scope("sysapps.scheduled-update"), hub_sync_lock():
