@@ -1,10 +1,11 @@
 # Changelog
 
-## v2.26.10-rc.1
+## v2.26.10-rc.2
 
 - UX Firewall Manager: standardní pravidlo se nyní upravuje v návratném submenu s aktuálními hodnotami, volbou povoleno/zakázáno a samostatným read-only Apply/Test před uložením desired-state. Hranice chráněného živého UFW Apply zůstává beze změny.
 - Update kanál `main/prerelease` je lokální nastavení; prerelease používá pouze immutable `-rc.N` tagy a nepřechází na pohyblivý branch HEAD.
 - Hub podporuje main/local DB profil s automatickým TCP probe lokálního endpointu; v nastavení je vždy vidět efektivní `Source: main/local`.
+- Hub nastavení explicitně označuje `Zdroj MySQL` a zobrazuje také main profil; centrálně spravované hodnoty jsou viditelné read-only.
 
 ## v2.26.9
 

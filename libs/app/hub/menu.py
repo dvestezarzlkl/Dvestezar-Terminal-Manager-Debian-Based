@@ -76,6 +76,16 @@ class HubSettingsMenu(c_menu):
         }
         managed_keys = centrally_managed_config_keys()
         hide_managed = not local_settings_override_enabled()
+
+        def managed_lock(config_key: str) -> bool:
+            return hide_managed and config_key in managed_keys
+
+        def setting_value(value: object, config_key: str) -> str:
+            text = str(value or TXT_HUB_NOT_SET)
+            if managed_lock(config_key):
+                return f"{text} ({TXT_HUB_CENTRAL_MANAGED})"
+            return text
+
         self.title = c_menu_block_items(blockColor=en_color.BRIGHT_CYAN)
         self.title.append(TXT_HUB_TITLE)
         self.subTitle = c_menu_block_items()
@@ -141,15 +151,15 @@ class HubSettingsMenu(c_menu):
                 TXT_HUB_DB_HOST,
                 "h",
                 self.edit_host,
-                atRight=settings.main_host or TXT_HUB_NOT_SET,
-                hidden=hide_managed and "HUB_DB_HOST" in managed_keys,
+                enabled=not managed_lock("HUB_DB_HOST"),
+                atRight=setting_value(settings.main_host, "HUB_DB_HOST"),
             ),
             c_menu_item(
                 TXT_HUB_DB_PORT,
                 "p",
                 self.edit_port,
-                atRight=str(settings.main_port or 3306),
-                hidden=hide_managed and "HUB_DB_PORT" in managed_keys,
+                enabled=not managed_lock("HUB_DB_PORT"),
+                atRight=setting_value(settings.main_port or 3306, "HUB_DB_PORT"),
             ),
             c_menu_item(
                 TXT_HUB_DB_LOCAL_HOST,
@@ -167,36 +177,41 @@ class HubSettingsMenu(c_menu):
                 TXT_HUB_DB_USER,
                 "u",
                 self.edit_user,
-                atRight=settings.user or TXT_HUB_NOT_SET,
-                hidden=hide_managed and "HUB_DB_USER" in managed_keys,
+                enabled=not managed_lock("HUB_DB_USER"),
+                atRight=setting_value(settings.user, "HUB_DB_USER"),
             ),
             c_menu_item(
                 TXT_HUB_DB_PASSWORD,
                 "w",
                 self.edit_password,
-                atRight=TXT_HUB_SET if settings.password else TXT_HUB_NOT_SET,
-                hidden=hide_managed and "HUB_DB_PASSWORD" in managed_keys,
+                enabled=not managed_lock("HUB_DB_PASSWORD"),
+                atRight=setting_value(
+                    TXT_HUB_SET if settings.password else TXT_HUB_NOT_SET,
+                    "HUB_DB_PASSWORD",
+                ),
             ),
             c_menu_item(
                 TXT_HUB_DB_NAME,
                 "d",
                 self.edit_database,
-                atRight=settings.database,
-                hidden=hide_managed and "HUB_DB_NAME" in managed_keys,
+                enabled=not managed_lock("HUB_DB_NAME"),
+                atRight=setting_value(settings.database, "HUB_DB_NAME"),
             ),
             c_menu_item(
                 TXT_HUB_DB_PREFIX,
                 "x",
                 self.edit_prefix,
-                atRight=settings.prefix,
-                hidden=hide_managed and "HUB_DB_PREFIX" in managed_keys,
+                enabled=not managed_lock("HUB_DB_PREFIX"),
+                atRight=setting_value(settings.prefix, "HUB_DB_PREFIX"),
             ),
             c_menu_item(
                 TXT_HUB_TIMEOUT,
                 "o",
                 self.edit_timeout,
-                atRight=f"{settings.connect_timeout}s",
-                hidden=hide_managed and "HUB_CONNECT_TIMEOUT" in managed_keys,
+                enabled=not managed_lock("HUB_CONNECT_TIMEOUT"),
+                atRight=setting_value(
+                    f"{settings.connect_timeout}s", "HUB_CONNECT_TIMEOUT"
+                ),
             ),
             None,
             c_menu_item(text_color(TXT_HUB_TEST, en_color.BRIGHT_CYAN), "t", self.test_connection),
