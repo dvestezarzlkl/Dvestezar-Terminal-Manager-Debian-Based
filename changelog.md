@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.26.11-rc.1
+## v2.26.11-rc.2
 
 - UX Firewall Manager: standardní pravidlo se nyní upravuje v návratném submenu s aktuálními hodnotami, volbou povoleno/zakázáno a samostatným read-only Apply/Test před uložením desired-state. Hranice chráněného živého UFW Apply zůstává beze změny.
 - Update kanál `main/prerelease` je lokální nastavení; prerelease používá pouze immutable `-rc.N` tagy a nepřechází na pohyblivý branch HEAD.
