@@ -51,14 +51,14 @@ class HubSystemdDiagnosticsTests(unittest.TestCase):
         timer = {
             "LoadState": "loaded", "UnitFileState": "enabled",
             "ActiveState": "active",
-            "LastTriggerUSec": formatted(now - 14 * 60),
-            "NextElapseUSecRealtime": formatted(now + 10 * 60),
+            "LastTriggerUSec": formatted(now - 4 * 60),
+            "NextElapseUSecRealtime": formatted(now + 5 * 60),
         }
         service = {
             "LoadState": "loaded", "ActiveState": "inactive",
             "Result": "success", "ExecMainStatus": "0",
-            "ExecMainStartTimestamp": formatted(now - 14 * 60 + 1),
-            "ExecMainExitTimestamp": formatted(now - 13 * 60),
+            "ExecMainStartTimestamp": formatted(now - 4 * 60 + 1),
+            "ExecMainExitTimestamp": formatted(now - 3 * 60),
         }
         with patch.object(diagnostics, "render_units", return_value=("service", "timer")), patch.object(
             diagnostics, "_read_managed", side_effect=[b"service", b"timer"]
