@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.11-rc.4
+
+- CLI vstup je oddělený do launcheru a lehkého bootstrap modulu, takže `-v`/`--version`, `-h`/`--help` a `--update` fungují bez menu a změna neblokuje unattended update starších instalací přes chráněný `venv_run.py`.
+
 ## v2.26.11-rc.3
 
 - CLI bootstrap podporuje `-v`/`--version`, `-h`/`--help` a přímý `--update` bez spuštění interaktivního menu. Přímý update používá stejný exact-release, submodule, plugin, setup a ověřovací kontrakt jako položka v menu.

@@ -1,21 +1,7 @@
 #!/usr/bin/env python3.10
 from datetime import datetime
 import os
-from pathlib import Path
 import sys
-
-from libs.app.cli import CliAction, parse_cli_action, print_cli_help, print_cli_version
-
-
-_cli_action = parse_cli_action(sys.argv[1:])
-if _cli_action is CliAction.VERSION:
-    from libs.app import cfg as _cli_cfg
-
-    print_cli_version(_cli_cfg.VERSION)
-    sys.exit(0)
-if _cli_action is CliAction.HELP:
-    print_cli_help()
-    sys.exit(0)
 
 if os.geteuid() != 0:
     print("SysApps vyžaduje oprávnění root. Spusťte: sudo sys_apps", file=sys.stderr)
@@ -93,25 +79,6 @@ _cfg_import_elapsed = perf_counter() - _cfg_import_started
 _cfg_load_started = perf_counter()
 cfg.load()
 _cfg_load_elapsed = perf_counter() - _cfg_load_started
-
-# Direct CLI update intentionally reuses the complete updater but skips the
-# interactive menu, startup Hub work and availability-only bootstrap checks.
-if _cli_action is CliAction.UPDATE:
-    if sys.prefix == sys.base_prefix:
-        print("SysApps update requires the active venv310 runtime.", file=sys.stderr)
-        if _interactive_lock is not None:
-            _interactive_lock.close()
-        sys.exit(1)
-    from libs.app.self_updater import update_application
-
-    try:
-        _update_report = update_application(Path(__file__).resolve().parent)
-        _update_report.print_summary()
-        _update_exit_code = _update_report.exit_code
-    finally:
-        if _interactive_lock is not None:
-            _interactive_lock.close()
-    sys.exit(_update_exit_code)
 
 _helper_import_started = perf_counter()
 from libs.JBLibs.helper import setLng, check_root_user, getLogger

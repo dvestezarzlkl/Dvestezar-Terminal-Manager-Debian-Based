@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from enum import Enum
+import os
+from pathlib import Path
 import sys
 from typing import TextIO
 
@@ -55,3 +57,62 @@ The update command uses the configured local update channel and the same
 exact-release, submodule, plugin, setup and verification workflow as the menu.
 """
     )
+
+
+def _run_direct_update(root: Path) -> int:
+    """Run the normal guarded updater without importing the interactive menu."""
+
+    if os.geteuid() != 0:
+        print("SysApps update requires root privileges.", file=sys.stderr)
+        return 1
+    if sys.prefix == sys.base_prefix:
+        print("SysApps update requires the active venv310 runtime.", file=sys.stderr)
+        return 1
+
+    from libs.app.runtime_lock import (
+        _scheduled_owner,
+        acquire_interactive_lock_with_recovery,
+        try_acquire_interactive_lock,
+    )
+
+    lock, owner = try_acquire_interactive_lock()
+    if lock is None:
+        if owner is not None and _scheduled_owner(owner):
+            print("SysApps automatic update is running; retry after completion.", file=sys.stderr)
+            return 1
+        lock = acquire_interactive_lock_with_recovery()
+    if lock is None:
+        return 1
+
+    try:
+        from libs.app import cfg
+        from libs.app.self_updater import update_application
+
+        cfg.load()
+        report = update_application(root)
+        report.print_summary()
+        return report.exit_code
+    finally:
+        lock.close()
+
+
+def main(args: Sequence[str] | None = None) -> int:
+    """Handle the public CLI when invoked with ``python -m libs.app.cli``."""
+
+    action = parse_cli_action(tuple(sys.argv[1:] if args is None else args))
+    if action is CliAction.VERSION:
+        from libs.app import cfg
+
+        print_cli_version(cfg.VERSION)
+        return 0
+    if action is CliAction.HELP:
+        print_cli_help()
+        return 0
+    if action is CliAction.UPDATE:
+        return _run_direct_update(Path(__file__).resolve().parents[2])
+    print_cli_help(stream=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
