@@ -48,9 +48,9 @@ def render_units(root: Path | None = None) -> tuple[str, str]:
     timer = (
         MANAGED_MARKER
         + "[Unit]\n"
-        + "Description=SysApps scheduler every 15 minutes\n\n"
+        + "Description=SysApps scheduler every 5 minutes\n\n"
         + "[Timer]\n"
-        + "OnCalendar=*:0/15\n"
+        + "OnCalendar=*:0/5\n"
         + "AccuracySec=1min\n"
         + "RandomizedDelaySec=2min\n"
         + "Persistent=true\n"

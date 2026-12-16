@@ -21,6 +21,9 @@ PENDING_PATH = STATE_PATH.with_name("scheduled_update_pending.json")
 MAX_BYTES = 16384
 _SHA = re.compile(r"[0-9a-f]{40}")
 _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+UPDATE_CHECK_INTERVALS = (15, 30, 60, 120, 360, 720, 1440)
+HUB_INTERVALS = (30, 60, 120, 360, 720, 1440)
+RETRY_SECONDS = 600
 _CODES = frozenset({
     "never", "checking", "current", "available", "unknown", "disabled",
     "local-ahead", "busy", "blocked", "installing", "installed", "warning",
@@ -167,8 +170,37 @@ def finish_install(expected: PendingInstall, *, path: Path = PENDING_PATH, owner
     _write(path, {"format": 1, "phase": "idle"}, owner_uid)
 
 
-def due(job: Job, now: int, interval_seconds: int, *, retry_seconds: int = 600) -> bool:
+def next_due_at(
+    job: Job,
+    now: int,
+    interval_seconds: int,
+    *,
+    retry_seconds: int = RETRY_SECONDS,
+) -> int:
+    """Return the next epoch at which a job may run.
+
+    A recent attempt delays a retry, while a successful run owns the normal
+    cadence.  Taking the later of both timestamps preserves the existing
+    bounded-retry behavior.  A backwards clock jump makes the job due now,
+    matching the fail-open behavior of :func:`due`.
+    """
+    if type(interval_seconds) is not int or interval_seconds <= 0:
+        raise ValueError("Scheduler interval must be a positive integer.")
+    if type(retry_seconds) is not int or retry_seconds <= 0:
+        raise ValueError("Scheduler retry interval must be a positive integer.")
+
+    if job.attempt and now < job.attempt:
+        return now
+    if job.success and now < job.success:
+        return now
+
+    retry_at = job.attempt + retry_seconds if job.attempt else now
+    cadence_at = job.success + interval_seconds if job.success else now
+    return max(now, retry_at, cadence_at)
+
+
+def due(job: Job, now: int, interval_seconds: int, *, retry_seconds: int = RETRY_SECONDS) -> bool:
     """Separate successful cadence from bounded retries; tolerate clock correction."""
-    if job.attempt and 0 <= now - job.attempt < retry_seconds:
-        return False
-    return not job.success or not 0 <= now - job.success < interval_seconds
+    return next_due_at(
+        job, now, interval_seconds, retry_seconds=retry_seconds
+    ) <= now

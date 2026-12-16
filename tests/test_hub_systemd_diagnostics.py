@@ -34,6 +34,7 @@ class HubSystemdDiagnosticsTests(unittest.TestCase):
         # A manual service run must not pass as proof that the timer fired.
         self.assertFalse(_health(trigger_age=None).healthy)
         self.assertFalse(_health(trigger_age=80 * 60).healthy)
+        self.assertFalse(_health(trigger_age=11 * 60).healthy)
         self.assertFalse(replace(_health(), start_age_seconds=60).healthy)
         self.assertFalse(_health(completion_age=80 * 60).healthy)
         self.assertFalse(_health(due=None).healthy)

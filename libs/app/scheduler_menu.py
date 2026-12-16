@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import time
 
 from .lng.default import *
 from libs.JBLibs.helper import loadLng
@@ -9,12 +10,15 @@ loadLng()
 
 from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, onSelReturn
 from libs.JBLibs.input import confirm, select, select_item
+from libs.JBLibs.term import en_color, text_color
 from libs.app import cfg
 from libs.app.hub.scheduler import set_schedule, timer_status
 from libs.app.hub.sync_policy import effective_sync_mode
 from libs.app.hub.systemd_diagnostics import inspect_timer_sync
-from libs.app.scheduler_state import SchedulerStateError, load_history, load_pending
-from libs.app.scheduler_tick import HUB_INTERVALS
+from libs.app.scheduler_state import (
+    HUB_INTERVALS, UPDATE_CHECK_INTERVALS, Job, SchedulerStateError,
+    load_history, load_pending, next_due_at,
+)
 
 
 def _date(value: int) -> str:
@@ -24,6 +28,54 @@ def _date(value: int) -> str:
         return datetime.fromtimestamp(value).strftime("%Y-%m-%d %H:%M")
     except (ValueError, OSError, OverflowError):
         return "?"
+
+
+def _interval_label(minutes: int) -> str:
+    if type(minutes) is not int or minutes <= 0:
+        return "?"
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, remainder = divmod(minutes, 60)
+    return f"{hours} h" if remainder == 0 else f"{minutes} min"
+
+
+def _toggle(value: bool) -> str:
+    return text_color(
+        "ON" if value else "OFF",
+        en_color.BRIGHT_GREEN if value else en_color.BRIGHT_RED,
+    )
+
+
+_BUSY_RESULTS = frozenset({"busy", "checking", "installing", "running"})
+_RETRY_RESULTS = frozenset({
+    "blocked", "blocked-base", "blocked-hub", "blocked-policy", "failed",
+    "repair-required", "unknown", "warning",
+})
+
+
+def _next_due_text(
+    job: Job,
+    *,
+    enabled: bool,
+    interval_minutes: object,
+    now: int | None = None,
+) -> str:
+    if not enabled:
+        return TXT_SCHEDULER_OFF
+    if job.result in _BUSY_RESULTS:
+        return TXT_SCHEDULER_BUSY
+    if type(interval_minutes) is not int or interval_minutes <= 0:
+        return TXT_SCHEDULER_UNKNOWN
+    current = int(time.time()) if now is None else int(now)
+    try:
+        due_at = next_due_at(job, current, interval_minutes * 60)
+    except ValueError:
+        return TXT_SCHEDULER_UNKNOWN
+    if due_at <= current:
+        return TXT_SCHEDULER_DUE
+    if job.result in _RETRY_RESULTS:
+        return f"{TXT_SCHEDULER_RETRY}: {_date(due_at)}"
+    return _date(due_at)
 
 
 class SchedulerMenu(c_menu):
@@ -41,6 +93,7 @@ class SchedulerMenu(c_menu):
             self.subTitle.append((TXT_SCHEDULER_NEXT, status.next_run))
         except (OSError, RuntimeError, ValueError):
             self.subTitle.append((TXT_SCHEDULER_NEXT, "?"))
+        history = None
         try:
             history = load_history()
             pending = load_pending()
@@ -56,13 +109,44 @@ class SchedulerMenu(c_menu):
             repair = pending is not None
         except SchedulerStateError:
             repair = True
+        if history is None:
+            self.subTitle.append((TXT_SCHEDULER_NEXT_CHECK, TXT_SCHEDULER_UNKNOWN))
+            self.subTitle.append((TXT_SCHEDULER_NEXT_HUB, TXT_SCHEDULER_UNKNOWN))
+        else:
+            self.subTitle.append((
+                TXT_SCHEDULER_NEXT_CHECK,
+                _next_due_text(
+                    history.check,
+                    enabled=cfg.SCHEDULER_UPDATE_CHECK is True,
+                    interval_minutes=getattr(
+                        cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 15
+                    ),
+                ),
+            ))
+            self.subTitle.append((
+                TXT_SCHEDULER_NEXT_HUB,
+                _next_due_text(
+                    history.hub,
+                    enabled=(
+                        cfg.HUB_ENABLED is True
+                        and effective_sync_mode() == "timer"
+                    ),
+                    interval_minutes=cfg.HUB_SYNC_INTERVAL_MINUTES,
+                ),
+            ))
         self.menu = [
             c_menu_item(TXT_SCHEDULER_CHECK, "c", self.toggle_check,
-                        atRight="ON" if cfg.SCHEDULER_UPDATE_CHECK is True else "OFF"),
+                        atRight=_toggle(cfg.SCHEDULER_UPDATE_CHECK is True)),
             c_menu_item(TXT_SCHEDULER_INSTALL, "a", self.toggle_install,
-                        atRight="ON" if cfg.SCHEDULER_AUTO_INSTALL is True else "OFF"),
+                        atRight=_toggle(cfg.SCHEDULER_AUTO_INSTALL is True)),
+            c_menu_item(
+                TXT_SCHEDULER_CHECK_INTERVAL, "i", self.choose_check_interval,
+                atRight=_interval_label(getattr(
+                    cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 15
+                )),
+            ),
             c_menu_item(TXT_SCHEDULER_INTERVAL, "h", self.choose_interval,
-                        atRight=f"{cfg.HUB_SYNC_INTERVAL_MINUTES} min"),
+                        atRight=_interval_label(cfg.HUB_SYNC_INTERVAL_MINUTES)),
             c_menu_item(TXT_SCHEDULER_GATE),
         ]
         if repair:
@@ -104,7 +188,7 @@ class SchedulerMenu(c_menu):
     def choose_interval(self, selItem):
         result = select(
             TXT_SCHEDULER_INTERVAL,
-            [select_item(f"{n} min" if n < 60 else f"{n // 60} h", str(n), n)
+            [select_item(_interval_label(n), str(n), n)
              for n in HUB_INTERVALS],
             title=TXT_SCHEDULER_TITLE, processingText="",
         )
@@ -119,6 +203,28 @@ class SchedulerMenu(c_menu):
             cfg.save()
         except Exception:
             cfg.HUB_SYNC_INTERVAL_MINUTES = old
+            return onSelReturn().errRet(TXT_SCHEDULER_SAVE_FAILED)
+        self.menuRecycle = True
+        return onSelReturn().okRet(TXT_SCHEDULER_SAVED)
+
+    def choose_check_interval(self, selItem):
+        result = select(
+            TXT_SCHEDULER_CHECK_INTERVAL,
+            [select_item(_interval_label(n), str(n), n)
+             for n in UPDATE_CHECK_INTERVALS],
+            title=TXT_SCHEDULER_TITLE, processingText="",
+        )
+        if result is None or result.item is None:
+            return None
+        value = result.item.data
+        if type(value) is not int or value not in UPDATE_CHECK_INTERVALS:
+            return onSelReturn().errRet(TXT_SCHEDULER_SAVE_FAILED)
+        old = getattr(cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 15)
+        cfg.SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES = value
+        try:
+            cfg.save()
+        except Exception:
+            cfg.SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES = old
             return onSelReturn().errRet(TXT_SCHEDULER_SAVE_FAILED)
         self.menuRecycle = True
         return onSelReturn().okRet(TXT_SCHEDULER_SAVED)

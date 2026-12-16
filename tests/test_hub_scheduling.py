@@ -35,7 +35,7 @@ class HubScheduleTests(unittest.TestCase):
                 scheduler, "_systemctl", side_effect=lambda *args: commands.append(args)
             ):
                 scheduler.set_schedule("timer", root=root, unit_dir=unit_dir)
-                self.assertIn("OnCalendar=*:0/15", (unit_dir / scheduler.TIMER_NAME).read_text())
+                self.assertIn("OnCalendar=*:0/5", (unit_dir / scheduler.TIMER_NAME).read_text())
                 service_text = (unit_dir / scheduler.SERVICE_NAME).read_text()
                 self.assertIn("--scheduler-tick", service_text)
                 self.assertIn("--hub-sync", (unit_dir / scheduler.MANUAL_SERVICE_NAME).read_text())

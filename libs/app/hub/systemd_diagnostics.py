@@ -13,8 +13,9 @@ from .scheduler import (
     _read_managed, render_units, render_manual_unit,
 )
 
-# Base scheduler cadence, independent of the configured Hub job interval.
-MAX_INTERVAL_SECONDS = 20 * 60
+# Base scheduler cadence is five minutes with up to two minutes of jitter.
+# Keep enough tolerance for a busy host while still detecting a stalled timer.
+MAX_INTERVAL_SECONDS = 10 * 60
 
 
 @dataclass(frozen=True)

@@ -17,27 +17,26 @@ from libs.app.hub.sync_lock import HubSyncBusy, hub_sync_lock
 from libs.app.hub.sync_policy import effective_sync_mode
 from libs.app.runtime_lock import RuntimeLockError, try_acquire_interactive_lock
 from libs.app.scheduler_state import (
-    History, SchedulerStateError, due, finish_install, load_history,
-    load_pending, save_history,
+    HUB_INTERVALS, UPDATE_CHECK_INTERVALS, History, SchedulerStateError,
+    due, finish_install, load_history, load_pending, save_history,
 )
+from libs.app.process_utils import run_bounded
 from libs.app.self_updater import ApplicationUpdater, ReleaseTarget
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 TICK_LOCK = Path("/run/lock/jb_sys_apps_scheduler.lock")
-HUB_INTERVALS = (30, 60, 360, 720, 1440)
 _SHA = re.compile(r"[0-9a-f]{40}")
 _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
 def _child(root: Path, args: list[str], timeout: int) -> int:
     try:
-        result = subprocess.run(
+        return run_bounded(
             [str(root / "run.sh"), *args], cwd=root,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+            stderr=subprocess.DEVNULL, timeout=timeout,
             env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1"),
         )
-        return result.returncode
     except (OSError, subprocess.SubprocessError):
         return 1
 
@@ -136,7 +135,12 @@ def tick(root: Path = APP_ROOT) -> int:
 
     check_enabled = cfg.SCHEDULER_UPDATE_CHECK is True
     auto_install = cfg.SCHEDULER_AUTO_INSTALL is True
-    if check_enabled and due(history.check, now, 600):
+    scheduler_rc = 0
+    check_interval = cfg.SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES
+    check_interval_valid = (
+        type(check_interval) is int and check_interval in UPDATE_CHECK_INTERVALS
+    )
+    if check_enabled and check_interval_valid and due(history.check, now, check_interval * 60):
         history.check.start(now, "checking")
         save_history(history)
         try:
@@ -168,6 +172,9 @@ def tick(root: Path = APP_ROOT) -> int:
         except Exception:
             # Git/lookup failures do not suppress a due independent Hub job.
             history.check.finish(int(time.time()), "unknown")
+    elif check_enabled and not check_interval_valid:
+        history.check.finish(now, "blocked")
+        scheduler_rc = 1
     elif not check_enabled:
         history.check.finish(now, "disabled")
     save_history(history)
@@ -178,11 +185,12 @@ def tick(root: Path = APP_ROOT) -> int:
         return 1
 
     interval = cfg.HUB_SYNC_INTERVAL_MINUTES
-    if type(interval) is not int or interval not in HUB_INTERVALS:
+    hub_active = cfg.HUB_ENABLED and effective_sync_mode() == "timer"
+    if hub_active and (type(interval) is not int or interval not in HUB_INTERVALS):
         history.hub.finish(int(time.time()), "blocked")
         save_history(history)
         return 1
-    if cfg.HUB_ENABLED and effective_sync_mode() == "timer":
+    if hub_active:
         now = int(time.time())
         if installed or due(history.hub, now, interval * 60):
             history.hub.start(now)
@@ -195,7 +203,7 @@ def tick(root: Path = APP_ROOT) -> int:
     else:
         history.hub.finish(int(time.time()), "disabled")
         save_history(history)
-    return 0
+    return scheduler_rc
 
 
 def main(args: list[str] | None = None) -> int:

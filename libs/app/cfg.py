@@ -44,8 +44,9 @@ HUB_DB_PREFIX:str         = "sysapps_"                    # validovaný prefix t
 HUB_CONNECT_TIMEOUT:int   = 3                               # krátký startup/connect timeout
 HUB_AUTO_SYNC:bool        = True                            # kompatibilní legacy startup režim z central settings
 HUB_SYNC_MODE:str        = ""                              # lokalni: ""=legacy auto_sync; startup/timer/off; neexportovat do SYSAPP1E
-HUB_SYNC_INTERVAL_MINUTES:int = 60                           # local scheduler interval: 30/60/360/720/1440
-SCHEDULER_UPDATE_CHECK:bool = True                            # local only, 15min base tick
+HUB_SYNC_INTERVAL_MINUTES:int = 60                           # local scheduler interval: 30/60/120/360/720/1440
+SCHEDULER_UPDATE_CHECK:bool = True                            # local only, base timer is 5min
+SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES:int = 15              # local only: 15/30/60/120/360/720/1440
 SCHEDULER_AUTO_INSTALL:bool = True                            # local only; candidate must separately opt in
 
 # Centrální distribuce přenositelných nastavení

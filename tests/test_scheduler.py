@@ -45,6 +45,12 @@ class SchedulerStateTests(unittest.TestCase):
         self.assertTrue(state.due(job, 2700, 1800))
         self.assertTrue(state.due(job, 800, 1800))
 
+    def test_next_due_at_uses_the_later_success_and_retry_boundary(self):
+        job = state.Job(1000, 900, "failed")
+        self.assertEqual(state.next_due_at(job, 1200, 1800), 2700)
+        self.assertEqual(state.next_due_at(job, 800, 1800), 800)
+        self.assertEqual(state.next_due_at(state.Job(), 1200, 1800), 1200)
+
 
 class SchedulerTickTests(unittest.TestCase):
     def test_lookup_failure_does_not_block_independent_hub_sync(self):
@@ -52,7 +58,8 @@ class SchedulerTickTests(unittest.TestCase):
         with patch.object(cfg, "load"), patch.object(cfg, "SCHEDULER_UPDATE_CHECK", True), patch.object(
             cfg, "SCHEDULER_AUTO_INSTALL", True,
         ), patch.object(cfg, "HUB_ENABLED", True), patch.object(
-            cfg, "HUB_SYNC_INTERVAL_MINUTES", 60,
+            cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 15,
+        ), patch.object(cfg, "HUB_SYNC_INTERVAL_MINUTES", 60,
         ), patch.object(tick, "effective_sync_mode", return_value="timer"), patch.object(
             tick, "load_history", return_value=history,
         ), patch.object(tick, "load_pending", return_value=None), patch.object(
@@ -64,6 +71,26 @@ class SchedulerTickTests(unittest.TestCase):
             self.assertEqual(tick.tick(Path("/fixture")), 0)
             child.assert_called_once_with(Path("/fixture"), ["--hub-sync"], 600)
         self.assertEqual(history.check.result, "unknown")
+        self.assertEqual(history.hub.result, "ok")
+
+    def test_invalid_check_interval_does_not_skip_hub_job(self):
+        history = state.History()
+        with patch.object(cfg, "load"), patch.object(cfg, "SCHEDULER_UPDATE_CHECK", True), patch.object(
+            cfg, "SCHEDULER_AUTO_INSTALL", False,
+        ), patch.object(cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 17), patch.object(
+            cfg, "HUB_ENABLED", True,
+        ), patch.object(cfg, "HUB_SYNC_INTERVAL_MINUTES", 60), patch.object(
+            tick, "effective_sync_mode", return_value="timer"), patch.object(
+            tick, "load_history", return_value=history,
+        ), patch.object(tick, "load_pending", return_value=None), patch.object(
+            tick, "save_history",
+        ), patch.object(tick, "ApplicationUpdater") as updater, patch.object(
+            tick, "_child", return_value=0,
+        ) as child:
+            self.assertEqual(tick.tick(Path("/fixture")), 1)
+            updater.return_value.check_availability.assert_not_called()
+            child.assert_called_once_with(Path("/fixture"), ["--hub-sync"], 600)
+        self.assertEqual(history.check.result, "blocked")
         self.assertEqual(history.hub.result, "ok")
 
     def test_busy_interactive_menu_never_starts_install(self):

@@ -14,6 +14,7 @@ from typing import Iterator, Sequence
 from urllib.parse import quote
 
 from libs.app.plugin_manager import CATALOG_NAME as PLUGINS_CONFIG, PluginRegistry
+from libs.app.process_utils import run_bounded
 from libs.app.runtime_lock import touch_runtime_operation
 
 
@@ -172,11 +173,10 @@ class ApplicationUpdater:
             print("$ " + shlex.join(list(cmd)))
         touch_runtime_operation()
         try:
-            proc = subprocess.run(
+            return_code = run_bounded(
                 list(cmd),
                 cwd=str(cwd or self.root),
                 env=env or self._base_env,
-                check=False,
                 **({
                     "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
                     "stderr": subprocess.DEVNULL, "timeout": 600,
@@ -186,7 +186,7 @@ class ApplicationUpdater:
             print("Scheduled update command failed or timed out." if self.scheduled_target else f"Command failed to start: {exc}")
             return False
         touch_runtime_operation()
-        if proc.returncode == 0:
+        if return_code == 0:
             self.report.steps.append(label)
             return True
         return False

@@ -32,6 +32,7 @@ updates retain their existing behavior. The caller must load runtime
 configuration first. This is not a scheduler rollout: interactive and Hub
 sync locks, OS/Python/setup compatibility and recovery of partial setup
 failures still need to be integrated and tested.
-The systemd cadence, local defaults, persistent job status and UI will be
-implemented in the scheduler stage. Do not enable unattended installation
-until end-to-end canary verification.
+The scheduler stage now owns one five-minute systemd tick, local release-check
+and Hub cadences, persistent job status and a UI that shows each next due time
+separately. Do not enable unattended installation until end-to-end canary
+verification.
