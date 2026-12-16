@@ -21,12 +21,14 @@ from libs.app.scheduler_state import (
     due, finish_install, load_history, load_pending, save_history,
 )
 from libs.app.process_utils import run_bounded
-from libs.app.self_updater import ApplicationUpdater, ReleaseTarget
+from libs.app.self_updater import (
+    ApplicationUpdater, ReleaseTarget, normalize_update_channel,
+)
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 TICK_LOCK = Path("/run/lock/jb_sys_apps_scheduler.lock")
 _SHA = re.compile(r"[0-9a-f]{40}")
-_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?")
 
 
 def _child(root: Path, args: list[str], timeout: int) -> int:
@@ -92,7 +94,13 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
             if load_pending() is not None:
                 history.update.finish(int(time.time()), "repair-required")
                 return False
-            updater = ApplicationUpdater(root, scheduled_target=target)
+            updater = ApplicationUpdater(
+                root,
+                scheduled_target=target,
+                channel=normalize_update_channel(
+                    getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", "main")
+                ),
+            )
             report = updater.run()
             if not report.success:
                 history.update.finish(
@@ -146,7 +154,12 @@ def tick(root: Path = APP_ROOT) -> int:
         history.check.start(now, "checking")
         save_history(history)
         try:
-            available = ApplicationUpdater(root).check_availability(timeout=15, cache_ttl=0)
+            channel = normalize_update_channel(
+                getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", "main")
+            )
+            available = ApplicationUpdater(root, channel=channel).check_availability(
+                timeout=15, cache_ttl=0
+            )
             code = available.state.replace("_", "-")
             if code not in ("current", "available", "unknown", "local-ahead"):
                 code = "unknown"

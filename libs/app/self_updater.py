@@ -23,6 +23,10 @@ MANDATORY_SUBMODULES: dict[str, str] = {
     "libs/JBLibs": "JBLibs-python",
 }
 UPDATE_CHECK_BRANCH = "main"
+UPDATE_PRERELEASE_BRANCH = "prerelease"
+UPDATE_CHANNEL_MAIN = "main"
+UPDATE_CHANNEL_PRERELEASE = "prerelease"
+UPDATE_CHANNELS = (UPDATE_CHANNEL_MAIN, UPDATE_CHANNEL_PRERELEASE)
 UPDATE_CHECK_TIMEOUT_SECONDS = 3
 UPDATE_CHECK_CACHE_TTL_SECONDS = 300
 UPDATE_RELEASE_TIMEOUT_SECONDS = 15
@@ -30,7 +34,16 @@ RELEASE_METADATA_NAME = "release.json"
 RELEASE_METADATA_FORMAT = 1
 RELEASE_TAG_PREFIX = "sys-apps-v"
 _UPDATE_CHECK_STATES = {"current", "available", "local_ahead", "unknown"}
-_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+_VERSION_RE = re.compile(
+    r"^(?P<base>[0-9]+\.[0-9]+\.[0-9]+)"
+    r"(?:-rc\.(?P<rc>[1-9][0-9]*))?$"
+)
+
+
+def normalize_update_channel(value: object) -> str:
+    """Return a safe local update channel, defaulting to stable main."""
+    selected = str(value or UPDATE_CHANNEL_MAIN).strip().lower()
+    return selected if selected in UPDATE_CHANNELS else UPDATE_CHANNEL_MAIN
 
 
 @dataclass(frozen=True)
@@ -44,7 +57,7 @@ class ReleaseTarget:
 
 @dataclass(frozen=True)
 class UpdateAvailability:
-    """Best-effort comparison of the installed release with remote stable tags."""
+    """Best-effort comparison with immutable tags from one update channel."""
 
     state: str = "unknown"
     local_head: str = ""
@@ -56,6 +69,7 @@ class UpdateAvailability:
     detail: str = ""
     cached: bool = False
     target_sha: str = ""
+    channel: str = UPDATE_CHANNEL_MAIN
 
     @property
     def status_text(self) -> str:
@@ -65,8 +79,8 @@ class UpdateAvailability:
             suffix = "; development ahead" if self.development_ahead else ""
             return f"up to date ({self.local_version or '?'}){suffix}"
         if self.state == "local_ahead":
-            stable = self.remote_version or "?"
-            return f"local differs/ahead ({self.local_version or '?'}; stable {stable})"
+            remote = self.remote_version or "?"
+            return f"local differs/ahead ({self.local_version or '?'}; {self.channel} {remote})"
         return "check unavailable"
 
 
@@ -122,13 +136,21 @@ class ApplicationUpdater:
     """Update sys_apps without letting optional plugins break core."""
 
     def __init__(
-        self, root: str | Path, *, scheduled_target: ReleaseTarget | None = None,
+        self,
+        root: str | Path,
+        *,
+        scheduled_target: ReleaseTarget | None = None,
+        channel: str | None = None,
     ):
         self.root = Path(root).resolve()
         # The future scheduler must pass the exact target it selected, with
         # configuration loaded and runtime locks held. Manual updates retain
         # their existing behavior.
         self.scheduled_target = scheduled_target
+        if channel is None:
+            from libs.app import cfg
+            channel = getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", UPDATE_CHANNEL_MAIN)
+        self.channel = normalize_update_channel(channel)
         self.report = UpdateReport()
         self.plugins = PluginRegistry(self.root)
         self._base_env = os.environ.copy()
@@ -224,10 +246,14 @@ class ApplicationUpdater:
             data = json.loads(cache_path.read_text(encoding="utf-8"))
         except (OSError, TypeError, ValueError):
             return None
+        if not isinstance(data, dict):
+            return None
         state = str(data.get("state", ""))
         if state not in _UPDATE_CHECK_STATES:
             return None
         if str(data.get("local_head", "")) != local_head:
+            return None
+        if normalize_update_channel(data.get("channel", UPDATE_CHANNEL_MAIN)) != self.channel:
             return None
         return UpdateAvailability(
             state=state,
@@ -240,6 +266,7 @@ class ApplicationUpdater:
             detail=str(data.get("detail", "")),
             cached=True,
             target_sha=str(data.get("target_sha", "")),
+            channel=self.channel,
         )
 
     def _save_update_check_cache(self, result: UpdateAvailability) -> None:
@@ -256,6 +283,7 @@ class ApplicationUpdater:
             "target_sha": result.target_sha,
             "development_ahead": result.development_ahead,
             "detail": result.detail,
+            "channel": self.channel,
         }
         try:
             cache_path.write_text(
@@ -266,11 +294,20 @@ class ApplicationUpdater:
             pass
 
     @staticmethod
-    def _version_key(version: str) -> tuple[int, int, int] | None:
+    def _version_key(version: str) -> tuple[int, int, int, int, int] | None:
         value = str(version).strip()
-        if not _VERSION_RE.fullmatch(value):
+        match = _VERSION_RE.fullmatch(value)
+        if match is None:
             return None
-        return tuple(int(part) for part in value.split("."))  # type: ignore[return-value]
+        major, minor, patch = (int(part) for part in match.group("base").split("."))
+        rc = match.group("rc")
+        # A stable release sorts after all RCs for the same base version.
+        return (major, minor, patch, 0 if rc is not None else 1, int(rc or 0))
+
+    def _version_allowed(self, version: str) -> bool:
+        if self._version_key(version) is None:
+            return False
+        return self.channel == UPDATE_CHANNEL_PRERELEASE or "-rc." not in version
 
     def _read_release_version(self) -> str | None:
         path = self.root / RELEASE_METADATA_NAME
@@ -283,6 +320,9 @@ class ApplicationUpdater:
         if not isinstance(raw, dict) or raw.get("format") != RELEASE_METADATA_FORMAT:
             return None
         version = str(raw.get("version", "")).strip()
+        # A stable-channel client may be running an RC and must still be able
+        # to promote it to the later stable tag. The channel filters remote
+        # candidates, not the installed release identity.
         return version if self._version_key(version) is not None else None
 
     def _parse_remote_release_refs(
@@ -290,8 +330,13 @@ class ApplicationUpdater:
         output: str,
     ) -> tuple[str, ReleaseTarget | None]:
         remote_head = ""
-        releases: list[tuple[tuple[int, int, int], ReleaseTarget]] = []
-        main_ref = f"refs/heads/{UPDATE_CHECK_BRANCH}"
+        releases: list[tuple[tuple[int, int, int, int, int], ReleaseTarget]] = []
+        branch = (
+            UPDATE_PRERELEASE_BRANCH
+            if self.channel == UPDATE_CHANNEL_PRERELEASE
+            else UPDATE_CHECK_BRANCH
+        )
+        main_ref = f"refs/heads/{branch}"
         tag_ref_prefix = f"refs/tags/{RELEASE_TAG_PREFIX}"
 
         for line in output.splitlines():
@@ -306,7 +351,7 @@ class ApplicationUpdater:
                 continue
             version = ref[len(tag_ref_prefix):]
             key = self._version_key(version)
-            if key is None:
+            if key is None or not self._version_allowed(version):
                 continue
             releases.append((
                 key,
@@ -333,7 +378,7 @@ class ApplicationUpdater:
                     "ls-remote",
                     "--refs",
                     "origin",
-                    f"refs/heads/{UPDATE_CHECK_BRANCH}",
+                    f"refs/heads/{UPDATE_PRERELEASE_BRANCH if self.channel == UPDATE_CHANNEL_PRERELEASE else UPDATE_CHECK_BRANCH}",
                     f"refs/tags/{RELEASE_TAG_PREFIX}*",
                 ],
                 timeout=timeout,
@@ -350,16 +395,19 @@ class ApplicationUpdater:
         cache_ttl: int = UPDATE_CHECK_CACHE_TTL_SECONDS,
     ) -> UpdateAvailability:
         """Compare local release metadata with remote immutable release tags."""
+        def make_result(**values: object) -> UpdateAvailability:
+            return UpdateAvailability(channel=self.channel, **values)
+
         if not (self.root / ".git").exists():
-            return UpdateAvailability(detail="Not a Git working tree.")
+            return make_result(detail="Not a Git working tree.")
 
         local_head = self._head()
         if not local_head:
-            return UpdateAvailability(detail="Cannot resolve local HEAD.")
+            return make_result(detail="Cannot resolve local HEAD.")
 
         local_version = self._read_release_version()
         if not local_version:
-            return UpdateAvailability(
+            return make_result(
                 local_head=local_head,
                 detail=f"Missing or invalid {RELEASE_METADATA_NAME}.",
             )
@@ -373,7 +421,7 @@ class ApplicationUpdater:
                 timeout=timeout
             )
         except ValueError:
-            result = UpdateAvailability(
+            result = make_result(
                 local_head=local_head,
                 local_version=local_version,
                 detail="Core Git credential configuration is invalid.",
@@ -383,7 +431,7 @@ class ApplicationUpdater:
 
         if code != 0:
             detail = "Remote update check timed out." if code == 124 else "Remote update check failed."
-            result = UpdateAvailability(
+            result = make_result(
                 local_head=local_head,
                 local_version=local_version,
                 detail=detail,
@@ -392,7 +440,7 @@ class ApplicationUpdater:
             return result
 
         if target is None:
-            result = UpdateAvailability(
+            result = make_result(
                 local_head=local_head,
                 remote_head=remote_head,
                 local_version=local_version,
@@ -404,7 +452,7 @@ class ApplicationUpdater:
         local_key = self._version_key(local_version)
         remote_key = self._version_key(target.version)
         if local_key is None or remote_key is None:
-            result = UpdateAvailability(
+            result = make_result(
                 local_head=local_head,
                 remote_head=remote_head,
                 local_version=local_version,
@@ -422,7 +470,7 @@ class ApplicationUpdater:
         else:
             state = "current" if local_head == target.sha else "local_ahead"
 
-        result = UpdateAvailability(
+        result = make_result(
             state=state,
             local_head=local_head,
             remote_head=remote_head,
@@ -434,7 +482,7 @@ class ApplicationUpdater:
             detail=(
                 ""
                 if state != "local_ahead"
-                else f"Local HEAD/version does not match stable tag {target.tag}."
+                else f"Local HEAD/version does not match release tag {target.tag}."
             ),
         )
         self._save_update_check_cache(result)
@@ -649,7 +697,7 @@ class ApplicationUpdater:
                 return False
         if target_key < local_key:
             self.report.error = (
-                f"Stable release {target.version} is older than installed "
+                f"Release {target.version} is older than installed "
                 f"{local_version}; refusing downgrade."
             )
             return False
@@ -706,12 +754,12 @@ class ApplicationUpdater:
             ])
             if reverse_code == 0:
                 self.report.error = (
-                    f"Local checkout is ahead of stable release {target.version}; "
+                    f"Local checkout is ahead of release {target.version}; "
                     "refusing downgrade."
                 )
             elif reverse_code == 1:
                 self.report.error = (
-                    f"Local checkout diverged from stable release {target.version}; "
+                    f"Local checkout diverged from release {target.version}; "
                     "manual review is required."
                 )
             else:
@@ -999,16 +1047,19 @@ def check_update_availability(
     *,
     timeout: int = UPDATE_CHECK_TIMEOUT_SECONDS,
     cache_ttl: int = UPDATE_CHECK_CACHE_TTL_SECONDS,
+    channel: str | None = None,
 ) -> UpdateAvailability:
-    """Return the cached/best-effort remote-main availability state."""
+    """Return the cached/best-effort availability for the selected channel."""
 
-    return ApplicationUpdater(root).check_availability(
+    return ApplicationUpdater(root, channel=channel).check_availability(
         timeout=timeout,
         cache_ttl=cache_ttl,
     )
 
 
-def update_application(root: str | Path) -> UpdateReport:
+def update_application(
+    root: str | Path, *, channel: str | None = None,
+) -> UpdateReport:
     """Run the complete sys_apps update and return its structured result."""
 
     from libs.app.hub.sync_lock import HubSyncBusy, hub_sync_lock
@@ -1016,7 +1067,7 @@ def update_application(root: str | Path) -> UpdateReport:
     try:
         with hub_sync_lock():
             pending = load_pending()
-            updater = ApplicationUpdater(root)
+            updater = ApplicationUpdater(root, channel=channel)
             report = updater.run()
             if pending is not None and report.success:
                 from libs.app.scheduler_tick import verify_installed_subprocess

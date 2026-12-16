@@ -15,6 +15,9 @@ from libs.app import cfg
 from libs.app.hub.scheduler import set_schedule, timer_status
 from libs.app.hub.sync_policy import effective_sync_mode
 from libs.app.hub.systemd_diagnostics import inspect_timer_sync
+from libs.app.self_updater import (
+    UPDATE_CHANNEL_MAIN, UPDATE_CHANNEL_PRERELEASE, normalize_update_channel,
+)
 from libs.app.scheduler_state import (
     HUB_INTERVALS, UPDATE_CHECK_INTERVALS, Job, SchedulerStateError,
     load_history, load_pending, next_due_at,
@@ -87,6 +90,12 @@ class SchedulerMenu(c_menu):
         self.subTitle = c_menu_block_items([
             (TXT_SCHEDULER_TIMER, timer_status()),
             (TXT_SCHEDULER_HUB_MODE, effective_sync_mode()),
+            (
+                TXT_SCHEDULER_UPDATE_CHANNEL,
+                normalize_update_channel(
+                    getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", UPDATE_CHANNEL_MAIN)
+                ),
+            ),
         ])
         try:
             status = inspect_timer_sync()
@@ -144,6 +153,14 @@ class SchedulerMenu(c_menu):
                 atRight=_interval_label(getattr(
                     cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 15
                 )),
+            ),
+            c_menu_item(
+                TXT_SCHEDULER_UPDATE_CHANNEL,
+                "r",
+                self.choose_update_channel,
+                atRight=normalize_update_channel(
+                    getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", UPDATE_CHANNEL_MAIN)
+                ),
             ),
             c_menu_item(TXT_SCHEDULER_INTERVAL, "h", self.choose_interval,
                         atRight=_interval_label(cfg.HUB_SYNC_INTERVAL_MINUTES)),
@@ -225,6 +242,38 @@ class SchedulerMenu(c_menu):
             cfg.save()
         except Exception:
             cfg.SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES = old
+            return onSelReturn().errRet(TXT_SCHEDULER_SAVE_FAILED)
+        self.menuRecycle = True
+        return onSelReturn().okRet(TXT_SCHEDULER_SAVED)
+
+    def choose_update_channel(self, selItem):
+        current = normalize_update_channel(
+            getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", UPDATE_CHANNEL_MAIN)
+        )
+        result = select(
+            TXT_SCHEDULER_UPDATE_CHANNEL_PROMPT.format(current=current),
+            [
+                select_item(TXT_SCHEDULER_CHANNEL_MAIN, "M", UPDATE_CHANNEL_MAIN),
+                select_item(
+                    TXT_SCHEDULER_CHANNEL_PRERELEASE,
+                    "P",
+                    UPDATE_CHANNEL_PRERELEASE,
+                ),
+            ],
+            title=TXT_SCHEDULER_UPDATE_CHANNEL,
+            processingText="",
+        )
+        if result is None or result.item is None:
+            return None
+        value = normalize_update_channel(result.item.data)
+        if value not in (UPDATE_CHANNEL_MAIN, UPDATE_CHANNEL_PRERELEASE):
+            return onSelReturn().errRet(TXT_SCHEDULER_SAVE_FAILED)
+        old = getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", UPDATE_CHANNEL_MAIN)
+        cfg.SCHEDULER_UPDATE_CHANNEL = value
+        try:
+            cfg.save()
+        except Exception:
+            cfg.SCHEDULER_UPDATE_CHANNEL = old
             return onSelReturn().errRet(TXT_SCHEDULER_SAVE_FAILED)
         self.menuRecycle = True
         return onSelReturn().okRet(TXT_SCHEDULER_SAVED)

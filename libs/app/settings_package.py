@@ -333,7 +333,9 @@ def _next_revision() -> int:
 
 
 def _hub_export() -> dict[str, Any]:
-    return HubSettings.from_cfg().export_dict()
+    # Export only the central/main profile; local routing is machine-local and
+    # must not be copied through SYSAPP1E.
+    return HubSettings.from_cfg(resolve_route=False).export_dict()
 
 
 def _hub_validate(data: dict[str, Any]) -> dict[str, Any]:

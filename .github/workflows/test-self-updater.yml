@@ -5,6 +5,9 @@ on:
     paths:
       - "libs/JBLibs"
       - "libs/app/self_updater.py"
+      - "libs/app/hub/settings.py"
+      - "libs/app/hub/menu.py"
+      - "libs/app/settings_package.py"
       - "libs/app/scheduler_*.py"
       - "libs/app/scheduled_release.py"
       - "scheduled_release_policy.json"
@@ -23,10 +26,12 @@ on:
       - "venv_install_step.py"
       - "tests/test_venv_install_step.py"
       - "tests/test_self_updater.py"
+      - "tests/test_hub_db_routing.py"
       - "tests/test_startup_diagnostics.py"
       - "tests/test_sftp_cifs_reconcile.py"
       - ".github/workflows/test-self-updater.yml"
       - ".github/workflows/release-sysapps.yml"
+      - ".github/workflows/release-sysapps-prerelease.yml"
 
 permissions:
   contents: read
@@ -75,7 +80,7 @@ jobs:
           raw = json.loads(Path("release.json").read_text(encoding="utf-8"))
           assert raw.get("format") == 1
           version = str(raw.get("version", "")).strip()
-          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?", version)
 
           cfg = Path("libs/app/cfg.py").read_text(encoding="utf-8")
           readme = Path("readme.md").read_text(encoding="utf-8")
@@ -98,6 +103,9 @@ jobs:
           python -m py_compile \
             venv_run.py \
             libs/app/self_updater.py \
+            libs/app/hub/settings.py \
+            libs/app/hub/menu.py \
+            libs/app/settings_package.py \
             libs/app/plugin_manager.py \
             libs/app/plugin_settings.py \
             libs/app/menus/menuBoss.py \
@@ -107,6 +115,7 @@ jobs:
             tests/test_venv_install_step.py \
             tests/test_sftp_cifs_reconcile.py \
             tests/test_self_updater.py \
+            tests/test_hub_db_routing.py \
             libs/app/scheduler_state.py \
             libs/app/scheduler_tick.py \
             libs/app/scheduler_menu.py \
@@ -114,9 +123,9 @@ jobs:
             tests/test_scheduler.py \
             tests/test_startup_diagnostics.py
 
-      - name: Run updater and startup diagnostic tests
+      - name: Run updater, routing and startup diagnostic tests
         shell: bash
-        run: python -m unittest -v tests.test_venv_install_step tests.test_self_updater tests.test_startup_diagnostics tests.test_scheduler
+        run: python -m unittest -v tests.test_venv_install_step tests.test_self_updater tests.test_hub_db_routing tests.test_startup_diagnostics tests.test_scheduler
 
       - name: Validate generated scheduler units with real systemd parsers
         shell: bash

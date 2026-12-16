@@ -7,7 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from libs.app.self_updater import ApplicationUpdater, ReleaseTarget, UpdateReport
+from libs.app.self_updater import (
+    ApplicationUpdater, ReleaseTarget, UpdateReport,
+    UPDATE_CHANNEL_PRERELEASE,
+)
 
 
 class SelfUpdaterTests(unittest.TestCase):
@@ -278,6 +281,45 @@ class SelfUpdaterTests(unittest.TestCase):
         self.assertEqual(result.state, "current")
         self.assertTrue(result.development_ahead)
         self.assertIn("development ahead", result.status_text)
+
+    def test_prerelease_channel_selects_latest_rc_and_queries_prerelease_branch(self) -> None:
+        updater = ApplicationUpdater(self.root, channel=UPDATE_CHANNEL_PRERELEASE)
+        output = (
+            "d" * 40 + "\trefs/heads/prerelease\n"
+            + "a" * 40 + "\trefs/tags/sys-apps-v2.26.10-rc.1\n"
+            + "b" * 40 + "\trefs/tags/sys-apps-v2.26.10-rc.2\n"
+            + "c" * 40 + "\trefs/tags/sys-apps-v2.26.9\n"
+        )
+        branch, target = updater._parse_remote_release_refs(output)
+
+        self.assertEqual(branch, "d" * 40)
+        self.assertEqual(target.version, "2.26.10-rc.2")
+        self.assertEqual(target.sha, "b" * 40)
+
+    def test_main_channel_ignores_release_candidates(self) -> None:
+        output = (
+            "d" * 40 + "\trefs/heads/main\n"
+            + "a" * 40 + "\trefs/tags/sys-apps-v2.26.10-rc.1\n"
+            + "b" * 40 + "\trefs/tags/sys-apps-v2.26.9\n"
+        )
+        branch, target = self.updater._parse_remote_release_refs(output)
+
+        self.assertEqual(branch, "d" * 40)
+        self.assertEqual(target.version, "2.26.9")
+
+    def test_prerelease_version_order_places_stable_after_rc(self) -> None:
+        updater = ApplicationUpdater(self.root, channel=UPDATE_CHANNEL_PRERELEASE)
+        self.assertLess(
+            updater._version_key("2.26.10-rc.2"),
+            updater._version_key("2.26.10"),
+        )
+
+    def test_main_channel_can_promote_an_installed_rc_to_stable(self) -> None:
+        (self.root / "release.json").write_text(
+            '{"format":1,"version":"2.26.10-rc.1"}\n',
+            encoding="utf-8",
+        )
+        self.assertEqual(self.updater._read_release_version(), "2.26.10-rc.1")
 
     def test_main_update_fetches_and_fast_forwards_exact_release(self) -> None:
         before = "a" * 40

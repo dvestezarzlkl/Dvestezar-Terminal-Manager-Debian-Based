@@ -22,7 +22,10 @@ from .runtime import hub_runtime
 from .sync_policy import effective_sync_mode
 from .scheduler import set_schedule, timer_status
 from .systemd_diagnostics import inspect_timer_sync, last_service_run, run_systemd_sync
-from .settings import HubSettings, apply_settings
+from .settings import (
+    HUB_DB_ROUTE_AUTO, HUB_DB_ROUTE_LOCAL, HUB_DB_ROUTE_MAIN,
+    HubSettings, apply_settings,
+)
 from .menu_ssh_security import HubSshSecurityInventoryMenu
 from .menu_managed_user_profiles import HubManagedUserProfilesMenu
 from libs.app.menu_network_lists import network_lists_menu_item
@@ -66,12 +69,19 @@ class HubSettingsMenu(c_menu):
 
     def onShowMenu(self) -> None:
         settings = HubSettings.from_cfg()
+        route_labels = {
+            HUB_DB_ROUTE_AUTO: TXT_HUB_DB_ROUTE_AUTO,
+            HUB_DB_ROUTE_MAIN: TXT_HUB_DB_ROUTE_MAIN,
+            HUB_DB_ROUTE_LOCAL: TXT_HUB_DB_ROUTE_LOCAL,
+        }
         managed_keys = centrally_managed_config_keys()
         hide_managed = not local_settings_override_enabled()
         self.title = c_menu_block_items(blockColor=en_color.BRIGHT_CYAN)
         self.title.append(TXT_HUB_TITLE)
         self.subTitle = c_menu_block_items()
         self.subTitle.append((TXT_HUB_STATUS, text_color(hub_runtime.status_text(), self._status_color())))
+        self.subTitle.append((TXT_HUB_SOURCE, settings.source))
+        self.subTitle.append((TXT_HUB_DB_ROUTE, route_labels[settings.route]))
         self.subTitle.append((TXT_HUB_TARGET, f"{settings.host}:{settings.port}/{settings.database}"))
         self.subTitle.append((TXT_HUB_PREFIX, settings.prefix))
         self.subTitle.append((TXT_HUB_SCHEMA_VERSION, self._schema_status_text()))
@@ -112,6 +122,12 @@ class HubSettingsMenu(c_menu):
                 self.choose_sync_mode,
                 atRight=mode_labels[mode],
             ),
+            c_menu_item(
+                TXT_HUB_DB_ROUTE,
+                "r",
+                self.choose_db_route,
+                atRight=route_labels[settings.route],
+            ),
             *(
                 [c_menu_item(
                     text_color(TXT_HUB_SYSTEMD_TEST, en_color.BRIGHT_CYAN),
@@ -125,15 +141,27 @@ class HubSettingsMenu(c_menu):
                 TXT_HUB_DB_HOST,
                 "h",
                 self.edit_host,
-                atRight=settings.host or TXT_HUB_NOT_SET,
+                atRight=settings.main_host or TXT_HUB_NOT_SET,
                 hidden=hide_managed and "HUB_DB_HOST" in managed_keys,
             ),
             c_menu_item(
                 TXT_HUB_DB_PORT,
                 "p",
                 self.edit_port,
-                atRight=str(settings.port),
+                atRight=str(settings.main_port or 3306),
                 hidden=hide_managed and "HUB_DB_PORT" in managed_keys,
+            ),
+            c_menu_item(
+                TXT_HUB_DB_LOCAL_HOST,
+                "l",
+                self.edit_local_host,
+                atRight=settings.local_host or TXT_HUB_NOT_SET,
+            ),
+            c_menu_item(
+                TXT_HUB_DB_LOCAL_PORT,
+                "n",
+                self.edit_local_port,
+                atRight=str(settings.local_port),
             ),
             c_menu_item(
                 TXT_HUB_DB_USER,
@@ -268,6 +296,38 @@ class HubSettingsMenu(c_menu):
             hub_runtime.sync_core_best_effort()
         return onSelReturn(ok=TXT_HUB_SAVED)
 
+    def choose_db_route(self, selItem: c_menu_item) -> onSelReturn:
+        current = str(getattr(cfg, "HUB_DB_ROUTE", HUB_DB_ROUTE_AUTO) or "").lower()
+        if current not in (HUB_DB_ROUTE_AUTO, HUB_DB_ROUTE_MAIN, HUB_DB_ROUTE_LOCAL):
+            current = HUB_DB_ROUTE_AUTO
+        labels = {
+            HUB_DB_ROUTE_AUTO: TXT_HUB_DB_ROUTE_AUTO,
+            HUB_DB_ROUTE_MAIN: TXT_HUB_DB_ROUTE_MAIN,
+            HUB_DB_ROUTE_LOCAL: TXT_HUB_DB_ROUTE_LOCAL,
+        }
+        choice = select(
+            TXT_HUB_DB_ROUTE_PROMPT.format(current=labels[current]),
+            [
+                select_item(TXT_HUB_DB_ROUTE_AUTO, "A", HUB_DB_ROUTE_AUTO),
+                select_item(TXT_HUB_DB_ROUTE_MAIN, "M", HUB_DB_ROUTE_MAIN),
+                select_item(TXT_HUB_DB_ROUTE_LOCAL, "L", HUB_DB_ROUTE_LOCAL),
+            ],
+            title=TXT_HUB_DB_ROUTE,
+        )
+        if choice is None or choice.item is None:
+            return onSelReturn()
+        selected = choice.item.data
+        if selected not in (HUB_DB_ROUTE_AUTO, HUB_DB_ROUTE_MAIN, HUB_DB_ROUTE_LOCAL):
+            return onSelReturn().errRet(TXT_HUB_DB_ROUTE_INVALID)
+        old = current
+        cfg.HUB_DB_ROUTE = selected
+        try:
+            self._save("HUB_DB_ROUTE")
+        except Exception:
+            cfg.HUB_DB_ROUTE = old
+            return onSelReturn().errRet(TXT_HUB_SAVE_FAILED)
+        return onSelReturn(ok=TXT_HUB_SAVED)
+
     def test_systemd_sync(self, selItem: c_menu_item) -> onSelReturn:
         if effective_sync_mode() != "timer":
             return onSelReturn().errRet(TXT_HUB_SYSTEMD_MODE_REQUIRED)
@@ -321,6 +381,9 @@ class HubSettingsMenu(c_menu):
 
     def edit_host(self, selItem: c_menu_item) -> onSelReturn:
         return self._edit_text(TXT_HUB_DB_HOST, "HUB_DB_HOST")
+
+    def edit_local_host(self, selItem: c_menu_item) -> onSelReturn:
+        return self._edit_text(TXT_HUB_DB_LOCAL_HOST, "HUB_DB_LOCAL_HOST")
 
     def edit_user(self, selItem: c_menu_item) -> onSelReturn:
         return self._edit_text(TXT_HUB_DB_USER, "HUB_DB_USER")
@@ -381,6 +444,11 @@ class HubSettingsMenu(c_menu):
 
     def edit_port(self, selItem: c_menu_item) -> onSelReturn:
         return self._edit_number(TXT_HUB_DB_PORT, "HUB_DB_PORT", 1, 65535)
+
+    def edit_local_port(self, selItem: c_menu_item) -> onSelReturn:
+        return self._edit_number(
+            TXT_HUB_DB_LOCAL_PORT, "HUB_DB_LOCAL_PORT", 1, 65535
+        )
 
     def edit_timeout(self, selItem: c_menu_item) -> onSelReturn:
         return self._edit_number(TXT_HUB_TIMEOUT, "HUB_CONNECT_TIMEOUT", 1, 30)

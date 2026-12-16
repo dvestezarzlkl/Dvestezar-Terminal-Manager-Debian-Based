@@ -6,7 +6,7 @@ from libs.JBLibs.machine_info import c_machine_info
 from ..app import g_def as defs
 
 # cspell:ignore fullchain
-VERSION = "2.26.10"
+VERSION = "2.26.10-rc.1"
 MAIN_TITLE: str = f"Dvestezar Terminal Manager (Debian Based) - version: {VERSION}"
 
 # **** následují proměnné které budou přepsány z config.ini který je v root-u hlavního skriptu, tzn jak je app.py ****
@@ -43,11 +43,17 @@ HUB_DB_NAME:str           = "sys_apps"                    # výchozí databáze 
 HUB_DB_PREFIX:str         = "sysapps_"                    # validovaný prefix tabulek
 HUB_CONNECT_TIMEOUT:int   = 3                               # krátký startup/connect timeout
 HUB_AUTO_SYNC:bool        = True                            # kompatibilní legacy startup režim z central settings
+# Lokální volba DB profilu není součástí SYSAPP1E. V režimu auto se při každém
+# novém Hub operation nejdříve provede krátký TCP probe local endpointu.
+HUB_DB_ROUTE:str          = "auto"                         # auto/main/local
+HUB_DB_LOCAL_HOST:str     = "sys_apps.local"               # lokální DB profil
+HUB_DB_LOCAL_PORT:int     = 33890                           # lokální DB profil (záměrně nestandardní)
 HUB_SYNC_MODE:str        = ""                              # lokalni: ""=legacy auto_sync; startup/timer/off; neexportovat do SYSAPP1E
 HUB_SYNC_INTERVAL_MINUTES:int = 60                           # local scheduler interval: 30/60/120/360/720/1440
 SCHEDULER_UPDATE_CHECK:bool = True                            # local only, base timer is 5min
 SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES:int = 15              # local only: 15/30/60/120/360/720/1440
 SCHEDULER_AUTO_INSTALL:bool = True                            # local only; candidate must separately opt in
+SCHEDULER_UPDATE_CHANNEL:str = "main"                        # local only: main/prerelease
 
 # Centrální distribuce přenositelných nastavení
 SETTINGS_URL:str          = ""                              # HTTPS URL s jedním šifrovaným SYSAPP1E balíkem
