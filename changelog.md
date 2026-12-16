@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.9
+
+- DEV #3843: finalized the scheduled updater release with one 5-minute base tick, independent release-check and Hub cadences, active-menu deferral, exact-release verification, protected pending-install state, process-group cleanup and explicit repair handling for partial installs.
+
 ## v2.26.8
 
 - FIX #3842: SSH Manager 1.5.8 / JBLibs 1.2.69: effective sudo distinguishes an explicit denial (including sudo list-mode exit 0) from an actual permission or failed query; SMB ONLY conversion remains fail-closed.
