@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.11-rc.3
+
+- CLI bootstrap podporuje `-v`/`--version`, `-h`/`--help` a přímý `--update` bez spuštění interaktivního menu. Přímý update používá stejný exact-release, submodule, plugin, setup a ověřovací kontrakt jako položka v menu.
+
 ## v2.26.11-rc.2
 
 - UX Firewall Manager: standardní pravidlo se nyní upravuje v návratném submenu s aktuálními hodnotami, volbou povoleno/zakázáno a samostatným read-only Apply/Test před uložením desired-state. Hranice chráněného živého UFW Apply zůstává beze změny.
