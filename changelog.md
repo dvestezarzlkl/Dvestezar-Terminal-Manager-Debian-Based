@@ -1,8 +1,9 @@
 # Changelog
 
-## v2.26.11-rc.4
+## v2.26.11
 
 - CLI vstup je oddělený do launcheru a lehkého bootstrap modulu, takže `-v`/`--version`, `-h`/`--help` a `--update` fungují bez menu a změna neblokuje unattended update starších instalací přes chráněný `venv_run.py`.
+- Po ověření na dev VM je release výslovně povolen pro automatickou instalaci schedulerem.
 
 ## v2.26.11-rc.3
 
