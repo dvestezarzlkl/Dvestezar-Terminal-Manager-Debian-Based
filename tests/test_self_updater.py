@@ -314,6 +314,121 @@ class SelfUpdaterTests(unittest.TestCase):
             updater._version_key("2.26.10"),
         )
 
+    def test_release_origin_verification_uses_approved_branch_for_stable_and_rc(self) -> None:
+        for version, branch in (("2.25.0", "main"), ("2.26.0-rc.1", "prerelease")):
+            with self.subTest(version=version, branch=branch):
+                target = ReleaseTarget(
+                    version=version,
+                    sha="b" * 40,
+                    tag=f"sys-apps-v{version}",
+                )
+                branch_sha = "c" * 40
+                commands = []
+
+                def capture(cmd, **kwargs):
+                    commands.append(list(cmd))
+                    if "ls-remote" in cmd:
+                        return 0, (
+                            f"{branch_sha}\trefs/heads/{branch}\n"
+                            f"{target.sha}\trefs/tags/{target.tag}"
+                        )
+                    if cmd[:3] == ["git", "rev-parse", "--verify"]:
+                        return 0, branch_sha
+                    if cmd[:2] == ["git", "rev-parse"]:
+                        return 0, target.sha
+                    if cmd[:3] == ["git", "merge-base", "--is-ancestor"]:
+                        return 0, ""
+                    return 0, ""
+
+                with patch.object(
+                    self.updater, "_capture", side_effect=capture
+                ), patch.object(
+                    self.updater, "_run_live", return_value=True
+                ) as run_live:
+                    self.assertEqual(
+                        self.updater._verify_remote_release_origin(
+                            target, timeout=15
+                        ),
+                        branch_sha,
+                    )
+
+                ls_remote = next(command for command in commands if "ls-remote" in command)
+                self.assertIn(f"refs/heads/{branch}", ls_remote)
+                self.assertIn(f"refs/tags/{target.tag}", ls_remote)
+                self.assertEqual(run_live.call_count, 2)
+
+    def test_release_origin_verification_refuses_tag_changed_after_selection(self) -> None:
+        target = ReleaseTarget("2.25.0", "b" * 40, "sys-apps-v2.25.0")
+        branch_sha = "c" * 40
+        with patch.object(
+            self.updater,
+            "_capture",
+            return_value=(
+                0,
+                f"{branch_sha}\trefs/heads/main\n"
+                f"{'d' * 40}\trefs/tags/{target.tag}",
+            ),
+        ), patch.object(self.updater, "_run_live") as run_live:
+            self.assertIsNone(
+                self.updater._verify_remote_release_origin(target, timeout=15)
+            )
+
+        run_live.assert_not_called()
+        self.assertIn("changed after selection", self.updater.report.error or "")
+
+    def test_release_origin_verification_refuses_branch_changed_during_fetch(self) -> None:
+        target = ReleaseTarget("2.25.0", "b" * 40, "sys-apps-v2.25.0")
+        selected_branch = "c" * 40
+        fetched_branch = "d" * 40
+
+        def capture(cmd, **kwargs):
+            if "ls-remote" in cmd:
+                return 0, (
+                    f"{selected_branch}\trefs/heads/main\n"
+                    f"{target.sha}\trefs/tags/{target.tag}"
+                )
+            if cmd[:3] == ["git", "rev-parse", "--verify"]:
+                return 0, fetched_branch
+            return 0, ""
+
+        with patch.object(self.updater, "_capture", side_effect=capture), patch.object(
+            self.updater, "_run_live", return_value=True
+        ) as run_live:
+            self.assertIsNone(
+                self.updater._verify_remote_release_origin(target, timeout=15)
+            )
+
+        self.assertEqual(run_live.call_count, 1)
+        self.assertIn("changed during verification", self.updater.report.error or "")
+
+    def test_release_origin_verification_refuses_tag_not_in_approved_branch(self) -> None:
+        target = ReleaseTarget("2.25.0", "b" * 40, "sys-apps-v2.25.0")
+        branch_sha = "c" * 40
+
+        def capture(cmd, **kwargs):
+            if "ls-remote" in cmd:
+                return 0, (
+                    f"{branch_sha}\trefs/heads/main\n"
+                    f"{target.sha}\trefs/tags/{target.tag}"
+                )
+            if cmd[:3] == ["git", "rev-parse", "--verify"]:
+                return 0, branch_sha
+            if cmd[:2] == ["git", "rev-parse"]:
+                return 0, target.sha
+            if cmd[:3] == ["git", "merge-base", "--is-ancestor"]:
+                return 1, ""
+            return 0, ""
+
+        with patch.object(self.updater, "_capture", side_effect=capture), patch.object(
+            self.updater, "_run_live", return_value=True
+        ) as run_live:
+            self.assertIsNone(
+                self.updater._verify_remote_release_origin(target, timeout=15)
+            )
+
+        self.assertEqual(run_live.call_count, 2)
+        self.assertIn("not an ancestor", self.updater.report.error or "")
+
     def test_main_channel_can_promote_an_installed_rc_to_stable(self) -> None:
         (self.root / "release.json").write_text(
             '{"format":1,"version":"2.26.10-rc.1"}\n',
@@ -353,6 +468,10 @@ class SelfUpdaterTests(unittest.TestCase):
             return_value=(0, "", "c" * 40, target),
         ), patch.object(
             self.updater,
+            "_verify_remote_release_origin",
+            return_value="c" * 40,
+        ) as verify_origin, patch.object(
+            self.updater,
             "_capture",
             side_effect=capture,
         ), patch.object(
@@ -363,7 +482,7 @@ class SelfUpdaterTests(unittest.TestCase):
             self.assertTrue(self.updater._update_main_repository())
 
         live_commands = [call.args[1] for call in run_live.call_args_list]
-        self.assertTrue(any("fetch" in cmd for cmd in live_commands))
+        verify_origin.assert_called_once_with(target, timeout=15)
         self.assertIn(
             ["git", "-c", "submodule.recurse=false", "merge", "--ff-only", target_sha],
             live_commands,
@@ -402,6 +521,10 @@ class SelfUpdaterTests(unittest.TestCase):
                 ), patch.object(
                     self.updater, "_query_remote_release", return_value=(0, "", "c" * 40, target)
                 ), patch.object(
+                    self.updater,
+                    "_verify_remote_release_origin",
+                    return_value="c" * 40,
+                ), patch.object(
                     self.updater, "_capture", side_effect=capture
                 ), patch.object(
                     self.updater, "_run_live", side_effect=live
@@ -415,7 +538,7 @@ class SelfUpdaterTests(unittest.TestCase):
                     else:
                         gate.assert_not_called()
                         marker.assert_not_called()
-                self.assertEqual(events, ["fetch", "verify", "merge"] if allowed else ["fetch", "verify"])
+                self.assertEqual(events, ["verify", "merge"] if allowed else ["verify"])
                 self.assertEqual(self.updater.report.core_changed, allowed)
                 if not allowed:
                     self.assertEqual(self.updater.report.error, "Incompatible Hub schema")
@@ -478,6 +601,10 @@ class SelfUpdaterTests(unittest.TestCase):
             self.updater,
             "_query_remote_release",
             return_value=(0, "", "c" * 40, target),
+        ), patch.object(
+            self.updater,
+            "_verify_remote_release_origin",
+            return_value="c" * 40,
         ), patch.object(
             self.updater,
             "_capture",
