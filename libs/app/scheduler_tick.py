@@ -124,7 +124,6 @@ def tick(root: Path = APP_ROOT) -> int:
     cfg.load()
     history = load_history()
     now = int(time.time())
-    installed = False
     pending = load_pending()
     if pending is not None:
         history.update.finish(now, "repair-required")
@@ -161,7 +160,7 @@ def tick(root: Path = APP_ROOT) -> int:
                 ):
                     target = ReleaseTarget(available.remote_version, available.target_sha, available.remote_tag)
                     try:
-                        installed = _attempt_update(root, target, history)
+                        _attempt_update(root, target, history)
                     except Exception:
                         history.update.finish(int(time.time()), "failed")
                         save_history(history)
@@ -192,7 +191,7 @@ def tick(root: Path = APP_ROOT) -> int:
         return 1
     if hub_active:
         now = int(time.time())
-        if installed or due(history.hub, now, interval * 60):
+        if due(history.hub, now, interval * 60):
             history.hub.start(now)
             save_history(history)
             rc = _child(root, ["--hub-sync"], 600)

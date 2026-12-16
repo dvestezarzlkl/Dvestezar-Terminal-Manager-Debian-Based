@@ -93,6 +93,34 @@ class SchedulerTickTests(unittest.TestCase):
         self.assertEqual(history.check.result, "blocked")
         self.assertEqual(history.hub.result, "ok")
 
+    def test_install_does_not_bypass_hubs_own_due_interval(self):
+        history = state.History()
+        history.hub.success = 1900
+        history.hub.result = "ok"
+        available = UpdateAvailability(
+            state="available", remote_version="2.26.9",
+            target_sha="b" * 40, remote_tag="sys-apps-v2.26.9",
+        )
+        with patch.object(cfg, "load"), patch.object(cfg, "SCHEDULER_UPDATE_CHECK", True), patch.object(
+            cfg, "SCHEDULER_AUTO_INSTALL", True,
+        ), patch.object(cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 15), patch.object(
+            cfg, "HUB_ENABLED", True,
+        ), patch.object(cfg, "HUB_SYNC_INTERVAL_MINUTES", 60), patch.object(
+            tick, "effective_sync_mode", return_value="timer"), patch.object(
+            tick, "time", SimpleNamespace(time=lambda: 2000),
+        ), patch.object(tick, "load_history", return_value=history), patch.object(
+            tick, "load_pending", return_value=None,
+        ), patch.object(tick, "save_history"), patch.object(
+            tick, "ApplicationUpdater"
+        ) as updater, patch.object(tick, "_attempt_update", return_value=True) as attempt, patch.object(
+            tick, "_child", return_value=0,
+        ) as child:
+            updater.return_value.check_availability.return_value = available
+            self.assertEqual(tick.tick(Path("/fixture")), 0)
+        attempt.assert_called_once()
+        child.assert_not_called()
+        self.assertEqual(history.hub.success, 1900)
+
     def test_busy_interactive_menu_never_starts_install(self):
         history = state.History()
         with patch.object(tick, "save_history"), patch.object(
