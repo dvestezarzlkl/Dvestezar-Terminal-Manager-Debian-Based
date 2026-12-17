@@ -1,6 +1,6 @@
 # Changelog
 
-- WIP: Scheduler zaznamenává start, rozhodnutí a výsledek jednotlivých úloh bez obsahu konfigurace.
+- Scheduler zaznamenává start, rozhodnutí a výsledek jednotlivých úloh bez obsahu konfigurace; startovací řádek se sjednocuje i pro další vstupní cesty.
 
 ## v2.26.11
 

@@ -60,6 +60,9 @@ def verify_installed(root: Path, sha: str, version: str) -> bool:
         from libs.JBLibs.helper import setLng
         from libs.JBLibs import __version__ as library_version
         setLng(cfg.LANGUAGE)
+        from libs.JBLibs.helper import getLogger
+        from libs.app.runtime_log import start_record
+        getLogger(__name__).info("%s", start_record(cfg.VERSION, "scheduler-verify"))
         updater = ApplicationUpdater(root)
         if cfg.VERSION != version or updater._head() != sha or updater._read_release_version() != version:
             return False
@@ -146,7 +149,8 @@ def tick(root: Path = APP_ROOT) -> int:
     from libs.JBLibs.helper import getLogger
     global log
     log = getLogger(__name__)
-    log.info("***** Start SysApps version=%s mode=scheduler-tick source=unknown pid=%d *****", cfg.VERSION, os.getpid())
+    from libs.app.runtime_log import start_record
+    log.info("%s", start_record(cfg.VERSION, "scheduler-tick"))
     history = load_history()
     now = int(time.time())
     pending = load_pending()

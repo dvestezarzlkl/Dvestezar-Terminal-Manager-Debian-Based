@@ -65,7 +65,7 @@ class SchedulerTickTests(unittest.TestCase):
         messages = [str(call.args[0]) for call in logger.debug.call_args_list]
         self.assertTrue(any("release-check skipped reason=not-due" in msg for msg in messages))
         self.assertTrue(any("hub-sync skipped reason=not-due" in msg for msg in messages))
-        self.assertTrue(any("Start SysApps version=" in str(call.args[0]) for call in logger.info.call_args_list))
+        self.assertTrue(any("Start SysApps version=" in str(call.args[1]) for call in logger.info.call_args_list if len(call.args) > 1))
 
     def test_lookup_failure_does_not_block_independent_hub_sync(self):
         history = state.History()
