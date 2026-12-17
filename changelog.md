@@ -1,6 +1,6 @@
 # Changelog
 
-- Scheduler zaznamenává start, rozhodnutí a výsledek jednotlivých úloh bez obsahu konfigurace; startovací řádek se sjednocuje i pro další vstupní cesty.
+- Scheduler zaznamenává start, rozhodnutí a výsledek jednotlivých úloh bez obsahu konfigurace; další headless vstupy používají sjednocený startovací řádek. Interaktivní menu zachovává původní záznam kvůli kompatibilitě unattended update.
 
 ## v2.26.11
 

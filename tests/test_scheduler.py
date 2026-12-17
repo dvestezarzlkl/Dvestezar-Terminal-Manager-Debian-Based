@@ -53,6 +53,28 @@ class SchedulerStateTests(unittest.TestCase):
 
 
 class SchedulerTickTests(unittest.TestCase):
+    def test_busy_before_initialization_preserves_rc_and_reports_to_stderr(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        stderr, stdout = io.StringIO(), io.StringIO()
+        with patch.object(tick.os, "geteuid", return_value=0), patch.object(tick, "hub_sync_lock", side_effect=tick.HubSyncBusy()), patch.object(cfg, "load") as load, redirect_stderr(stderr), redirect_stdout(stdout):
+            self.assertEqual(tick.main(["--scheduler-tick"]), 0)
+        load.assert_not_called()
+        self.assertIn("reason=busy", stderr.getvalue())
+        self.assertEqual(stdout.getvalue(), "")
+
+    def test_policy_reason_never_logs_arbitrary_error(self):
+        history = state.History()
+        lock = SimpleNamespace(close=lambda: None, operation_scope=lambda name: nullcontext())
+        logger = unittest.mock.Mock()
+        report = SimpleNamespace(success=False, scheduled_status="blocked-policy", error="secret-sentinel")
+        with patch.object(tick, "log", logger), patch.object(tick, "save_history"), patch.object(tick, "try_acquire_interactive_lock", return_value=(lock, None)), patch.object(tick, "hub_sync_lock", return_value=nullcontext()), patch.object(tick, "load_pending", return_value=None), patch.object(tick, "ApplicationUpdater") as updater:
+            updater.return_value.run.return_value = report
+            self.assertFalse(tick._attempt_update(Path("/fixture"), ReleaseTarget("2.26.9", "b" * 40, "sys-apps-v2.26.9"), history))
+        self.assertEqual(history.update.result, "blocked-policy")
+        self.assertIn("unknown", str(logger.warning.call_args_list))
+        self.assertNotIn("secret-sentinel", str(logger.warning.call_args_list))
+
     def test_not_due_is_logged_without_starting_jobs(self):
         history = state.History()
         history.check.success = 1900

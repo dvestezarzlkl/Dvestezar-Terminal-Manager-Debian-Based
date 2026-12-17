@@ -90,8 +90,7 @@ _logger_elapsed = perf_counter() - _logger_started
 
 log.info("")
 log.info("")
-from libs.app.runtime_log import start_record
-log.info("%s", start_record(cfg.VERSION, "menu" if not sys.argv[1:] else "interactive-command"))
+log.info("***** Start version: %s at %s *****", cfg.VERSION, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
 log.info(
     "Startup bootstrap runtime arguments: done in %.3fs (local_settings_override=%s)",
     _runtime_args_elapsed,

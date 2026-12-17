@@ -31,6 +31,15 @@ TICK_LOCK = Path("/run/lock/jb_sys_apps_scheduler.lock")
 _SHA = re.compile(r"[0-9a-f]{40}")
 _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?")
 log = logging.getLogger(__name__)
+_POLICY_REASONS = {
+    "Invalid release SHA.": "invalid-sha",
+    "OS is not in the tested unattended-update policy.": "unsupported-os",
+    "A working Python 3.10+ virtual environment is required.": "invalid-runtime",
+    "Invalid candidate unattended-update policy.": "invalid-policy",
+    "Candidate is not approved for unattended installation.": "not-approved",
+    "Runtime setup or dependency changes require manual Update.": "protected-runtime-change",
+    "Cannot verify unattended release compatibility.": "verification-failed",
+}
 
 
 def _child(root: Path, args: list[str], timeout: int) -> int:
@@ -114,6 +123,8 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
                     int(time.time()), "repair-required" if load_pending() is not None else report.scheduled_status
                 )
                 log.warning("scheduler update result=%s", history.update.result)
+                if history.update.result == "blocked-policy":
+                    log.warning("scheduler update blocked-policy reason=%s", _POLICY_REASONS.get(report.error, "unknown"))
                 return False
             pending = load_pending()
             if pending is None or pending.target_sha != target.sha or pending.version != target.version:
@@ -276,6 +287,7 @@ def main(args: list[str] | None = None) -> int:
             finally:
                 log.info("scheduler tick finished rc=%d elapsed=%.3fs", rc, time.monotonic() - started)
     except HubSyncBusy:
+        print("SysApps scheduler: tick skipped reason=busy.", file=sys.stderr)
         return 0
     except Exception:
         # Never put raw subprocess/DB/config errors into systemd history.
