@@ -202,6 +202,23 @@ class SchedulerTickTests(unittest.TestCase):
                     finish.assert_not_called()
             self.assertEqual(history.update.result, "installed" if verified else "repair-required")
 
+    def test_warning_summary_never_logs_raw_details(self):
+        target = ReleaseTarget("2.26.9", "b" * 40, "sys-apps-v2.26.9")
+        pending = state.PendingInstall("a" * 40, target.sha, target.version, 100)
+        logger = unittest.mock.Mock()
+        lock = SimpleNamespace(close=lambda: None, operation_scope=lambda name: nullcontext())
+        report = SimpleNamespace(success=True, warnings=["secret-sentinel", "private text"], warning_codes=["skip-private-not-installed", "optional-failure"])
+        history = state.History()
+        with patch.object(tick, "log", logger), patch.object(tick, "save_history"), patch.object(tick, "try_acquire_interactive_lock", return_value=(lock, None)), patch.object(tick, "hub_sync_lock", return_value=nullcontext()), patch.object(tick, "load_pending", side_effect=[None, pending]), patch.object(tick, "ApplicationUpdater") as updater, patch.object(tick, "verify_installed_subprocess", return_value=True), patch.object(tick, "finish_install"):
+            updater.return_value.run.return_value = report
+            self.assertTrue(tick._attempt_update(Path("/fixture"), target, history))
+        self.assertEqual(history.update.result, "warning")
+        calls = str(logger.info.call_args_list)
+        self.assertIn("skip-private-not-installed", calls)
+        self.assertIn("optional-failure", calls)
+        self.assertNotIn("secret-sentinel", calls)
+        self.assertNotIn("private text", calls)
+
 
 class CandidatePolicyTests(unittest.TestCase):
     def test_exact_git_policy_and_runtime_change_gate(self):

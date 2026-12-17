@@ -141,6 +141,19 @@ class SelfUpdaterTests(unittest.TestCase):
             self.assertTrue(self.updater._update_plugin("private_plugin", plugin))
         run_live.assert_not_called()
         self.assertIn("has no private_plugin.cd token", self.updater.report.warnings[0])
+        self.assertEqual(self.updater.report.warning_codes, ["skip-private-not-installed"])
+
+    def test_installed_private_plugin_without_token_is_optional_failure(self) -> None:
+        plugin = {"adr_name": "app_50_private", "private": True, "optional": True}
+        path = "libs/app/menus/app_50_private"
+        with patch.object(self.updater, "_configured_submodule_paths", return_value={path}), patch.object(self.updater, "_is_initialized_submodule", return_value=True):
+            self.assertTrue(self.updater._update_plugin("private_plugin", plugin))
+        self.assertEqual(self.updater.report.warning_codes, ["optional-failure"])
+
+    def test_catalog_error_has_fixed_code(self) -> None:
+        with patch.object(self.updater.plugins, "load_catalog", side_effect=ValueError("secret-sentinel")):
+            self.assertEqual(self.updater._load_plugins(), {})
+        self.assertEqual(self.updater.report.warning_codes, ["catalog-error"])
 
     def test_required_private_plugin_without_token_fails(self) -> None:
         plugin = {
@@ -186,6 +199,7 @@ class SelfUpdaterTests(unittest.TestCase):
             self.assertTrue(self.updater._update_plugin("private_plugin", plugin))
         run_live.assert_not_called()
         self.assertIn("disabled by local plugin settings", self.updater.report.warnings[0])
+        self.assertEqual(self.updater.report.warning_codes, ["skip-disabled"])
 
     def test_catalog_auto_update_false_is_not_touched(self) -> None:
         plugin = {
@@ -197,6 +211,7 @@ class SelfUpdaterTests(unittest.TestCase):
         with patch.object(self.updater, "_run_live") as run_live:
             self.assertTrue(self.updater._update_plugin("public_plugin", plugin))
         run_live.assert_not_called()
+        self.assertEqual(self.updater.report.warning_codes, ["skip-auto-update-disabled"])
 
     def test_plugin_path_rejects_parent_directory(self) -> None:
         self.assertIsNone(

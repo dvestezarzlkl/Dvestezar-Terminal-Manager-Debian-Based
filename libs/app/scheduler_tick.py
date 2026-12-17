@@ -126,6 +126,17 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
                 if history.update.result == "blocked-policy":
                     log.warning("scheduler update blocked-policy reason=%s", _POLICY_REASONS.get(report.error, "unknown"))
                 return False
+            # Only fixed codes are logged; plugin identifiers and exception text
+            # may contain configuration or secrets and are never emitted here.
+            known_codes = ("skip-disabled", "skip-auto-update-disabled", "skip-private-not-installed", "optional-failure", "catalog-error")
+            warning_codes = getattr(report, "warning_codes", ())
+            for code in known_codes:
+                count = warning_codes.count(code)
+                if count:
+                    log.info("scheduler update warning code=%s count=%d", code, count)
+            unclassified = len(report.warnings) - sum(warning_codes.count(code) for code in known_codes)
+            if unclassified > 0:
+                log.info("scheduler update warning code=unclassified count=%d", unclassified)
             pending = load_pending()
             if pending is None or pending.target_sha != target.sha or pending.version != target.version:
                 log.warning("scheduler update blocked reason=pending-marker")

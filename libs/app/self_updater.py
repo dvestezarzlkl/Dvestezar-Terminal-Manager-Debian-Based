@@ -96,6 +96,7 @@ class UpdateReport:
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
     scheduled_status: str = "blocked"
+    warning_codes: list[str] = field(default_factory=list)
 
     @property
     def changed(self) -> bool:
@@ -994,6 +995,7 @@ class ApplicationUpdater:
         try:
             return self.plugins.load_catalog()
         except Exception as exc:
+            self.report.warning_codes.append("catalog-error")
             self.report.warnings.append(
                 f"Plugin config {PLUGINS_CONFIG} cannot be read: {exc}"
             )
@@ -1002,9 +1004,10 @@ class ApplicationUpdater:
     def _plugin_path(self, plugin: dict) -> str | None:
         return self.plugins.plugin_path(plugin)
 
-    def _plugin_failure(self, plugin_id: str, optional: bool, message: str) -> bool:
+    def _plugin_failure(self, plugin_id: str, optional: bool, message: str, *, warning_code: str = "optional-failure") -> bool:
         full_message = f"Plugin {plugin_id}: {message}"
         if optional:
+            self.report.warning_codes.append(warning_code)
             self.report.warnings.append(full_message + " Core update continues.")
             return True
         self.report.error = full_message
@@ -1024,12 +1027,14 @@ class ApplicationUpdater:
                 f"local enabled state cannot be read: {exc}",
             )
         if not enabled:
+            self.report.warning_codes.append("skip-disabled")
             self.report.warnings.append(
                 f"Plugin {plugin_id} is disabled by local plugin settings; skipped."
             )
             return True
 
         if not auto_update:
+            self.report.warning_codes.append("skip-auto-update-disabled")
             self.report.warnings.append(
                 f"Plugin {plugin_id} auto-update is disabled by {PLUGINS_CONFIG}; skipped."
             )
@@ -1061,6 +1066,7 @@ class ApplicationUpdater:
                 plugin_id,
                 optional,
                 f"is private, {install_state} and has no {plugin_id}.cd token; skipped.",
+                warning_code="optional-failure" if initialized else "skip-private-not-installed",
             )
 
         if initialized:

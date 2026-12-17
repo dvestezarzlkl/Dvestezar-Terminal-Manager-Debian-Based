@@ -2,6 +2,7 @@
 
 ## v2.26.12-rc.1
 
+- Scheduler uvádí bezpečné souhrnné kódy pro záměrné přeskočení pluginu, volitelné selhání a chybu katalogu, bez citlivého textu.
 - Scheduler zaznamenává start, rozhodnutí a výsledek jednotlivých úloh bez obsahu konfigurace; další headless vstupy používají sjednocený startovací řádek. Interaktivní menu zachovává původní záznam kvůli kompatibilitě unattended update.
 - FIX #3843: před změnou checkoutu updater znovu ověří přesný release tag proti čerstvé schválené remote větvi (`main` pro stable, `prerelease` pro RC), stáhne větev do `FETCH_HEAD` bez posunu lokální větve a fail-closed odmítne změněný tag, větev nebo tag mimo její původní historii. Kandidát ponechává unattended instalaci vypnutou.
 
