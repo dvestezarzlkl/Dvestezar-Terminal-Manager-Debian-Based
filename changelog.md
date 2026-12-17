@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.12-rc.2
+
+- Testovací prerelease je povolen pro automatickou instalaci kompatibilním schedulerem, aby se dal ověřit na dev-vm.
+
 ## v2.26.12-rc.1
 
 - Scheduler uvádí bezpečné souhrnné kódy pro záměrné přeskočení pluginu, volitelné selhání a chybu katalogu, bez citlivého textu.
