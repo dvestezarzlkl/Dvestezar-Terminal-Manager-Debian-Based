@@ -53,6 +53,20 @@ class SchedulerStateTests(unittest.TestCase):
 
 
 class SchedulerTickTests(unittest.TestCase):
+    def test_not_due_is_logged_without_starting_jobs(self):
+        history = state.History()
+        history.check.success = 1900
+        history.hub.success = 1900
+        logger = unittest.mock.Mock()
+        with patch("libs.JBLibs.helper.getLogger", return_value=logger), patch.object(cfg, "load"), patch.object(cfg, "SCHEDULER_UPDATE_CHECK", True), patch.object(cfg, "SCHEDULER_AUTO_INSTALL", True), patch.object(cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 15), patch.object(cfg, "HUB_ENABLED", True), patch.object(cfg, "HUB_SYNC_INTERVAL_MINUTES", 60), patch.object(tick, "effective_sync_mode", return_value="timer"), patch.object(tick, "time", SimpleNamespace(time=lambda: 2000)), patch.object(tick, "load_history", return_value=history), patch.object(tick, "load_pending", return_value=None), patch.object(tick, "save_history"), patch.object(tick, "ApplicationUpdater") as updater, patch.object(tick, "_child") as child:
+            self.assertEqual(tick.tick(Path("/fixture")), 0)
+        updater.assert_not_called()
+        child.assert_not_called()
+        messages = [str(call.args[0]) for call in logger.debug.call_args_list]
+        self.assertTrue(any("release-check skipped reason=not-due" in msg for msg in messages))
+        self.assertTrue(any("hub-sync skipped reason=not-due" in msg for msg in messages))
+        self.assertTrue(any("Start SysApps version=" in str(call.args[0]) for call in logger.info.call_args_list))
+
     def test_lookup_failure_does_not_block_independent_hub_sync(self):
         history = state.History()
         with patch.object(cfg, "load"), patch.object(cfg, "SCHEDULER_UPDATE_CHECK", True), patch.object(

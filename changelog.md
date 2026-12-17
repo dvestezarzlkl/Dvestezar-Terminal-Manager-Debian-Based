@@ -1,5 +1,7 @@
 # Changelog
 
+- WIP: Scheduler zaznamenává start, rozhodnutí a výsledek jednotlivých úloh bez obsahu konfigurace.
+
 ## v2.26.11
 
 - CLI vstup je oddělený do launcheru a lehkého bootstrap modulu, takže `-v`/`--version`, `-h`/`--help` a `--update` fungují bez menu a změna neblokuje unattended update starších instalací přes chráněný `venv_run.py`.

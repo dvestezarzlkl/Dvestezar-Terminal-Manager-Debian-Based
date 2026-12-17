@@ -6,6 +6,7 @@ Apply. An interrupted install is quarantined for explicit manual Update.
 from __future__ import annotations
 
 import os
+import logging
 from pathlib import Path
 import re
 import subprocess
@@ -18,7 +19,7 @@ from libs.app.hub.sync_policy import effective_sync_mode
 from libs.app.runtime_lock import RuntimeLockError, try_acquire_interactive_lock
 from libs.app.scheduler_state import (
     HUB_INTERVALS, UPDATE_CHECK_INTERVALS, History, SchedulerStateError,
-    due, finish_install, load_history, load_pending, save_history,
+    due, finish_install, load_history, load_pending, save_history, next_due_at,
 )
 from libs.app.process_utils import run_bounded
 from libs.app.self_updater import (
@@ -29,6 +30,7 @@ APP_ROOT = Path(__file__).resolve().parents[2]
 TICK_LOCK = Path("/run/lock/jb_sys_apps_scheduler.lock")
 _SHA = re.compile(r"[0-9a-f]{40}")
 _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?")
+log = logging.getLogger(__name__)
 
 
 def _child(root: Path, args: list[str], timeout: int) -> int:
@@ -89,9 +91,11 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
             # wait for it, terminate it, or mutate the checkout beside it;
             # the next due scheduler attempt will retry the release.
             history.update.finish(int(time.time()), "busy")
+            log.warning("scheduler update skipped reason=interactive-busy")
             return False
         with lock.operation_scope("sysapps.scheduled-update"), hub_sync_lock():
             if load_pending() is not None:
+                log.warning("scheduler update blocked reason=repair-required")
                 history.update.finish(int(time.time()), "repair-required")
                 return False
             updater = ApplicationUpdater(
@@ -106,12 +110,15 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
                 history.update.finish(
                     int(time.time()), "repair-required" if load_pending() is not None else report.scheduled_status
                 )
+                log.warning("scheduler update result=%s", history.update.result)
                 return False
             pending = load_pending()
             if pending is None or pending.target_sha != target.sha or pending.version != target.version:
+                log.warning("scheduler update blocked reason=pending-marker")
                 history.update.finish(int(time.time()), "repair-required")
                 return False
             if not verify_installed_subprocess(root, target.sha, target.version):
+                log.warning("scheduler update blocked reason=verification-failed")
                 history.update.finish(int(time.time()), "repair-required")
                 return False
             finish_install(pending)
@@ -119,9 +126,12 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
                 int(time.time()), "warning" if report.warnings else "installed", ok=True,
             )
             installed = True
+            log.info("scheduler update result=%s version=%s", history.update.result, target.version)
     except HubSyncBusy:
+        log.warning("scheduler update skipped reason=hub-busy")
         history.update.finish(int(time.time()), "busy")
     except (OSError, RuntimeLockError, SchedulerStateError):
+        log.warning("scheduler update failed reason=runtime-or-state")
         history.update.finish(int(time.time()), "repair-required" if load_pending() is not None else "failed")
     finally:
         if lock is not None:
@@ -133,10 +143,15 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
 def tick(root: Path = APP_ROOT) -> int:
     """Run due jobs once; history uses only finite codes and UTC timestamps."""
     cfg.load()
+    from libs.JBLibs.helper import getLogger
+    global log
+    log = getLogger(__name__)
+    log.info("***** Start SysApps version=%s mode=scheduler-tick source=unknown pid=%d *****", cfg.VERSION, os.getpid())
     history = load_history()
     now = int(time.time())
     pending = load_pending()
     if pending is not None:
+        log.warning("scheduler jobs blocked reason=repair-required")
         history.update.finish(now, "repair-required")
         save_history(history)
         # An interrupted install may have mixed code/dependencies. Do not
@@ -151,6 +166,7 @@ def tick(root: Path = APP_ROOT) -> int:
         type(check_interval) is int and check_interval in UPDATE_CHECK_INTERVALS
     )
     if check_enabled and check_interval_valid and due(history.check, now, check_interval * 60):
+        log.info("scheduler release-check started interval_min=%d", check_interval)
         history.check.start(now, "checking")
         save_history(history)
         try:
@@ -167,6 +183,7 @@ def tick(root: Path = APP_ROOT) -> int:
                 available.remote_version if _VERSION.fullmatch(available.remote_version) else ""
             )
             history.check.finish(int(time.time()), code, ok=code != "unknown")
+            log.info("scheduler release-check result=%s version=%s", code, history.available_version or "-")
             save_history(history)
             if code == "available" and auto_install:
                 if (
@@ -175,26 +192,36 @@ def tick(root: Path = APP_ROOT) -> int:
                     and available.remote_tag == "sys-apps-v" + available.remote_version
                 ):
                     target = ReleaseTarget(available.remote_version, available.target_sha, available.remote_tag)
+                    log.info("scheduler update started version=%s", target.version)
                     try:
                         _attempt_update(root, target, history)
                     except Exception:
+                        log.warning("scheduler update failed reason=unexpected-error")
                         history.update.finish(int(time.time()), "failed")
                         save_history(history)
                 else:
+                    log.warning("scheduler update blocked reason=invalid-target")
                     history.update.finish(int(time.time()), "blocked")
             elif code == "available":
+                log.info("scheduler update skipped reason=disabled")
                 history.update.finish(int(time.time()), "disabled")
         except Exception:
             # Git/lookup failures do not suppress a due independent Hub job.
             history.check.finish(int(time.time()), "unknown")
+            log.warning("scheduler release-check failed reason=lookup-error")
     elif check_enabled and not check_interval_valid:
+        log.warning("scheduler release-check blocked reason=invalid-interval")
         history.check.finish(now, "blocked")
         scheduler_rc = 1
     elif not check_enabled:
+        log.debug("scheduler release-check skipped reason=disabled")
         history.check.finish(now, "disabled")
+    else:
+        log.debug("scheduler release-check skipped reason=not-due next_epoch=%d", next_due_at(history.check, now, check_interval * 60))
     save_history(history)
 
     if load_pending() is not None:
+        log.warning("scheduler hub-sync blocked reason=repair-required")
         history.update.finish(int(time.time()), "repair-required")
         save_history(history)
         return 1
@@ -202,20 +229,26 @@ def tick(root: Path = APP_ROOT) -> int:
     interval = cfg.HUB_SYNC_INTERVAL_MINUTES
     hub_active = cfg.HUB_ENABLED and effective_sync_mode() == "timer"
     if hub_active and (type(interval) is not int or interval not in HUB_INTERVALS):
+        log.warning("scheduler hub-sync blocked reason=invalid-interval")
         history.hub.finish(int(time.time()), "blocked")
         save_history(history)
         return 1
     if hub_active:
         now = int(time.time())
         if due(history.hub, now, interval * 60):
+            log.info("scheduler hub-sync started interval_min=%d", interval)
             history.hub.start(now)
             save_history(history)
             rc = _child(root, ["--hub-sync"], 600)
             history.hub.finish(int(time.time()), "ok" if rc == 0 else ("warning" if rc == 2 else "failed"), ok=rc == 0)
+            log.info("scheduler hub-sync finished result=%s rc=%d", history.hub.result, rc)
             save_history(history)
             if rc:
                 return 2 if rc == 2 else 1
+        else:
+            log.debug("scheduler hub-sync skipped reason=not-due next_epoch=%d", next_due_at(history.hub, now, interval * 60))
     else:
+        log.debug("scheduler hub-sync skipped reason=disabled")
         history.hub.finish(int(time.time()), "disabled")
         save_history(history)
     return scheduler_rc
@@ -231,7 +264,13 @@ def main(args: list[str] | None = None) -> int:
         return 2
     try:
         with hub_sync_lock(path=TICK_LOCK):
-            return tick()
+            started = time.monotonic()
+            rc = 1
+            try:
+                rc = tick()
+                return rc
+            finally:
+                log.info("scheduler tick finished rc=%d elapsed=%.3fs", rc, time.monotonic() - started)
     except HubSyncBusy:
         return 0
     except Exception:
