@@ -16,7 +16,25 @@ Usage:
 python3 php_mng.py
 python3 php_mng.py --json
 python3 -m unittest tests/test_php_manager_discovery.py
+python3 php_mng.py --plan 8.5 --enable imagick --enable media_mpeg
+python3 php_mng.py --export 8.5 --yaml
 ```
+
+The committed `templates/php-runtime.yaml` is a versioned capability
+template, not an installation script. It targets Ubuntu 24.04 on x86_64 and
+keeps PHP 7.4 as explicit legacy while cataloging 8.2–8.6 as supported. The
+8.5 and 8.6 profiles intentionally resolve to the same capability set:
+Redis/Memcached are client extensions with local-or-remote services, Xdebug is
+development-only and opt-in, Imagick requires ImageMagick ABI verification,
+and MPEG transcode requires the separate `ffmpeg` and `ffprobe` tools.
+
+`--plan` produces `phpsys-plan/v1` review data only. It reports the selected
+runtime's observed ABI and typed dependency states; it never emits apt,
+shell, SQL or service commands. `--export` produces
+`phpsys-ispconfig-export/v1` only after confirmed ISPConfig, an active
+version-matching FPM unit and a sanitized pool socket are observed. An
+authorized count-only provider may add `server_php_id` and `web_count`; in its
+absence the export says `not_collected` and never infers zero.
 
 The discovery intentionally keeps CLI/CGI/FPM, services, pools and ownership
 separate. PHP CLI modules cannot be assumed to equal PHP-FPM modules,

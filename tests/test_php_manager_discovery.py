@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 from libs.app.php_manager.discovery import (
     PackageEvidence,
     _run,
+    _abi_output,
     _sections,
     candidate_binaries,
     detect_ispconfig,
@@ -29,6 +30,17 @@ def _runner_factory(calls):
             return subprocess.CompletedProcess(
                 [binary, *args], 0, "[PHP Modules]\njson\n[Zend Modules]\nOPcache\n", ""
             )
+        if args == ("-i",):
+            return subprocess.CompletedProcess(
+                [binary, *args],
+                0,
+                "PHP API => 20220829\n"
+                "PHP Extension => API20220829,NTS\n"
+                "Zend Extension => API420220829,NTS\n"
+                "extension_dir => /usr/lib/php/20220829 => /usr/lib/php/20220829\n"
+                "password => fixture-secret => fixture-secret\n",
+                "",
+            )
         if args == ("--ini",):
             return subprocess.CompletedProcess(
                 [binary, *args],
@@ -42,6 +54,23 @@ def _runner_factory(calls):
 
 
 class PHPDiscoveryTests(unittest.TestCase):
+    def test_abi_parser_keeps_only_allowlisted_fields(self):
+        self.assertEqual(
+            _abi_output(
+                "PHP API => 20250925\n"
+                "PHP Extension => 20250925\n"
+                "Zend Extension => 420250925\n"
+                "extension_dir => /usr/lib/php/20250925 => /usr/lib/php/20250925\n"
+                "password => do-not-export\n"
+            ),
+            {
+                "php_api": "20250925",
+                "php_extension_build": "20250925",
+                "zend_extension_build": "420250925",
+                "extension_dir": "/usr/lib/php/20250925",
+            },
+        )
+
     def test_sections(self):
         self.assertEqual(
             _sections("[PHP Modules]\njson\n[Zend Modules]\nOPcache\n"),
@@ -305,6 +334,10 @@ class PHPDiscoveryTests(unittest.TestCase):
                 "running",
             )
             self.assertEqual(inventory["pools"][0]["name"], "www")
+            self.assertEqual(
+                inventory["pools"][0]["listen"],
+                {"state": "observed", "kind": "unix_socket", "path": "/run/php.sock"},
+            )
             self.assertEqual(inventory["pools"][0]["management_owner"], "unknown")
             self.assertEqual(
                 inventory["pools"][0]["ispconfig_usage"]["state"], "not_collected"

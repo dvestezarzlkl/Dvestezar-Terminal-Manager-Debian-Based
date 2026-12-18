@@ -561,6 +561,40 @@ def _ini_output(output: str) -> dict[str, str]:
     return ini
 
 
+def _abi_output(output: str) -> dict[str, str]:
+    """Keep only PHP ABI fields from ``php -i``; never expose phpinfo text."""
+
+    labels = {
+        "PHP API": "php_api",
+        "PHP Extension": "php_extension_build",
+        "PHP Extension Build": "php_extension_build",
+        "Zend Extension": "zend_extension_build",
+        "Zend Extension Build": "zend_extension_build",
+        "extension_dir": "extension_dir",
+    }
+    abi: dict[str, str] = {}
+    for line in output.splitlines():
+        label, separator, raw_value = line.partition("=>")
+        if not separator:
+            continue
+        target = labels.get(label.strip())
+        if target is None:
+            continue
+        value = raw_value.split("=>", 1)[0].strip()
+        if not value or len(value) > MAX_SYSTEMD_VALUE_LENGTH:
+            continue
+        if target == "php_api" and not re.fullmatch(r"\d{4,16}", value):
+            continue
+        if target.endswith("_build") and not re.fullmatch(
+            r"(?:API)?\d{4,16}(?:,[A-Za-z0-9_.-]+)*", value
+        ):
+            continue
+        if target == "extension_dir" and not value.startswith("/"):
+            continue
+        abi[target] = value
+    return abi
+
+
 def _command_error(result: subprocess.CompletedProcess[str], operation: str) -> str:
     # Do not echo arbitrary command output: PHP configuration output may
     # contain paths or values that are not appropriate for inventory JSON.
@@ -617,6 +651,7 @@ def inspect_candidate(
                     "inspection": "version_only",
                     "modules": {"state": "not_collected"},
                     "ini": {"state": "not_collected"},
+                    "abi": {"state": "not_collected"},
                 }
             )
             return result
@@ -625,14 +660,27 @@ def inspect_candidate(
         if modules.returncode:
             result.update({"status": "error", "error": _command_error(modules, "modules")})
             return result
+        abi = runner(candidate.canonical_path, "-i")
         ini = runner(candidate.canonical_path, "--ini")
         if ini.returncode:
             result.update({"status": "error", "error": _command_error(ini, "ini")})
             return result
+        if abi.returncode:
+            abi_value: dict[str, Any] = {
+                "state": "unavailable",
+                "reason": _command_error(abi, "abi"),
+            }
+        else:
+            parsed_abi = _abi_output(abi.stdout)
+            abi_value = parsed_abi or {
+                "state": "unavailable",
+                "reason": "abi_unparseable",
+            }
         result.update(
             {
                 "status": "observed",
                 "modules": _sections(modules.stdout),
+                "abi": abi_value,
                 "ini": _ini_output(ini.stdout),
             }
         )
@@ -816,6 +864,24 @@ def _pool_names(content: str) -> list[str]:
     return names or ["unknown"]
 
 
+def _pool_listen_endpoint(content: str) -> dict[str, str]:
+    """Extract only a safe FPM listen endpoint, never the pool content."""
+
+    for line in content.splitlines():
+        line = line.split(";", 1)[0]
+        match = re.match(r"^\s*listen\s*=\s*(\S+)\s*$", line)
+        if not match:
+            continue
+        value = match.group(1).strip()
+        if re.fullmatch(r"/[^\s]{1,511}", value) or re.fullmatch(
+            r"@[^\s]{1,511}", value
+        ):
+            return {"state": "observed", "kind": "unix_socket", "path": value}
+        if re.fullmatch(r"[A-Za-z0-9_.:-]{1,512}", value):
+            return {"state": "observed", "kind": "tcp", "address": value}
+    return {"state": "not_observed"}
+
+
 def _normalise_ispconfig_usage(value: object) -> dict[str, Any]:
     """Accept only a small, count-based result from an authorized read-only provider."""
 
@@ -950,6 +1016,7 @@ def discover_fpm_pools(
                         "management_owner": owner,
                         "ownership_evidence": owner_reason,
                         "ispconfig_usage": ispconfig_usage,
+                        "listen": _pool_listen_endpoint(content),
                         "configuration_read": {
                             "mode": "bounded_metadata_only",
                             "max_bytes": MAX_POOL_CONFIG_BYTES,
