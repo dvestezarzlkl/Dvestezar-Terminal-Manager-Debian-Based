@@ -39,6 +39,22 @@ class FirewallPortListTests(unittest.TestCase):
         )
         with self.assertRaises(PortListError):
             PortLists({"wide": ("80-90",)}).resolve(("http", "wide"))
+        with self.assertRaises(PortListError):
+            catalog.resolve(("ssh_cfg",), ssh_ports=())
+
+    def test_direct_and_list_destination_overlap_preserves_rule_order(self):
+        first = FirewallRule(
+            "a" * 32, "standard", destination="198.51.100.10",
+            destination_lists=("targets",), protocol="tcp", dst_ports="443",
+        )
+        following = FirewallRule("b" * 32, "standard", protocol="tcp", dst_ports="80")
+        config = FirewallConfig(rules=(first, following))
+        lists = NetworkLists({"targets": ("198.51.100.10/32", "198.51.100.11/32")})
+        resolved = resolve_local_firewall_config(config, network_lists=lists)
+        self.assertEqual(len(resolved.rules), 3)
+        self.assertEqual(resolved.rules[0].rule_id, first.rule_id)
+        self.assertEqual(resolved.rules[-1].rule_id, following.rule_id)
+        self.assertEqual(resolved, resolve_local_firewall_config(config, network_lists=lists))
 
     def test_custom_catalog_cannot_override_builtin_name(self):
         with self.assertRaises(PortListError):
