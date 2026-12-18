@@ -1,0 +1,91 @@
+schema: phpsys-template/v1
+template_id: php-runtime-web
+revision: 1
+
+target:
+  os:
+    id: ubuntu
+    min_version: "24.04"
+  arch:
+    - x86_64
+  abi:
+    policy: match_observed
+    sapis:
+      - cli
+      - fpm
+
+catalog:
+  "7.4":
+    lifecycle: legacy
+    support: explicit-legacy-only
+  "8.2":
+    lifecycle: supported
+    support: supported
+  "8.3":
+    lifecycle: supported
+    support: supported
+  "8.4":
+    lifecycle: supported
+    support: supported
+  "8.5":
+    lifecycle: supported
+    support: supported
+  "8.6":
+    lifecycle: supported
+    support: supported
+
+capability_sets:
+  web_runtime:
+    capabilities:
+      redis:
+        kind: php_extension
+        module: redis
+        client_only: true
+        default: false
+        service:
+          mode: local_or_remote
+          protocol: redis
+      memcached:
+        kind: php_extension
+        module: memcached
+        client_only: true
+        default: false
+        service:
+          mode: local_or_remote
+          protocol: memcached
+      xdebug:
+        kind: php_extension
+        module: xdebug
+        dev_only: true
+        default: false
+      imagick:
+        kind: php_extension
+        module: imagick
+        default: false
+        requires:
+          - kind: library
+            name: ImageMagick
+            abi: match_runtime
+      media_mpeg:
+        kind: media_tools
+        tools:
+          - ffmpeg
+          - ffprobe
+        selection: transcode
+        default: false
+
+profiles:
+  "8.5":
+    catalog_version: "8.5"
+    capability_set: web_runtime
+    build:
+      origin: phpsys
+      root: /opt/phpsys
+      layout: builds/<version>/...
+  "8.6":
+    catalog_version: "8.6"
+    capability_set: web_runtime
+    build:
+      origin: phpsys
+      root: /opt/phpsys
+      layout: builds/<version>/...

@@ -392,6 +392,32 @@
 
 ## v2.8.1
 
+- ADD PHP Manager versioned `phpsys-template/v1` capability template for
+  Ubuntu 24.04/x86_64 PHP 7.4 legacy and PHP 8.2–8.6 supported catalog
+  entries. Profiles 8.5 and 8.6 share the same Redis/Memcached client,
+  development-only Xdebug, Imagick/ImageMagick ABI and FFmpeg/ffprobe media
+  capability model; the template contains no package-manager or shell recipe.
+- ADD PHP Manager read-only dependency plans and sanitized ISPConfig exports.
+  Plans select one runtime only after platform/version/ABI evidence and report
+  typed missing or unverified dependencies. Exports require confirmed
+  ISPConfig, an active FPM service and a bounded pool socket observation;
+  `server_php_id` → `web_count` remains not collected unless an authorized
+  provider supplies it. No Apply, package, service or dbispconfig write is
+  implemented.
+- ADD visible read-only `PHP Manager` menu entry (`app_45_php_manager`) so the
+  inventory, dependency plan and ISPConfig export can be reviewed from the
+  regular SysApps UI. The menu performs no package, service, configuration or
+  ISPConfig mutation.
+- ADD PHP Manager read-only inventory: verified distribution/Surý binaries
+  with explicit installed-origin evidence are inspected with a minimal
+  environment; `/opt/phpsys` manifests remain metadata-only until independent
+  integrity/ownership verification exists. Installed dpkg ownership without
+  repository evidence stays unknown, and bounded pool metadata never exposes
+  configuration content. FPM service observations now use only an allow-listed
+  read-only systemd state probe, and an authorized provider may contribute
+  count-only `server_php_id` → web usage evidence. CLI/CGI/FPM, FPM
+  services/pools and three-state ISPConfig detection stay separate and perform
+  no package, service, database or configuration writes.
 - UX Firewall Manager 0.3.1: barevné volby směru, akce a protokolu přímo ve frameworkovém `select()`, dynamický kontext dosud vyplněných hodnot.
 - UX Rozhraní hostu přes JBLibs `getInterfaces()`, `select()` s IP adresami, možnost libovolného rozhraní nebo ručního vzoru `tun+`; původní neznámý interface při editaci zůstává dostupný.
 - SAFETY Stav UFW je rozlišen jako aktivní / neaktivní / nedostupný / neznámý; při neaktivním a neznámém UFW se blokuje běžné menu, absent se vypisuje šedě. Aktivace UFW není povolena bez budoucího bezpečného rollback mechanismu; žádný nový UFW mutátor.
