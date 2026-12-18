@@ -2,6 +2,9 @@
 
 ## v2.26.12-rc.4
 
+- FIX Disk Hub ignores eMMC boot0/boot1/RPMB pseudo-disks and loop devices
+  before PTUUID normalization/deduplication, so the real `mmcblk0` remains the
+  only reported disk when firmware exposes the same PTUUID on those rows.
 - Firewall Manager 0.16.4: pojmenované cílové IPv4/IPv6 seznamy a zdrojové i cílové portové skupiny v editoru pravidel. Efektivní pravidla zachovávají pořadí a mají deterministická ID. Hub přebírá konkrétní pravidla po rozvinutí seznamů. Skupina `ssh_cfg` používá efektivní porty z `sshd -T`. Invertovaný listový cíl není podporován.
 
 ## v2.26.12-rc.2

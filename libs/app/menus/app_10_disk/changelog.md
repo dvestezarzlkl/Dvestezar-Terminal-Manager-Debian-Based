@@ -2,6 +2,9 @@
 
 ## v3.6.8
 
+- FIX SysApps Hub filters eMMC boot0/boot1/RPMB pseudo-disks and loop devices
+  before PTUUID deduplication, while preserving duplicate warnings for two
+  independent manageable disks with the same PTUUID.
 - FIX initramfs ověřuje PARTUUID partition přes `lsblk`, protože na testovaném Ubuntu Serveru pro eMMC vracel `blkid -p -s PARTUUID` prázdnou hodnotu a bezpečnostní kontrola proto změnu vždy přeskočila.
 - FIX generovaná finalizační systemd jednotka používá nequoted absolutní `WorkingDirectory=`, kompatibilní i se starším systemd; příprava navíc před armingem spouští `systemd-analyze verify` a vadnou jednotku odmítne ještě před restartem.
 - SAFE první fyzický test potvrdil fail-open chování: při neúspěšné validaci se GPT nezměnila a systém normálně nabootoval.
