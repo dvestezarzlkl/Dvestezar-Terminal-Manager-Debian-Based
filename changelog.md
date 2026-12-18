@@ -1,6 +1,6 @@
 # Changelog
 
-## Rozpracováno
+## v2.26.12-rc.4
 
 - Firewall Manager 0.16.4: pojmenované cílové IPv4/IPv6 seznamy a zdrojové i cílové portové skupiny v editoru pravidel. Efektivní pravidla zachovávají pořadí a mají deterministická ID. Hub přebírá konkrétní pravidla po rozvinutí seznamů. Skupina `ssh_cfg` používá efektivní porty z `sshd -T`. Invertovaný listový cíl není podporován.
 
