@@ -95,6 +95,7 @@ class PHPDiscoveryTests(unittest.TestCase):
     def test_distribution_and_sury_use_installed_package_evidence(self):
         cases = (
             ("php8.2", PackageEvidence("php8.2", "8.2.10-1ubuntu1"), "distribution"),
+            ("php8.4", PackageEvidence("php8.4", "8.4.1-1~deb12u1"), "distribution"),
             (
                 "php8.3",
                 PackageEvidence("php8.3", "8.3.8-1+ubuntu20.04.1+deb.sury.org+1"),
@@ -128,7 +129,34 @@ class PHPDiscoveryTests(unittest.TestCase):
                     self.assertEqual(installation["status"], "observed")
                     self.assertTrue(calls)
 
-    def test_managed_build_requires_a_valid_manifest(self):
+    def test_installed_package_without_origin_evidence_stays_unknown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "php8.2"
+            path.write_text("fixture", encoding="utf-8")
+            runner = Mock(side_effect=AssertionError("unproven package was run"))
+            with patch("libs.app.php_manager.discovery.shutil.which", return_value=None):
+                inventory = discover_php(
+                    [directory],
+                    path_env="",
+                    trusted_system_roots=[directory],
+                    package_lookup=lambda _path: PackageEvidence(
+                        "php8.2", "8.2.35-1"
+                    ),
+                    executable_checker=lambda _path: True,
+                    runner=runner,
+                    systemd_roots=[],
+                    pool_roots=[],
+                    ispconfig_marker_paths=[],
+                )
+
+            self.assertEqual(inventory["installations"], [])
+            self.assertEqual(
+                inventory["unverified_candidates"][0]["trust_reason"],
+                "installed_package_origin_unproven",
+            )
+            runner.assert_not_called()
+
+    def test_managed_build_is_metadata_only_even_with_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             managed = Path(directory) / "phpsys"
             build = managed / "builds" / "8.2.35-build1"
@@ -165,6 +193,7 @@ class PHPDiscoveryTests(unittest.TestCase):
                             "build_id": "8.2.35-build1",
                             "php_version": "8.2.35",
                             "binary": "bin/php",
+                            "sha256": "0" * 64,
                             "target_os": "ubuntu-22.04",
                             "target_arch": "amd64",
                         }
@@ -172,7 +201,7 @@ class PHPDiscoveryTests(unittest.TestCase):
                     encoding="utf-8",
                 )
                 calls = []
-                verified = discover_php(
+                metadata_only = discover_php(
                     [binary.parent],
                     path_env="",
                     trusted_system_roots=[],
@@ -184,13 +213,20 @@ class PHPDiscoveryTests(unittest.TestCase):
                     ispconfig_marker_paths=[],
                 )
 
-            self.assertEqual(len(verified["installations"]), 1)
-            self.assertEqual(verified["installations"][0]["provenance"], "managed_build")
+            self.assertEqual(metadata_only["installations"], [])
             self.assertEqual(
-                verified["installations"][0]["provenance_evidence"][0]["build_id"],
+                metadata_only["unverified_candidates"][0]["provenance"],
+                "managed_build",
+            )
+            self.assertEqual(
+                metadata_only["unverified_candidates"][0]["trust_reason"],
+                "managed_build_integrity_unverified",
+            )
+            self.assertEqual(
+                metadata_only["unverified_candidates"][0]["evidence"][0]["build_id"],
                 "8.2.35-build1",
             )
-            self.assertTrue(calls)
+            self.assertEqual(calls, [])
 
             with patch("libs.app.php_manager.discovery.shutil.which", return_value=None):
                 conflict = discover_php(
@@ -227,7 +263,10 @@ class PHPDiscoveryTests(unittest.TestCase):
             )
             pool_root = root / "etc" / "php" / "8.2" / "fpm" / "pool.d"
             pool_root.mkdir(parents=True)
-            (pool_root / "www.conf").write_text("[www]\nlisten = /run/php.sock\n", encoding="utf-8")
+            (pool_root / "www.conf").write_text(
+                "[www]\nlisten = /run/php.sock\npassword = fixture-secret\n",
+                encoding="utf-8",
+            )
             calls = []
             with patch("libs.app.php_manager.discovery.shutil.which", return_value=None):
                 inventory = discover_php(
@@ -257,6 +296,12 @@ class PHPDiscoveryTests(unittest.TestCase):
             self.assertEqual(
                 inventory["pools"][0]["ispconfig_usage"]["state"], "not_collected"
             )
+            self.assertEqual(
+                inventory["pools"][0]["configuration_read"]["max_bytes"],
+                256 * 1024,
+            )
+            self.assertFalse(inventory["pools"][0]["configuration_read"]["content_exposed"])
+            self.assertNotIn("fixture-secret", json.dumps(inventory))
             self.assertFalse(inventory["configuration_policy"]["dbispconfig_access"])
 
     def test_ispconfig_has_present_absent_and_unknown_states(self):

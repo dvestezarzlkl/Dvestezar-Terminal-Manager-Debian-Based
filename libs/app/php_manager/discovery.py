@@ -10,7 +10,10 @@ confuse on a server:
 
 An arbitrary file found through ``PATH`` or a search directory is metadata
 only.  It is never executed until its canonical path is inside an explicitly
-trusted system root or a ``/opt/phpsys`` build with a validated build manifest.
+trusted system root with proven installed-package origin.  A ``/opt/phpsys``
+build manifest is metadata-only in this phase; it does not by itself prove
+integrity, ownership or repository origin and therefore never authorizes
+execution.
 No package candidate lookup, database access, service control or write is
 performed here.
 """
@@ -43,6 +46,8 @@ PHP_VERSION_FROM_NAME = re.compile(
 )
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:-]{0,255}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$", re.IGNORECASE)
+DEBIAN_RELEASE_VERSION = re.compile(r"(?:^|[+~.-])deb\d+(?:[a-z]|$)", re.IGNORECASE)
+DISTRIBUTION_MARKERS = ("ubuntu", "debian", "raspbian")
 
 DEFAULT_DIRS = ("/usr/bin", "/usr/sbin", "/usr/local/bin", "/opt/phpsys/current")
 DEFAULT_TRUSTED_SYSTEM_ROOTS = ("/usr/bin", "/usr/sbin")
@@ -85,14 +90,18 @@ class PackageEvidence:
     version: str
     status: str = "install ok installed"
     source: str = "dpkg"
+    origin: Optional[str] = None
 
     def as_dict(self) -> dict[str, str]:
-        return {
+        evidence = {
             "package": self.package,
             "installed_version": self.version,
             "status": self.status,
             "source": self.source,
         }
+        if self.origin:
+            evidence["origin"] = self.origin
+        return evidence
 
 
 @dataclass(frozen=True)
@@ -266,11 +275,17 @@ def _normalise_package(value: object) -> Optional[PackageEvidence]:
     version = str(value.get("version") or value.get("installed_version") or "")
     status = str(value.get("status") or "install ok installed")
     source = str(value.get("source") or "dpkg")
+    origin_value = value.get("origin")
+    origin = (
+        origin_value.strip()
+        if isinstance(origin_value, str) and origin_value.strip() and len(origin_value) <= 128
+        else None
+    )
     if not package or not version or not PACKAGE_NAME.fullmatch(package):
         return None
     if status != "install ok installed":
         return None
-    return PackageEvidence(package, version, status, source)
+    return PackageEvidence(package, version, status, source, origin)
 
 
 def _installed_dpkg_package(path: Path) -> Optional[PackageEvidence]:
@@ -306,8 +321,27 @@ def _installed_dpkg_package(path: Path) -> Optional[PackageEvidence]:
 
 
 def _is_sury(package: PackageEvidence) -> bool:
-    value = f"{package.package} {package.version} {package.source}".lower()
+    value = f"{package.version} {package.source} {package.origin or ''}".lower()
     return "sury" in value or "deb.sury.org" in value
+
+
+def _is_distribution(package: PackageEvidence) -> bool:
+    """Require explicit distribution evidence; dpkg ownership alone is not it."""
+
+    value = f"{package.version} {package.source} {package.origin or ''}".lower()
+    return any(marker in value for marker in DISTRIBUTION_MARKERS) or bool(
+        DEBIAN_RELEASE_VERSION.search(package.version)
+    )
+
+
+def _package_provenance(package: PackageEvidence) -> Optional[str]:
+    # Surý wins when a version carries both an Ubuntu base marker and the
+    # explicit Surý repository marker.
+    if _is_sury(package):
+        return "sury"
+    if _is_distribution(package):
+        return "distribution"
+    return None
 
 
 def _safe_manifest(data: Mapping[str, Any], manifest_path: Path) -> Optional[dict[str, Any]]:
@@ -343,11 +377,25 @@ def _safe_manifest(data: Mapping[str, Any], manifest_path: Path) -> Optional[dic
     return safe
 
 
+def _read_limited_text(path: Path, max_bytes: int) -> tuple[str, bool]:
+    """Read at most ``max_bytes`` plus one byte, without exposing content."""
+
+    with path.open("rb") as handle:
+        data = handle.read(max_bytes + 1)
+    truncated = len(data) > max_bytes
+    return data[:max_bytes].decode("utf-8", errors="replace"), truncated
+
+
 def _managed_build_manifest(
     binary: str,
     managed_root: str,
 ) -> Optional[dict[str, Any]]:
-    """Return validated, allow-listed build evidence for one binary."""
+    """Return bounded, allow-listed build metadata for one binary.
+
+    The result is deliberately not a trust decision.  The manifest may be
+    useful for inventory display, but this phase has no independent integrity
+    and ownership verifier for internal builds.
+    """
 
     canonical_binary = _canonical(binary)
     root = _canonical(managed_root)
@@ -361,7 +409,12 @@ def _managed_build_manifest(
             try:
                 if not manifest_path.is_file() or manifest_path.stat().st_size > MAX_MANIFEST_BYTES:
                     continue
-                data = json.loads(manifest_path.read_text(encoding="utf-8"))
+                content, truncated = _read_limited_text(
+                    manifest_path, MAX_MANIFEST_BYTES
+                )
+                if truncated:
+                    continue
+                data = json.loads(content)
                 if not isinstance(data, Mapping):
                     continue
                 safe = _safe_manifest(data, manifest_path)
@@ -426,11 +479,14 @@ def _candidate(
         else:
             provenance = "managed_build"
             evidence.append({"kind": "build_manifest", **manifest})
-            trust_reason = "validated_build_manifest"
-            if executable:
-                trust = "verified"
-            else:
-                trust_reason = "validated_origin_but_not_executable"
+            # A manifest located below the same managed tree is not an
+            # independent integrity or ownership authority.  Keep it visible
+            # as metadata, but never execute the binary in this phase.
+            trust_reason = (
+                "managed_build_integrity_unverified"
+                if executable
+                else "managed_build_not_executable"
+            )
     elif any(_is_under(canonical_path, root) for root in trusted_system_roots):
         package: Optional[PackageEvidence]
         try:
@@ -443,12 +499,17 @@ def _candidate(
                 trust_reason = "installed_package_evidence_missing"
         else:
             evidence.append({"kind": "installed_package", **package.as_dict()})
-            provenance = "sury" if _is_sury(package) else "distribution"
-            trust_reason = "installed_package_origin"
-            if executable:
-                trust = "verified"
+            package_provenance = _package_provenance(package)
+            if package_provenance is None:
+                provenance = "unknown"
+                trust_reason = "installed_package_origin_unproven"
             else:
-                trust_reason = "installed_origin_but_not_executable"
+                provenance = package_provenance
+                trust_reason = "installed_package_origin"
+                if executable:
+                    trust = "verified"
+                else:
+                    trust_reason = "installed_origin_but_not_executable"
 
     return PHPCandidate(
         path=path,
@@ -667,8 +728,10 @@ def discover_fpm_pools(
                     continue
                 canonical = _canonical(config)
                 try:
-                    content = config.read_text(encoding="utf-8", errors="replace")[:MAX_POOL_CONFIG_BYTES]
-                    read_error = None
+                    content, truncated = _read_limited_text(
+                        config, MAX_POOL_CONFIG_BYTES
+                    )
+                    read_error = "pool_config_truncated" if truncated else None
                 except OSError:
                     content = ""
                     read_error = "pool_config_unreadable"
@@ -694,6 +757,11 @@ def discover_fpm_pools(
                         "ispconfig_usage": {
                             "state": "not_collected",
                             "reason": "no_db_or_api_access_in_read_only_phase",
+                        },
+                        "configuration_read": {
+                            "mode": "bounded_metadata_only",
+                            "max_bytes": MAX_POOL_CONFIG_BYTES,
+                            "content_exposed": False,
                         },
                         "read_only": True,
                     }

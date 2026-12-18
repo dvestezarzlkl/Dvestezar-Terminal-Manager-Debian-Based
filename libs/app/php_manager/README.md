@@ -3,11 +3,12 @@
 Project: Redmine #3550, first analysis #3551, inventory #3552.
 
 This phase is a **read-only inventory**. CLI and CGI binaries with verified
-origins are inspected for version/modules/ini; verified FPM binaries are
-queried for version only. FPM service units and pool files are listed as
-separate observations. No package management, php.ini writes, FPM/service
-control, ISPConfig DB/API access or configuration synchronization is
-implemented.
+distribution/Surý package origin are inspected for version/modules/ini;
+verified FPM binaries are queried for version only. `/opt/phpsys` builds are
+recognized as metadata but remain unverified and are never executed in this
+phase. FPM service units and pool files are listed as separate observations.
+No package management, php.ini writes, FPM/service control, ISPConfig DB/API
+access or configuration synchronization is implemented.
 
 Usage:
 
@@ -21,26 +22,35 @@ The discovery intentionally keeps CLI/CGI/FPM, services, pools and ownership
 separate. PHP CLI modules cannot be assumed to equal PHP-FPM modules,
 configured FPM pools or ISPConfig web assignments. Every path found through
 `PATH` or a search directory is metadata-only until it has explicit installed
-package evidence or a validated phpsys build manifest. Unverified candidates
-are never executed.
+package origin evidence. Unverified candidates are never executed. Installed
+dpkg ownership proves that a package is installed, not which repository
+provided it; an origin is classified as distribution or Surý only when the
+installed evidence contains an explicit marker. Otherwise the candidate stays
+`unknown`.
 
 Managed builds use a bounded manifest named `build.json` or
-`phpsys-build.json` in the build directory. The manifest must contain
+`phpsys-build.json` in the build directory. The bounded metadata must contain
 `schema: phpsys-build/v1`, a `build_id`, a full `php_version` and a relative
 `binary` path that resolves to the discovered executable. A build below
-`/opt/phpsys` without this evidence remains `unknown`.
+`/opt/phpsys` without this evidence remains `unknown`; even with it, the
+candidate remains metadata-only until a separate verifier proves the binary
+hash and root-owned, non-writable manifest/build path. A manifest hash is not
+trusted merely because it was read from the managed tree.
 
 Installed Debian package evidence comes from the installed dpkg database only;
-the APT `Candidate` value is never used. Versions containing the explicit
-`deb.sury.org`/`sury` marker are classified as Surý; other verified installed
-packages are classified as distribution packages. Missing or conflicting
-evidence remains `unknown`.
+the APT `Candidate` value is never used. Versions or explicit origin fields
+containing the `deb.sury.org`/`sury` marker are classified as Surý; Ubuntu,
+Debian, Raspbian or an explicit Debian release suffix such as `~deb12u1`
+classify a distribution package. Merely finding dpkg ownership is
+insufficient, so missing or conflicting origin evidence remains `unknown`.
 
 ISPConfig detection has the states `confirmed-present`, `confirmed-absent` and
 `unknown`. Probe errors remain `unknown`, and neither an absent nor an unknown
 result enables standalone ownership. Webs and per-website FPM pools remain
-ISPConfig-owned when confirmed; SysApps configuration is proposal-only and
-read-only in this phase.
+ISPConfig-owned when confirmed, but the current inventory does not query live
+systemd state or map web records to pools. Pool reads are bounded and only
+safe metadata/ownership markers are returned; SysApps configuration is
+proposal-only and read-only in this phase.
 
 Planned design: shared backend in libs/app/php_manager, thin php_mng.py CLI,
 optional c_menu app_* frontend. Owned PHP builds will live under /opt/phpsys;

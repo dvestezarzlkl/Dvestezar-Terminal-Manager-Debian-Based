@@ -2,11 +2,14 @@
 
 ## v2.8.1
 
-- ADD PHP Manager read-only inventory: verified distribution/Surý and
-  manifest-backed `/opt/phpsys` binaries are inspected with a minimal
-  environment; unverified PATH/filesystem candidates remain metadata-only.
-  CLI/CGI/FPM, FPM services/pools and three-state ISPConfig detection stay
-  separate and perform no package, service, database or configuration writes.
+- ADD PHP Manager read-only inventory: verified distribution/Surý binaries
+  with explicit installed-origin evidence are inspected with a minimal
+  environment; `/opt/phpsys` manifests remain metadata-only until independent
+  integrity/ownership verification exists. Installed dpkg ownership without
+  repository evidence stays unknown, and bounded pool metadata never exposes
+  configuration content. CLI/CGI/FPM, FPM services/pools and three-state
+  ISPConfig detection stay separate and perform no package, service, database
+  or configuration writes.
 - UX Firewall Manager 0.3.1: barevné volby směru, akce a protokolu přímo ve frameworkovém `select()`, dynamický kontext dosud vyplněných hodnot.
 - UX Rozhraní hostu přes JBLibs `getInterfaces()`, `select()` s IP adresami, možnost libovolného rozhraní nebo ručního vzoru `tun+`; původní neznámý interface při editaci zůstává dostupný.
 - SAFETY Stav UFW je rozlišen jako aktivní / neaktivní / nedostupný / neznámý; při neaktivním a neznámém UFW se blokuje běžné menu, absent se vypisuje šedě. Aktivace UFW není povolena bez budoucího bezpečného rollback mechanismu; žádný nový UFW mutátor.
