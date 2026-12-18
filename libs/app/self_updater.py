@@ -96,6 +96,7 @@ class UpdateReport:
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
     scheduled_status: str = "blocked"
+    warning_codes: list[str] = field(default_factory=list)
 
     @property
     def changed(self) -> bool:
@@ -309,6 +310,16 @@ class ApplicationUpdater:
             return False
         return self.channel == UPDATE_CHANNEL_PRERELEASE or "-rc." not in version
 
+    @staticmethod
+    def _approved_release_branch(version: str) -> str:
+        """Return the immutable source branch allowed to publish a release."""
+
+        return (
+            UPDATE_PRERELEASE_BRANCH
+            if "-rc." in str(version)
+            else UPDATE_CHECK_BRANCH
+        )
+
     def _read_release_version(self) -> str | None:
         path = self.root / RELEASE_METADATA_NAME
         try:
@@ -387,6 +398,150 @@ class ApplicationUpdater:
             return code, output, "", None
         remote_head, target = self._parse_remote_release_refs(output)
         return code, output, remote_head, target
+
+    def _verify_remote_release_origin(
+        self,
+        target: ReleaseTarget,
+        *,
+        timeout: int,
+    ) -> str | None:
+        """Verify that the selected tag is an ancestor of its approved branch.
+
+        Release selection is intentionally best-effort and uses a single
+        ``ls-remote`` call.  Before changing the checkout, repeat the exact
+        tag lookup together with the branch selected from the release type,
+        fetch that branch without moving a local branch, and prove the tag
+        commit is in the fetched branch history.  Every mismatch fails closed
+        so a tag or branch changed between selection and fetch cannot be
+        installed accidentally.
+        """
+
+        branch = self._approved_release_branch(target.version)
+        branch_ref = f"refs/heads/{branch}"
+        tag_ref = f"refs/tags/{target.tag}"
+
+        try:
+            with self._git_prefix((CORE_TOKEN_ID,)) as git_cmd:
+                code, output = self._capture(
+                    git_cmd + [
+                        "ls-remote",
+                        "--refs",
+                        "origin",
+                        branch_ref,
+                        tag_ref,
+                    ],
+                    timeout=timeout,
+                )
+        except ValueError as exc:
+            self.report.error = f"Core token {CORE_TOKEN_ID}.cd is invalid: {exc}"
+            return None
+
+        if code != 0:
+            detail = "timed out" if code == 124 else "failed"
+            self.report.error = f"Release origin verification {detail}: {output}"
+            return None
+
+        refs: dict[str, str] = {}
+        for line in output.splitlines():
+            parts = line.split()
+            if len(parts) < 2 or parts[1] not in {branch_ref, tag_ref}:
+                continue
+            sha, ref = parts[0].strip(), parts[1].strip()
+            if ref in refs:
+                self.report.error = f"Remote returned duplicate {ref}; refusing update."
+                return None
+            refs[ref] = sha
+
+        remote_branch = refs.get(branch_ref)
+        remote_tag = refs.get(tag_ref)
+        if not remote_branch or not remote_tag:
+            self.report.error = (
+                f"Remote did not return both approved branch {branch} and tag "
+                f"{target.tag}; refusing update."
+            )
+            return None
+        if remote_tag != target.sha:
+            self.report.error = (
+                f"Release tag {target.tag} changed after selection; refusing update."
+            )
+            return None
+
+        try:
+            with self._git_prefix((CORE_TOKEN_ID,)) as git_cmd:
+                branch_fetch = git_cmd + [
+                    "fetch",
+                    "--no-tags",
+                    "origin",
+                    branch_ref,
+                ]
+                if not self._run_live(
+                    f"Fetch approved release branch {branch}",
+                    branch_fetch,
+                ):
+                    self.report.error = "Approved release branch fetch failed."
+                    return None
+        except ValueError as exc:
+            self.report.error = f"Core token {CORE_TOKEN_ID}.cd is invalid: {exc}"
+            return None
+
+        code, fetched_branch = self._capture(
+            ["git", "rev-parse", "--verify", "FETCH_HEAD^{commit}"]
+        )
+        if code != 0 or fetched_branch != remote_branch:
+            self.report.error = (
+                f"Approved release branch {branch} changed during verification; "
+                "refusing update."
+            )
+            return None
+
+        try:
+            with self._git_prefix((CORE_TOKEN_ID,)) as git_cmd:
+                tag_fetch = git_cmd + [
+                    "fetch",
+                    "--no-tags",
+                    "origin",
+                    f"{tag_ref}:refs/tags/{target.tag}",
+                ]
+                if not self._run_live(
+                    f"Fetch SysApps release {target.version}",
+                    tag_fetch,
+                ):
+                    self.report.error = "Release tag fetch failed."
+                    return None
+        except ValueError as exc:
+            self.report.error = f"Core token {CORE_TOKEN_ID}.cd is invalid: {exc}"
+            return None
+
+        code, resolved = self._capture([
+            "git",
+            "rev-parse",
+            f"refs/tags/{target.tag}^{{commit}}",
+        ])
+        if code != 0 or resolved != target.sha:
+            self.report.error = (
+                f"Fetched release tag {target.tag} does not resolve to "
+                f"expected SHA {target.sha[:12]}."
+            )
+            return None
+
+        code, _ = self._capture([
+            "git",
+            "merge-base",
+            "--is-ancestor",
+            target.sha,
+            remote_branch,
+        ])
+        if code != 0:
+            self.report.error = (
+                f"Release tag {target.tag} is not an ancestor of approved remote "
+                f"branch {branch}; refusing update."
+            )
+            return None
+
+        self.report.steps.append(
+            f"Verified release {target.version} originates from remote {branch}"
+        )
+        return remote_branch
 
     def check_availability(
         self,
@@ -707,34 +862,10 @@ class ApplicationUpdater:
             )
             return True
 
-        try:
-            with self._git_prefix((CORE_TOKEN_ID,)) as git_cmd:
-                fetch_cmd = git_cmd + [
-                    "fetch",
-                    "--no-tags",
-                    "origin",
-                    f"refs/tags/{target.tag}:refs/tags/{target.tag}",
-                ]
-                if not self._run_live(
-                    f"Fetch SysApps release {target.version}",
-                    fetch_cmd,
-                ):
-                    self.report.error = "Release tag fetch failed."
-                    return False
-        except ValueError as exc:
-            self.report.error = f"Core token {CORE_TOKEN_ID}.cd is invalid: {exc}"
-            return False
-
-        code, resolved = self._capture([
-            "git",
-            "rev-parse",
-            f"refs/tags/{target.tag}^{{commit}}",
-        ])
-        if code != 0 or resolved != target.sha:
-            self.report.error = (
-                f"Fetched release tag {target.tag} does not resolve to "
-                f"expected SHA {target.sha[:12]}."
-            )
+        if self._verify_remote_release_origin(
+            target,
+            timeout=UPDATE_RELEASE_TIMEOUT_SECONDS,
+        ) is None:
             return False
 
         code, _ = self._capture([
@@ -864,6 +995,7 @@ class ApplicationUpdater:
         try:
             return self.plugins.load_catalog()
         except Exception as exc:
+            self.report.warning_codes.append("catalog-error")
             self.report.warnings.append(
                 f"Plugin config {PLUGINS_CONFIG} cannot be read: {exc}"
             )
@@ -872,9 +1004,10 @@ class ApplicationUpdater:
     def _plugin_path(self, plugin: dict) -> str | None:
         return self.plugins.plugin_path(plugin)
 
-    def _plugin_failure(self, plugin_id: str, optional: bool, message: str) -> bool:
+    def _plugin_failure(self, plugin_id: str, optional: bool, message: str, *, warning_code: str = "optional-failure") -> bool:
         full_message = f"Plugin {plugin_id}: {message}"
         if optional:
+            self.report.warning_codes.append(warning_code)
             self.report.warnings.append(full_message + " Core update continues.")
             return True
         self.report.error = full_message
@@ -894,12 +1027,14 @@ class ApplicationUpdater:
                 f"local enabled state cannot be read: {exc}",
             )
         if not enabled:
+            self.report.warning_codes.append("skip-disabled")
             self.report.warnings.append(
                 f"Plugin {plugin_id} is disabled by local plugin settings; skipped."
             )
             return True
 
         if not auto_update:
+            self.report.warning_codes.append("skip-auto-update-disabled")
             self.report.warnings.append(
                 f"Plugin {plugin_id} auto-update is disabled by {PLUGINS_CONFIG}; skipped."
             )
@@ -931,6 +1066,7 @@ class ApplicationUpdater:
                 plugin_id,
                 optional,
                 f"is private, {install_state} and has no {plugin_id}.cd token; skipped.",
+                warning_code="optional-failure" if initialized else "skip-private-not-installed",
             )
 
         if initialized:

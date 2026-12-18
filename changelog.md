@@ -1,11 +1,21 @@
 # Changelog
 
+## v2.26.12-rc.4
+
+- FIX Disk Hub ignores eMMC boot0/boot1/RPMB pseudo-disks and loop devices
+  before PTUUID normalization/deduplication, so the real `mmcblk0` remains the
+  only reported disk when firmware exposes the same PTUUID on those rows.
+- Firewall Manager 0.16.4: pojmenované cílové IPv4/IPv6 seznamy a zdrojové i cílové portové skupiny v editoru pravidel. Efektivní pravidla zachovávají pořadí a mají deterministická ID. Hub přebírá konkrétní pravidla po rozvinutí seznamů. Skupina `ssh_cfg` používá efektivní porty z `sshd -T`. Invertovaný listový cíl není podporován.
+
+## v2.26.12-rc.2
+
+- Testovací prerelease je povolen pro automatickou instalaci kompatibilním schedulerem, aby se dal ověřit na dev-vm.
+
 ## v2.26.12-rc.1
 
-- Firewall Manager: standardní pravidlo nyní podporuje pojmenované cílové síťové seznamy vedle zdrojových seznamů. Efektivní konfigurace vytváří pouze stejno-rodinné IPv4/IPv6 kombinace, zachovává původní ID prvního rozvinutého pravidla a další ID generuje deterministicky; invertovaný cíl zůstává záměrně nepodporovaný.
-- Firewall Manager: zdrojové i cílové porty mají vlastní návratné submenu s předdefinovanými skupinami (`http`, `https`, `mssql`, `mysql`, `smtp`, `rdp`, `imap`, `imaps`, `pop3`, `pops`, `ovpn`, `mqtt`, `mqtts`, `ssh_cfg`, `ssh_default`, `ftp` a další), přímým zadáním a lokálním katalogem vlastních pojmenovaných skupin.
-- `ssh_cfg` čte porty pouze z efektivní konfigurace `sshd -T`; nevyřešený nebo neplatný odkaz se odmítne před Preview/Apply. Hub dostává až konkrétní materializovaná pravidla a disabled nevyřešené odkazy zůstávají lokální.
-- Firewall Manager 0.16.4; automatické ani vzdálené UFW Apply se nemění. RC zůstává opt-in pro unattended instalaci do dokončení testu.
+- Scheduler uvádí bezpečné souhrnné kódy pro záměrné přeskočení pluginu, volitelné selhání a chybu katalogu, bez citlivého textu.
+- Scheduler zaznamenává start, rozhodnutí a výsledek jednotlivých úloh bez obsahu konfigurace; další headless vstupy používají sjednocený startovací řádek. Interaktivní menu zachovává původní záznam kvůli kompatibilitě unattended update.
+- FIX #3843: před změnou checkoutu updater znovu ověří přesný release tag proti čerstvé schválené remote větvi (`main` pro stable, `prerelease` pro RC), stáhne větev do `FETCH_HEAD` bez posunu lokální větve a fail-closed odmítne změněný tag, větev nebo tag mimo její původní historii. Kandidát ponechává unattended instalaci vypnutou.
 
 ## v2.26.11
 

@@ -11,17 +11,23 @@ from libs.app.menus.app_10_disk.hub_provider import (
 )
 
 
-def disk(name: str, ptuuid: str, size: int = 1000) -> lsblkDiskInfo:
+def disk(
+    name: str,
+    ptuuid: str,
+    size: int = 1000,
+    type_: str = "disk",
+    children: list[lsblkDiskInfo] | None = None,
+) -> lsblkDiskInfo:
     return lsblkDiskInfo(
         name=name,
         label="",
         size=size,
         fstype="",
-        type="disk",
+        type=type_,
         uuid="",
         partuuid="",
         mountpoints=[],
-        children=[],
+        children=children or [],
         ptuuid=ptuuid,
     )
 
@@ -100,6 +106,32 @@ class DiskHubProviderTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, "Duplicate PTUUID"):
                 collect_disk_snapshot(self.context)
+
+    def test_emmc_boot_and_rpmb_devices_are_not_hub_disks(self):
+        emmc = disk(
+            "mmcblk0",
+            "emmc-id",
+            children=[disk("mmcblk0p1", "", type_="part")],
+        )
+        with patch(
+            "libs.app.menus.app_10_disk.hub_provider.lsblk_list_disks",
+            return_value={
+                "mmcblk0": emmc,
+                "mmcblk0boot0": disk("mmcblk0boot0", "emmc-id"),
+                "mmcblk0boot1": disk("mmcblk0boot1", "emmc-id"),
+                "mmcblk0rpmb": disk("mmcblk0rpmb", "emmc-id"),
+                "loop0": disk("loop0", "emmc-id", type_="loop"),
+            },
+        ), patch(
+            "libs.app.menus.app_10_disk.hub_provider.disk_settings.init"
+        ):
+            snapshot = collect_disk_snapshot(self.context)
+
+        self.assertEqual(len(snapshot.items), 1)
+        item = snapshot.items[0]
+        self.assertEqual(item.device_name, "mmcblk0")
+        self.assertEqual(item.ptuuid, "emmc-id")
+        self.assertEqual(item.partition_count, 1)
 
     def test_remote_names_are_delegated_to_disk_settings(self):
         update = HubDiskNameUpdate(

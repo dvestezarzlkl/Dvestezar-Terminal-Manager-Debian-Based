@@ -30,6 +30,8 @@ def main() -> int:
     from libs.app.break_glass_store import reconcile_expired
 
     log = getLogger(__name__)
+    from libs.app.runtime_log import start_record
+    log.info("%s", start_record(cfg.VERSION, "break-glass-expire"))
     try:
         setLng(cfg.LANGUAGE)
     except Exception:

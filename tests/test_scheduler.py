@@ -53,6 +53,42 @@ class SchedulerStateTests(unittest.TestCase):
 
 
 class SchedulerTickTests(unittest.TestCase):
+    def test_busy_before_initialization_preserves_rc_and_reports_to_stderr(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        stderr, stdout = io.StringIO(), io.StringIO()
+        with patch.object(tick.os, "geteuid", return_value=0), patch.object(tick, "hub_sync_lock", side_effect=tick.HubSyncBusy()), patch.object(cfg, "load") as load, redirect_stderr(stderr), redirect_stdout(stdout):
+            self.assertEqual(tick.main(["--scheduler-tick"]), 0)
+        load.assert_not_called()
+        self.assertIn("reason=busy", stderr.getvalue())
+        self.assertEqual(stdout.getvalue(), "")
+
+    def test_policy_reason_never_logs_arbitrary_error(self):
+        history = state.History()
+        lock = SimpleNamespace(close=lambda: None, operation_scope=lambda name: nullcontext())
+        logger = unittest.mock.Mock()
+        report = SimpleNamespace(success=False, scheduled_status="blocked-policy", error="secret-sentinel")
+        with patch.object(tick, "log", logger), patch.object(tick, "save_history"), patch.object(tick, "try_acquire_interactive_lock", return_value=(lock, None)), patch.object(tick, "hub_sync_lock", return_value=nullcontext()), patch.object(tick, "load_pending", return_value=None), patch.object(tick, "ApplicationUpdater") as updater:
+            updater.return_value.run.return_value = report
+            self.assertFalse(tick._attempt_update(Path("/fixture"), ReleaseTarget("2.26.9", "b" * 40, "sys-apps-v2.26.9"), history))
+        self.assertEqual(history.update.result, "blocked-policy")
+        self.assertIn("unknown", str(logger.warning.call_args_list))
+        self.assertNotIn("secret-sentinel", str(logger.warning.call_args_list))
+
+    def test_not_due_is_logged_without_starting_jobs(self):
+        history = state.History()
+        history.check.success = 1900
+        history.hub.success = 1900
+        logger = unittest.mock.Mock()
+        with patch("libs.JBLibs.helper.getLogger", return_value=logger), patch.object(cfg, "load"), patch.object(cfg, "SCHEDULER_UPDATE_CHECK", True), patch.object(cfg, "SCHEDULER_AUTO_INSTALL", True), patch.object(cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 15), patch.object(cfg, "HUB_ENABLED", True), patch.object(cfg, "HUB_SYNC_INTERVAL_MINUTES", 60), patch.object(tick, "effective_sync_mode", return_value="timer"), patch.object(tick, "time", SimpleNamespace(time=lambda: 2000)), patch.object(tick, "load_history", return_value=history), patch.object(tick, "load_pending", return_value=None), patch.object(tick, "save_history"), patch.object(tick, "ApplicationUpdater") as updater, patch.object(tick, "_child") as child:
+            self.assertEqual(tick.tick(Path("/fixture")), 0)
+        updater.assert_not_called()
+        child.assert_not_called()
+        messages = [str(call.args[0]) for call in logger.debug.call_args_list]
+        self.assertTrue(any("release-check skipped reason=not-due" in msg for msg in messages))
+        self.assertTrue(any("hub-sync skipped reason=not-due" in msg for msg in messages))
+        self.assertTrue(any("Start SysApps version=" in str(call.args[1]) for call in logger.info.call_args_list if len(call.args) > 1))
+
     def test_lookup_failure_does_not_block_independent_hub_sync(self):
         history = state.History()
         with patch.object(cfg, "load"), patch.object(cfg, "SCHEDULER_UPDATE_CHECK", True), patch.object(
@@ -165,6 +201,23 @@ class SchedulerTickTests(unittest.TestCase):
                 else:
                     finish.assert_not_called()
             self.assertEqual(history.update.result, "installed" if verified else "repair-required")
+
+    def test_warning_summary_never_logs_raw_details(self):
+        target = ReleaseTarget("2.26.9", "b" * 40, "sys-apps-v2.26.9")
+        pending = state.PendingInstall("a" * 40, target.sha, target.version, 100)
+        logger = unittest.mock.Mock()
+        lock = SimpleNamespace(close=lambda: None, operation_scope=lambda name: nullcontext())
+        report = SimpleNamespace(success=True, warnings=["secret-sentinel", "private text"], warning_codes=["skip-private-not-installed", "optional-failure"])
+        history = state.History()
+        with patch.object(tick, "log", logger), patch.object(tick, "save_history"), patch.object(tick, "try_acquire_interactive_lock", return_value=(lock, None)), patch.object(tick, "hub_sync_lock", return_value=nullcontext()), patch.object(tick, "load_pending", side_effect=[None, pending]), patch.object(tick, "ApplicationUpdater") as updater, patch.object(tick, "verify_installed_subprocess", return_value=True), patch.object(tick, "finish_install"):
+            updater.return_value.run.return_value = report
+            self.assertTrue(tick._attempt_update(Path("/fixture"), target, history))
+        self.assertEqual(history.update.result, "warning")
+        calls = str(logger.info.call_args_list)
+        self.assertIn("skip-private-not-installed", calls)
+        self.assertIn("optional-failure", calls)
+        self.assertNotIn("secret-sentinel", calls)
+        self.assertNotIn("private text", calls)
 
 
 class CandidatePolicyTests(unittest.TestCase):

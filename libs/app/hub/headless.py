@@ -36,6 +36,8 @@ def _main_locked() -> int:
     from .runtime import hub_runtime
 
     log = getLogger(__name__)
+    from libs.app.runtime_log import start_record
+    log.info("%s", start_record(cfg.VERSION, "hub-sync"))
     try:
         setLng(cfg.LANGUAGE)
     except Exception:

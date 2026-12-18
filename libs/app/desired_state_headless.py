@@ -48,6 +48,9 @@ def main(
     *,
     registry: HandlerRegistry | None = None,
 ) -> int:
+    from libs.app import cfg
+    from libs.app.runtime_log import start_record
+    print(start_record(cfg.VERSION, "desired-state"), file=sys.stderr)
     parser = _parser()
     ns = parser.parse_args(args)
     try:

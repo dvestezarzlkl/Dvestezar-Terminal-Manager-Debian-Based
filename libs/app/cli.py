@@ -100,6 +100,10 @@ def main(args: Sequence[str] | None = None) -> int:
     """Handle the public CLI when invoked with ``python -m libs.app.cli``."""
 
     action = parse_cli_action(tuple(sys.argv[1:] if args is None else args))
+    if action is not None:
+        from libs.app import cfg
+        from libs.app.runtime_log import start_record
+        print(start_record(cfg.VERSION, "cli-" + action.value), file=sys.stderr)
     if action is CliAction.VERSION:
         from libs.app import cfg
 

@@ -9,6 +9,8 @@ from libs.app.hub.models import (
     HubProviderSnapshot,
 )
 
+from .device_policy import is_manageable_storage_device
+
 
 SOURCE_KEY = "disks"
 DATASET = "disks"
@@ -37,7 +39,10 @@ def collect_disk_snapshot(context: HubContext) -> HubProviderSnapshot:
     items: list[HubDisk] = []
 
     for disk in discovered.values():
-        if disk.type != "disk":
+        # The shared policy intentionally allows loop images for Disk Manager
+        # operations.  Hub inventory is physical whole-disk inventory, so keep
+        # the explicit type guard before applying that policy.
+        if disk.type != "disk" or not is_manageable_storage_device(disk):
             continue
         ptuuid = disk_settings.normalize_ptuuid(disk.ptuuid)
         if not ptuuid:

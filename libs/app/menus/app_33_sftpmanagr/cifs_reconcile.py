@@ -40,6 +40,10 @@ def main() -> int:
         )
         return 77
 
+    from libs.app import cfg
+    from libs.app.runtime_log import start_record
+    log.info("%s", start_record(cfg.VERSION, "sftp-cifs-reconcile"))
+
     last_error: Exception | None = None
     for attempt in range(1, BOOT_RECONCILE_ATTEMPTS + 1):
         try:
