@@ -47,10 +47,14 @@ insufficient, so missing or conflicting origin evidence remains `unknown`.
 ISPConfig detection has the states `confirmed-present`, `confirmed-absent` and
 `unknown`. Probe errors remain `unknown`, and neither an absent nor an unknown
 result enables standalone ownership. Webs and per-website FPM pools remain
-ISPConfig-owned when confirmed, but the current inventory does not query live
-systemd state or map web records to pools. Pool reads are bounded and only
-safe metadata/ownership markers are returned; SysApps configuration is
-proposal-only and read-only in this phase.
+ISPConfig-owned when confirmed. The inventory may use an explicitly injected
+authorized read-only usage provider to return only `server_php_id` and
+`web_count`; malformed or unavailable mapping stays `unknown`, and no
+`dbispconfig` connection is opened by this backend. Systemd observation is
+also read-only (`systemctl show` with an allow-list of state properties), and
+unit state remains `unknown` if that probe is unavailable. Pool reads are
+bounded and only safe metadata/ownership markers are returned; SysApps
+configuration is proposal-only and read-only in this phase.
 
 Planned design: shared backend in libs/app/php_manager, thin php_mng.py CLI,
 optional c_menu app_* frontend. Owned PHP builds will live under /opt/phpsys;

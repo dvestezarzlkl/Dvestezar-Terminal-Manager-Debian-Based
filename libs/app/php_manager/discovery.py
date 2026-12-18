@@ -71,11 +71,24 @@ BUILD_MANIFEST_SCHEMA = "phpsys-build/v1"
 MAX_MANIFEST_BYTES = 128 * 1024
 MAX_POOL_CONFIG_BYTES = 256 * 1024
 SAFE_TIMEOUT_SECONDS = 6
+MAX_SYSTEMD_VALUE_LENGTH = 512
+SYSTEMD_ACTIVE_STATES = frozenset(
+    {
+        "active",
+        "activating",
+        "deactivating",
+        "failed",
+        "inactive",
+        "reloading",
+    }
+)
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 ExecutableChecker = Callable[[Path], bool]
 PackageLookup = Callable[[Path], Optional[object]]
 PathProbe = Callable[[Path], bool]
+ServiceProbe = Callable[[str], Optional[Mapping[str, str]]]
+ISPConfigUsageProbe = Callable[[str, str], object]
 
 
 @dataclass(frozen=True)
@@ -658,13 +671,86 @@ def _version_from_name(name: str) -> Optional[str]:
     return next((group for group in match.groups() if group), None)
 
 
+def _normalise_systemd_observation(
+    values: Mapping[str, object],
+) -> Optional[dict[str, str]]:
+    """Keep only bounded, non-content systemd state properties."""
+
+    properties = {
+        "LoadState": "load_state",
+        "ActiveState": "active_state",
+        "SubState": "sub_state",
+        "UnitFileState": "unit_file_state",
+        "FragmentPath": "fragment_path",
+    }
+    observation: dict[str, str] = {}
+    for source, target in properties.items():
+        value = values.get(source)
+        if value is None:
+            value = values.get(target)
+        if not isinstance(value, str):
+            continue
+        value = value.strip()
+        if value and len(value) <= MAX_SYSTEMD_VALUE_LENGTH:
+            observation[target] = value
+    return observation or None
+
+
+def _parse_systemd_show(output: str) -> Optional[dict[str, str]]:
+    values: dict[str, str] = {}
+    for line in output.splitlines():
+        key, separator, value = line.partition("=")
+        if separator and key in {
+            "LoadState",
+            "ActiveState",
+            "SubState",
+            "UnitFileState",
+            "FragmentPath",
+        }:
+            values[key] = value
+    return _normalise_systemd_observation(values)
+
+
+def _default_systemd_probe(unit: str) -> Optional[dict[str, str]]:
+    """Read selected systemd properties without starting or changing a unit."""
+
+    if os.name != "posix":
+        return None
+    systemctl = next(
+        (
+            path
+            for path in (Path("/usr/bin/systemctl"), Path("/bin/systemctl"))
+            if _is_executable(path)
+        ),
+        None,
+    )
+    if systemctl is None:
+        return None
+    try:
+        result = _run(
+            str(systemctl),
+            "show",
+            unit,
+            "--no-pager",
+            "--property=LoadState,ActiveState,SubState,UnitFileState,FragmentPath",
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode:
+        return None
+    return _parse_systemd_show(result.stdout)
+
+
 def discover_fpm_services(
     systemd_roots: Iterable[str] = DEFAULT_SYSTEMD_ROOTS,
+    *,
+    service_probe: Optional[ServiceProbe] = None,
 ) -> list[dict[str, Any]]:
-    """List PHP-FPM unit files without asking systemd to start or reload."""
+    """List PHP-FPM units and selected live state without changing systemd."""
 
     services: list[dict[str, Any]] = []
     seen: set[str] = set()
+    probe = service_probe or _default_systemd_probe
     for root_name in systemd_roots:
         root = Path(root_name)
         try:
@@ -677,18 +763,37 @@ def discover_fpm_services(
                 if canonical in seen:
                     continue
                 seen.add(canonical)
-                services.append(
-                    {
-                        "unit": unit.name,
-                        "path": str(unit),
-                        "canonical_path": canonical,
-                        "php_version": _version_from_name(unit.stem),
-                        "state": "unknown",
-                        "state_source": "systemd_not_queried",
-                        "management_owner": "unknown",
-                        "read_only": True,
-                    }
+                try:
+                    observation = probe(unit.name)
+                    probe_error = False
+                except Exception:
+                    observation = None
+                    probe_error = True
+                active_state = observation.get("active_state") if observation else None
+                state = (
+                    active_state
+                    if active_state in SYSTEMD_ACTIVE_STATES
+                    else "unknown"
                 )
+                item: dict[str, Any] = {
+                    "unit": unit.name,
+                    "path": str(unit),
+                    "canonical_path": canonical,
+                    "php_version": _version_from_name(unit.stem),
+                    "state": state,
+                    "state_source": (
+                        "systemd_show"
+                        if observation
+                        else "systemd_probe_failed"
+                        if probe_error
+                        else "systemd_probe_unavailable"
+                    ),
+                    "management_owner": "unknown",
+                    "read_only": True,
+                }
+                if observation:
+                    item["systemd_observation"] = observation
+                services.append(item)
         except OSError:
             continue
     return sorted(services, key=lambda item: item["unit"])
@@ -711,10 +816,85 @@ def _pool_names(content: str) -> list[str]:
     return names or ["unknown"]
 
 
+def _normalise_ispconfig_usage(value: object) -> dict[str, Any]:
+    """Accept only a small, count-based result from an authorized read-only provider."""
+
+    if not isinstance(value, Mapping) or value.get("state") != "confirmed":
+        return {
+            "state": "unknown",
+            "reason": "invalid_usage_evidence",
+        }
+    server_php_id = value.get("server_php_id")
+    web_count = value.get("web_count")
+    if (
+        isinstance(server_php_id, bool)
+        or not isinstance(server_php_id, int)
+        or server_php_id <= 0
+        or isinstance(web_count, bool)
+        or not isinstance(web_count, int)
+        or web_count < 0
+    ):
+        return {
+            "state": "unknown",
+            "reason": "invalid_usage_evidence",
+        }
+    return {
+        "state": "confirmed",
+        "authority": "authorized_read_only_provider",
+        "server_php_id": server_php_id,
+        "web_count": web_count,
+    }
+
+
+def _summarise_ispconfig_usage(
+    pools: Sequence[Mapping[str, Any]],
+    *,
+    ispconfig_confirmed: bool,
+    provider_configured: bool,
+) -> dict[str, Any]:
+    confirmed = [
+        item["ispconfig_usage"]
+        for item in pools
+        if isinstance(item.get("ispconfig_usage"), Mapping)
+        and item["ispconfig_usage"].get("state") == "confirmed"
+    ]
+    if confirmed:
+        by_server_php_id: dict[str, dict[str, int]] = {}
+        for usage in confirmed:
+            key = str(usage["server_php_id"])
+            summary = by_server_php_id.setdefault(
+                key,
+                {"pool_count": 0, "web_count": 0},
+            )
+            summary["pool_count"] += 1
+            summary["web_count"] += usage["web_count"]
+        return {
+            "state": "collected",
+            "source": "authorized_read_only_provider",
+            "by_server_php_id": by_server_php_id,
+        }
+    if provider_configured and ispconfig_confirmed:
+        return {
+            "state": "unknown",
+            "reason": "usage_provider_returned_no_confirmed_mapping",
+        }
+    if not ispconfig_confirmed:
+        return {
+            "state": "not_collected",
+            "reason": "ispconfig_not_confirmed",
+        }
+    return {
+        "state": "not_collected",
+        "reason": "no_authorized_read_only_provider",
+    }
+
+
 def discover_fpm_pools(
     pool_roots: Iterable[str] = DEFAULT_POOL_ROOTS,
+    *,
+    usage_probe: Optional[ISPConfigUsageProbe] = None,
 ) -> list[dict[str, Any]]:
-    """Read pool names and ownership markers, never rewrite or apply them."""
+    """Read pool metadata and optional count-based ISPConfig observations."""
 
     pools: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
@@ -747,6 +927,21 @@ def discover_fpm_pools(
                     if key in seen:
                         continue
                     seen.add(key)
+                    if usage_probe is None:
+                        ispconfig_usage: dict[str, Any] = {
+                            "state": "not_collected",
+                            "reason": "no_authorized_read_only_provider",
+                        }
+                    else:
+                        try:
+                            ispconfig_usage = _normalise_ispconfig_usage(
+                                usage_probe(canonical, name)
+                            )
+                        except Exception:
+                            ispconfig_usage = {
+                                "state": "unknown",
+                                "reason": "usage_probe_failed",
+                            }
                     item: dict[str, Any] = {
                         "name": name,
                         "config": str(config),
@@ -754,10 +949,7 @@ def discover_fpm_pools(
                         "php_version": version,
                         "management_owner": owner,
                         "ownership_evidence": owner_reason,
-                        "ispconfig_usage": {
-                            "state": "not_collected",
-                            "reason": "no_db_or_api_access_in_read_only_phase",
-                        },
+                        "ispconfig_usage": ispconfig_usage,
                         "configuration_read": {
                             "mode": "bounded_metadata_only",
                             "max_bytes": MAX_POOL_CONFIG_BYTES,
@@ -847,9 +1039,11 @@ def discover_php(
     executable_checker: ExecutableChecker = _is_executable,
     runner: Runner = _run,
     systemd_roots: Iterable[str] = DEFAULT_SYSTEMD_ROOTS,
+    service_probe: Optional[ServiceProbe] = None,
     pool_roots: Iterable[str] = DEFAULT_POOL_ROOTS,
     ispconfig_marker_paths: Iterable[str] = DEFAULT_ISPCONFIG_MARKERS,
     ispconfig_path_probe: Optional[PathProbe] = None,
+    ispconfig_usage_probe: Optional[ISPConfigUsageProbe] = None,
 ) -> dict[str, Any]:
     """Return a read-only inventory with unverified candidates kept as data."""
 
@@ -885,6 +1079,16 @@ def discover_php(
         ispconfig_marker_paths,
         path_probe=ispconfig_path_probe,
     )
+    ispconfig_confirmed = ispconfig["state"] == "confirmed-present"
+    pools = discover_fpm_pools(
+        pool_roots,
+        usage_probe=ispconfig_usage_probe if ispconfig_confirmed else None,
+    )
+    ispconfig["web_pool_usage"] = _summarise_ispconfig_usage(
+        pools,
+        ispconfig_confirmed=ispconfig_confirmed,
+        provider_configured=ispconfig_usage_probe is not None,
+    )
     return {
         "schema": "phpsys-inventory/v2",
         "read_only": True,
@@ -895,8 +1099,11 @@ def discover_php(
         "candidates": candidate_metadata,
         "installations": installations,
         "unverified_candidates": unverified,
-        "services": discover_fpm_services(systemd_roots),
-        "pools": discover_fpm_pools(pool_roots),
+        "services": discover_fpm_services(
+            systemd_roots,
+            service_probe=service_probe,
+        ),
+        "pools": pools,
         "ispconfig": ispconfig,
         "configuration_policy": {
             "web_and_per_website_pool_owner": (

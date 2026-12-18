@@ -25,9 +25,23 @@ def main(argv=None) -> int:
             print("No PHP CLI installations discovered.")
         print(f'ISPConfig: {inventory["ispconfig"]["state"]}')
         if inventory["services"]:
-            print(f'PHP-FPM services observed: {len(inventory["services"])}')
+            active_services = sum(
+                item.get("state") == "active" for item in inventory["services"]
+            )
+            print(
+                f'PHP-FPM services observed: {len(inventory["services"])} '
+                f'(active: {active_services})'
+            )
         if inventory["pools"]:
             print(f'PHP-FPM pools observed: {len(inventory["pools"])}')
+        usage = inventory["ispconfig"].get("web_pool_usage", {})
+        if usage.get("state") == "collected":
+            print(
+                "ISPConfig PHP usage groups: "
+                f'{len(usage.get("by_server_php_id", {}))}'
+            )
+        elif usage.get("state") == "unknown":
+            print("ISPConfig PHP usage: unknown")
     return 0
 
 

@@ -279,6 +279,12 @@ class PHPDiscoveryTests(unittest.TestCase):
                     executable_checker=lambda _path: True,
                     runner=_runner_factory(calls),
                     systemd_roots=[str(systemd)],
+                    service_probe=lambda _unit: {
+                        "load_state": "loaded",
+                        "active_state": "active",
+                        "sub_state": "running",
+                        "unit_file_state": "enabled",
+                    },
                     pool_roots=[str(root / "etc")],
                     ispconfig_marker_paths=[],
                 )
@@ -290,7 +296,14 @@ class PHPDiscoveryTests(unittest.TestCase):
                 inventory["sapis"]["fpm"]["installations"][0]["modules"]["state"],
                 "not_collected",
             )
-            self.assertEqual(inventory["services"][0]["state"], "unknown")
+            self.assertEqual(inventory["services"][0]["state"], "active")
+            self.assertEqual(
+                inventory["services"][0]["state_source"], "systemd_show"
+            )
+            self.assertEqual(
+                inventory["services"][0]["systemd_observation"]["sub_state"],
+                "running",
+            )
             self.assertEqual(inventory["pools"][0]["name"], "www")
             self.assertEqual(inventory["pools"][0]["management_owner"], "unknown")
             self.assertEqual(
@@ -303,6 +316,52 @@ class PHPDiscoveryTests(unittest.TestCase):
             self.assertFalse(inventory["pools"][0]["configuration_read"]["content_exposed"])
             self.assertNotIn("fixture-secret", json.dumps(inventory))
             self.assertFalse(inventory["configuration_policy"]["dbispconfig_access"])
+
+    def test_ispconfig_usage_fixture_maps_server_php_usage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / "ispconfig" / "server" / "lib" / "config.inc.php"
+            marker.parent.mkdir(parents=True)
+            marker.write_text("<?php", encoding="utf-8")
+            pool_root = root / "etc" / "php" / "8.2" / "fpm" / "pool.d"
+            pool_root.mkdir(parents=True)
+            (pool_root / "www.conf").write_text("[www]\n", encoding="utf-8")
+
+            with patch("libs.app.php_manager.discovery.shutil.which", return_value=None):
+                inventory = discover_php(
+                    [],
+                    path_env="",
+                    systemd_roots=[],
+                    pool_roots=[str(root / "etc")],
+                    ispconfig_marker_paths=[str(marker)],
+                    ispconfig_path_probe=lambda path: path == marker,
+                    ispconfig_usage_probe=lambda config, name: {
+                        "state": "confirmed",
+                        "server_php_id": 17,
+                        "web_count": 3,
+                    },
+                )
+
+            self.assertEqual(inventory["ispconfig"]["state"], "confirmed-present")
+            self.assertEqual(
+                inventory["pools"][0]["ispconfig_usage"],
+                {
+                    "state": "confirmed",
+                    "authority": "authorized_read_only_provider",
+                    "server_php_id": 17,
+                    "web_count": 3,
+                },
+            )
+            self.assertEqual(
+                inventory["ispconfig"]["web_pool_usage"],
+                {
+                    "state": "collected",
+                    "source": "authorized_read_only_provider",
+                    "by_server_php_id": {
+                        "17": {"pool_count": 1, "web_count": 3}
+                    },
+                },
+            )
 
     def test_ispconfig_has_present_absent_and_unknown_states(self):
         with tempfile.TemporaryDirectory() as directory:
