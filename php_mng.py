@@ -14,9 +14,20 @@ def main(argv=None) -> int:
         print(as_json(inventory))
     else:
         for item in inventory["installations"]:
-            print(f'{item["binary"]}: {item.get("version", item.get("error", "unknown"))}')
-        if not inventory["installations"]:
+            state = item.get("version", item.get("error", "unknown"))
+            print(f'{item["sapi"]} {item["binary"]}: {state}')
+        for item in inventory["unverified_candidates"]:
+            print(
+                f'{item["sapi"]} {item["path"]}: '
+                f'unverified ({item["trust_reason"]})'
+            )
+        if not inventory["installations"] and not inventory["unverified_candidates"]:
             print("No PHP CLI installations discovered.")
+        print(f'ISPConfig: {inventory["ispconfig"]["state"]}')
+        if inventory["services"]:
+            print(f'PHP-FPM services observed: {len(inventory["services"])}')
+        if inventory["pools"]:
+            print(f'PHP-FPM pools observed: {len(inventory["pools"])}')
     return 0
 
 

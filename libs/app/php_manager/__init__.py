@@ -3,6 +3,11 @@
 No package installation, configuration changes or service control is performed.
 """
 
-from .discovery import discover_php
+from .discovery import (
+    PHPCandidate,
+    PackageEvidence,
+    detect_ispconfig,
+    discover_php,
+)
 
-__all__ = ["discover_php"]
+__all__ = ["PHPCandidate", "PackageEvidence", "detect_ispconfig", "discover_php"]

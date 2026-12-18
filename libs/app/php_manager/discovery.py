@@ -1,57 +1,471 @@
-"""Conservative read-only PHP CLI discovery.
+"""Conservative, read-only PHP runtime discovery.
 
-The inventory deliberately separates CLI observations from PHP-FPM state.
-PHP-FPM module inventories, ISPConfig assignments and managed ownership must
-be discovered independently in later phases.
+The discovery phase deliberately separates three questions which are easy to
+confuse on a server:
+
+* which PHP-like files exist and where they came from,
+* which of those files have an explicit, trusted origin and may be inspected,
+* which FPM services/pools and ISPConfig markers are visible without taking
+  ownership of their configuration.
+
+An arbitrary file found through ``PATH`` or a search directory is metadata
+only.  It is never executed until its canonical path is inside an explicitly
+trusted system root or a ``/opt/phpsys`` build with a validated build manifest.
+No package candidate lookup, database access, service control or write is
+performed here.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
-from typing import Any, Iterable
-
-PHP_NAME = re.compile(r"^php(?:[0-9]+(?:\.[0-9]+)?)?$")
-VERSION = re.compile(r"PHP\s+(\d+\.\d+\.\d+)")
-DEFAULT_DIRS = ("/usr/bin", "/usr/local/bin", "/opt/phpsys/current")
+from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 
-def candidate_binaries(search_dirs: Iterable[str] = DEFAULT_DIRS) -> list[str]:
-    """Find PHP CLI binaries, without invoking shell or modifying the host."""
-    candidates: set[str] = set()
-    default = shutil.which("php")
-    if default:
-        candidates.add(default)
-    for root in map(Path, search_dirs):
-        if not root.is_dir():
-            continue
-        # Do not recursively inspect arbitrary /opt content.
-        try:
-            children = list(root.iterdir())
-        except OSError:
-            continue
-        for entry in children:
-            if entry.is_file() and PHP_NAME.fullmatch(entry.name):
-                candidates.add(str(entry))
-            if root.name == "current" and entry.is_dir():
-                binary = entry / "bin" / "php"
-                if binary.is_file():
-                    candidates.add(str(binary))
-    return sorted(candidates)
+PHP_CLI_NAME = re.compile(r"^php(?:[0-9]+(?:\.[0-9]+)?)?$", re.IGNORECASE)
+PHP_CGI_NAME = re.compile(
+    r"^(?:php(?:[0-9]+(?:\.[0-9]+)?)?-cgi|php-cgi(?:[0-9]+(?:\.[0-9]+)?)?)$",
+    re.IGNORECASE,
+)
+PHP_FPM_NAME = re.compile(
+    r"^(?:php(?:[0-9]+(?:\.[0-9]+)?)?-fpm|php-fpm(?:[0-9]+(?:\.[0-9]+)?)?)$",
+    re.IGNORECASE,
+)
+PHP_VERSION = re.compile(r"PHP\s+(\d+\.\d+\.\d+)", re.IGNORECASE)
+PHP_VERSION_FROM_NAME = re.compile(
+    r"php(?:([0-9]+(?:\.[0-9]+)?)|-(?:fpm|cgi)([0-9]+(?:\.[0-9]+)?))",
+    re.IGNORECASE,
+)
+PACKAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:-]{0,255}$")
+SHA256 = re.compile(r"^[0-9a-f]{64}$", re.IGNORECASE)
+
+DEFAULT_DIRS = ("/usr/bin", "/usr/sbin", "/usr/local/bin", "/opt/phpsys/current")
+DEFAULT_TRUSTED_SYSTEM_ROOTS = ("/usr/bin", "/usr/sbin")
+DEFAULT_MANAGED_ROOT = "/opt/phpsys"
+DEFAULT_SYSTEMD_ROOTS = (
+    "/etc/systemd/system",
+    "/lib/systemd/system",
+    "/usr/lib/systemd/system",
+)
+DEFAULT_POOL_ROOTS = ("/etc/php", "/opt/phpsys")
+DEFAULT_ISPCONFIG_MARKERS = (
+    "/usr/local/ispconfig/server/lib/config.inc.php",
+    "/usr/local/ispconfig/server",
+    "/etc/apache2/sites-enabled/000-ispconfig.vhost",
+    "/etc/apache2/sites-available/ispconfig.vhost",
+    "/etc/nginx/sites-enabled/ispconfig.vhost",
+    "/etc/nginx/sites-available/ispconfig.vhost",
+)
+BUILD_MANIFEST_NAMES = ("build.json", "phpsys-build.json")
+BUILD_MANIFEST_SCHEMA = "phpsys-build/v1"
+MAX_MANIFEST_BYTES = 128 * 1024
+MAX_POOL_CONFIG_BYTES = 256 * 1024
+SAFE_TIMEOUT_SECONDS = 6
+
+Runner = Callable[..., subprocess.CompletedProcess[str]]
+ExecutableChecker = Callable[[Path], bool]
+PackageLookup = Callable[[Path], Optional[object]]
+PathProbe = Callable[[Path], bool]
+
+
+@dataclass(frozen=True)
+class PackageEvidence:
+    """Installed-package evidence obtained from the package database.
+
+    This is intentionally about the installed package only.  It never uses an
+    APT ``Candidate`` value, which may describe a package that is not installed.
+    """
+
+    package: str
+    version: str
+    status: str = "install ok installed"
+    source: str = "dpkg"
+
+    def as_dict(self) -> dict[str, str]:
+        return {
+            "package": self.package,
+            "installed_version": self.version,
+            "status": self.status,
+            "source": self.source,
+        }
+
+
+@dataclass(frozen=True)
+class PHPCandidate:
+    """A discovered PHP-like executable and its trust decision."""
+
+    path: str
+    canonical_path: str
+    sapi: str
+    discovered_from: str
+    executable: bool
+    provenance: str
+    trust: str
+    trust_reason: str
+    evidence: tuple[dict[str, Any], ...] = ()
+
+    @property
+    def trusted(self) -> bool:
+        return self.trust == "verified"
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "path": self.path,
+            "canonical_path": self.canonical_path,
+            "sapi": self.sapi,
+            "discovered_from": self.discovered_from,
+            "executable": self.executable,
+            "provenance": self.provenance,
+            "trust": self.trust,
+            "trust_reason": self.trust_reason,
+            "evidence": [dict(item) for item in self.evidence],
+            "execution": "allowed" if self.trusted else "not_allowed",
+        }
+
+
+def _safe_env() -> dict[str, str]:
+    """Return a small environment without user-controlled PHP variables."""
+
+    if os.name == "nt":
+        # Windows is not a supported target for the manager yet, but keeping
+        # this deterministic makes unit tests and accidental imports safe.
+        return {"PATH": os.defpath, "LANG": "C", "LC_ALL": "C"}
+    return {
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        "LANG": "C",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+    }
 
 
 def _run(binary: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run one explicitly trusted absolute binary with a minimal environment."""
+
     return subprocess.run(
-        [binary, *args], capture_output=True, text=True,
-        timeout=6, check=False, env={**os.environ, "LC_ALL": "C"},
+        [binary, *args],
+        capture_output=True,
+        text=True,
+        timeout=SAFE_TIMEOUT_SECONDS,
+        check=False,
+        env=_safe_env(),
+        cwd="/" if os.name == "posix" else None,
+    )
+
+
+def _canonical(path: os.PathLike[str] | str) -> str:
+    return os.path.realpath(os.path.abspath(os.fspath(path)))
+
+
+def _is_under(path: os.PathLike[str] | str, root: os.PathLike[str] | str) -> bool:
+    """Return whether *path* is below *root* without prefix confusion."""
+
+    try:
+        path_value = os.path.normcase(_canonical(path))
+        root_value = os.path.normcase(_canonical(root))
+        return os.path.commonpath((path_value, root_value)) == root_value
+    except (OSError, ValueError):
+        return False
+
+
+def _sapi_for_name(name: str) -> Optional[str]:
+    basename = Path(name).name
+    if PHP_FPM_NAME.fullmatch(basename):
+        return "fpm"
+    if PHP_CGI_NAME.fullmatch(basename):
+        return "cgi"
+    if PHP_CLI_NAME.fullmatch(basename):
+        return "cli"
+    return None
+
+
+def _candidate_paths(
+    search_dirs: Iterable[str],
+    path_env: Optional[str],
+) -> list[tuple[str, str]]:
+    """Collect names without deciding whether any candidate is executable."""
+
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    if path_env is None and os.name == "posix":
+        path_env = os.environ.get("PATH", "")
+
+    def add(path: str, source: str) -> None:
+        sapi = _sapi_for_name(path)
+        if sapi is None:
+            return
+        canonical = _canonical(path)
+        key = os.path.normcase(canonical)
+        if key in seen:
+            return
+        seen.add(key)
+        found.append((path, source))
+
+    which_php = shutil.which("php")
+    if which_php:
+        add(which_php, "PATH")
+
+    roots = list(search_dirs)
+    if path_env:
+        roots.extend(item for item in path_env.split(os.pathsep) if item)
+
+    for root_name in roots:
+        root = Path(root_name)
+        try:
+            if not root.is_dir():
+                continue
+            for entry in root.iterdir():
+                if entry.is_file() and _sapi_for_name(entry.name) is not None:
+                    add(str(entry), "filesystem")
+
+            # A phpsys current link is a directory, not a binary directory in
+            # PATH.  These are the only bounded subdirectories we inspect.
+            if root.name == "current" or _is_under(root, DEFAULT_MANAGED_ROOT):
+                for relative in (Path("bin"), Path("sbin")):
+                    subdirectory = root / relative
+                    if not subdirectory.is_dir():
+                        continue
+                    for entry in subdirectory.iterdir():
+                        if entry.is_file() and _sapi_for_name(entry.name) is not None:
+                            add(str(entry), "managed_layout")
+        except OSError:
+            # An inaccessible search directory is a discovery fact, not a
+            # reason to fail the whole inventory.
+            continue
+    return found
+
+
+def candidate_binaries(
+    search_dirs: Iterable[str] = DEFAULT_DIRS,
+    *,
+    path_env: Optional[str] = None,
+) -> list[str]:
+    """Find PHP-like paths without invoking any candidate."""
+
+    return [path for path, _source in _candidate_paths(search_dirs, path_env)]
+
+
+def _is_executable(path: Path) -> bool:
+    try:
+        return path.is_file() and (os.name != "posix" or os.access(path, os.X_OK))
+    except OSError:
+        return False
+
+
+def _normalise_package(value: object) -> Optional[PackageEvidence]:
+    if isinstance(value, PackageEvidence):
+        return value
+    if not isinstance(value, Mapping):
+        return None
+    package = str(value.get("package") or value.get("name") or "")
+    version = str(value.get("version") or value.get("installed_version") or "")
+    status = str(value.get("status") or "install ok installed")
+    source = str(value.get("source") or "dpkg")
+    if not package or not version or not PACKAGE_NAME.fullmatch(package):
+        return None
+    if status != "install ok installed":
+        return None
+    return PackageEvidence(package, version, status, source)
+
+
+def _installed_dpkg_package(path: Path) -> Optional[PackageEvidence]:
+    """Read installed ownership from dpkg, never from APT candidate state."""
+
+    if os.name != "posix":
+        return None
+    dpkg_query = Path("/usr/bin/dpkg-query")
+    if not _is_executable(dpkg_query):
+        return None
+    try:
+        owner = _run(str(dpkg_query), "-S", str(path))
+        if owner.returncode != 0:
+            return None
+        package = owner.stdout.split(":", 1)[0].strip()
+        if not PACKAGE_NAME.fullmatch(package):
+            return None
+        details = _run(
+            str(dpkg_query),
+            "-W",
+            "-f=${Status}\t${Version}\n",
+            package,
+        )
+        if details.returncode != 0:
+            return None
+        line = details.stdout.strip()
+        status, separator, version = line.partition("\t")
+        if not separator or status != "install ok installed" or not version:
+            return None
+        return PackageEvidence(package, version)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _is_sury(package: PackageEvidence) -> bool:
+    value = f"{package.package} {package.version} {package.source}".lower()
+    return "sury" in value or "deb.sury.org" in value
+
+
+def _safe_manifest(data: Mapping[str, Any], manifest_path: Path) -> Optional[dict[str, Any]]:
+    if data.get("schema") != BUILD_MANIFEST_SCHEMA:
+        return None
+    build_id = data.get("build_id")
+    php_version = data.get("php_version")
+    binary = data.get("binary")
+    if not isinstance(build_id, str) or not re.fullmatch(r"[A-Za-z0-9._+-]{1,128}", build_id):
+        return None
+    if not isinstance(php_version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", php_version):
+        return None
+    if not isinstance(binary, str) or not binary or os.path.isabs(binary):
+        return None
+
+    safe_binary = _canonical(manifest_path.parent / binary)
+    # The manifest must identify the exact executable that was discovered.
+    # The caller checks this against the candidate canonical path.
+    safe: dict[str, Any] = {
+        "schema": BUILD_MANIFEST_SCHEMA,
+        "build_id": build_id,
+        "php_version": php_version,
+        "binary": binary,
+        "manifest_binary": safe_binary,
+    }
+    for key in ("abi", "target_os", "target_arch"):
+        value = data.get(key)
+        if isinstance(value, str) and len(value) <= 128:
+            safe[key] = value
+    sha256 = data.get("sha256")
+    if isinstance(sha256, str) and SHA256.fullmatch(sha256):
+        safe["sha256"] = sha256.lower()
+    return safe
+
+
+def _managed_build_manifest(
+    binary: str,
+    managed_root: str,
+) -> Optional[dict[str, Any]]:
+    """Return validated, allow-listed build evidence for one binary."""
+
+    canonical_binary = _canonical(binary)
+    root = _canonical(managed_root)
+    if not _is_under(canonical_binary, root):
+        return None
+    current = Path(canonical_binary).parent
+    root_path = Path(root)
+    while _is_under(current, root):
+        for manifest_name in BUILD_MANIFEST_NAMES:
+            manifest_path = current / manifest_name
+            try:
+                if not manifest_path.is_file() or manifest_path.stat().st_size > MAX_MANIFEST_BYTES:
+                    continue
+                data = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if not isinstance(data, Mapping):
+                    continue
+                safe = _safe_manifest(data, manifest_path)
+                if safe is None or safe["manifest_binary"] != canonical_binary:
+                    continue
+                safe.pop("manifest_binary", None)
+                safe["path"] = str(manifest_path)
+                return safe
+            except (OSError, UnicodeError, ValueError):
+                continue
+        if current == root_path:
+            break
+        current = current.parent
+    return None
+
+
+def _candidate(
+    path: str,
+    source: str,
+    *,
+    trusted_system_roots: Sequence[str],
+    managed_root: str,
+    package_lookup: PackageLookup,
+    executable_checker: ExecutableChecker,
+) -> PHPCandidate:
+    canonical_path = _canonical(path)
+    sapi = _sapi_for_name(path) or "unknown"
+    executable = bool(executable_checker(Path(canonical_path)))
+    evidence: list[dict[str, Any]] = []
+    provenance = "unknown"
+    trust = "unverified"
+    trust_reason = "outside_trusted_origin"
+
+    if _is_under(canonical_path, managed_root):
+        manifest = _managed_build_manifest(canonical_path, managed_root)
+        try:
+            package = _normalise_package(package_lookup(Path(canonical_path)))
+        except (OSError, PermissionError):
+            package = None
+        if manifest is not None and package is not None:
+            # A managed manifest and an installed package claiming the same
+            # binary are conflicting provenance, not permission to guess.
+            evidence.extend(
+                [
+                    {"kind": "build_manifest", **manifest},
+                    {"kind": "installed_package", **package.as_dict()},
+                ]
+            )
+            return PHPCandidate(
+                path=path,
+                canonical_path=canonical_path,
+                sapi=sapi,
+                discovered_from=source,
+                executable=executable,
+                provenance="unknown",
+                trust="unverified",
+                trust_reason="conflicting_origin_evidence",
+                evidence=tuple(evidence),
+            )
+        if manifest is None:
+            trust_reason = "managed_build_evidence_missing"
+        else:
+            provenance = "managed_build"
+            evidence.append({"kind": "build_manifest", **manifest})
+            trust_reason = "validated_build_manifest"
+            if executable:
+                trust = "verified"
+            else:
+                trust_reason = "validated_origin_but_not_executable"
+    elif any(_is_under(canonical_path, root) for root in trusted_system_roots):
+        package: Optional[PackageEvidence]
+        try:
+            package = _normalise_package(package_lookup(Path(canonical_path)))
+        except (OSError, PermissionError):
+            package = None
+            trust_reason = "package_evidence_unavailable"
+        if package is None:
+            if trust_reason != "package_evidence_unavailable":
+                trust_reason = "installed_package_evidence_missing"
+        else:
+            evidence.append({"kind": "installed_package", **package.as_dict()})
+            provenance = "sury" if _is_sury(package) else "distribution"
+            trust_reason = "installed_package_origin"
+            if executable:
+                trust = "verified"
+            else:
+                trust_reason = "installed_origin_but_not_executable"
+
+    return PHPCandidate(
+        path=path,
+        canonical_path=canonical_path,
+        sapi=sapi,
+        discovered_from=source,
+        executable=executable,
+        provenance=provenance,
+        trust=trust,
+        trust_reason=trust_reason,
+        evidence=tuple(evidence),
     )
 
 
 def _sections(output: str) -> dict[str, list[str]]:
+    """Parse the sectioned output of ``php -m``."""
+
     sections: dict[str, list[str]] = {}
     current = ""
     for line in output.splitlines():
@@ -64,48 +478,373 @@ def _sections(output: str) -> dict[str, list[str]]:
     return sections
 
 
-def inspect_cli(binary: str) -> dict[str, Any]:
-    """Observe one PHP CLI binary. A failure is reported, not silently hidden."""
-    result: dict[str, Any] = {"binary": binary, "sapi": "cli"}
+def _ini_output(output: str) -> dict[str, str]:
+    ini: dict[str, str] = {}
+    for line in output.splitlines():
+        if ":" in line:
+            label, value = line.split(":", 1)
+            ini[label.strip()] = value.strip()
+    return ini
+
+
+def _command_error(result: subprocess.CompletedProcess[str], operation: str) -> str:
+    # Do not echo arbitrary command output: PHP configuration output may
+    # contain paths or values that are not appropriate for inventory JSON.
+    if result.returncode:
+        return f"{operation}_failed_{result.returncode}"
+    return f"{operation}_unusable_output"
+
+
+def inspect_candidate(
+    candidate: PHPCandidate,
+    *,
+    runner: Runner = _run,
+) -> dict[str, Any]:
+    """Inspect one verified binary; refuse unverified candidates."""
+
+    result: dict[str, Any] = {
+        "binary": candidate.path,
+        "canonical_binary": candidate.canonical_path,
+        "sapi": candidate.sapi,
+        "provenance": candidate.provenance,
+        "provenance_evidence": [dict(item) for item in candidate.evidence],
+        "executed": False,
+    }
+    if not candidate.trusted:
+        result.update(
+            {
+                "status": "unverified",
+                "error": "candidate_not_verified",
+                "trust_reason": candidate.trust_reason,
+            }
+        )
+        return result
+
     try:
-        version = _run(binary, "-v")
+        version = runner(candidate.canonical_path, "-v")
+        result["executed"] = True
         if version.returncode:
-            raise RuntimeError((version.stderr or version.stdout).strip() or "php -v failed")
-        match = VERSION.search(version.stdout)
+            result.update({"status": "error", "error": _command_error(version, "version")})
+            return result
+        version_text = f"{version.stdout}\n{version.stderr}"
+        match = PHP_VERSION.search(version_text)
         if not match:
-            raise RuntimeError("Cannot parse PHP version")
+            result.update({"status": "error", "error": "version_unparseable"})
+            return result
         result["version"] = match.group(1)
-        for key, arguments in (
-            ("modules", ("-m",)),
-            ("ini_raw", ("--ini",)),
-        ):
-            output = _run(binary, *arguments)
-            if output.returncode:
-                raise RuntimeError((output.stderr or output.stdout).strip() or f"{arguments} failed")
-            if key == "modules":
-                result["modules"] = _sections(output.stdout)
-            else:
-                ini: dict[str, str] = {}
-                for line in output.stdout.splitlines():
-                    if ":" in line:
-                        label, value = line.split(":", 1)
-                        ini[label.strip()] = value.strip()
-                result["ini"] = ini
-    except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
-        result["error"] = str(exc)
+
+        # php-fpm is never started here.  Its version is safe to query, but
+        # module/ini collection is deferred until a dedicated FPM reader can
+        # prove which configuration and SAPI are being inspected.
+        if candidate.sapi == "fpm":
+            result.update(
+                {
+                    "status": "observed",
+                    "inspection": "version_only",
+                    "modules": {"state": "not_collected"},
+                    "ini": {"state": "not_collected"},
+                }
+            )
+            return result
+
+        modules = runner(candidate.canonical_path, "-m")
+        if modules.returncode:
+            result.update({"status": "error", "error": _command_error(modules, "modules")})
+            return result
+        ini = runner(candidate.canonical_path, "--ini")
+        if ini.returncode:
+            result.update({"status": "error", "error": _command_error(ini, "ini")})
+            return result
+        result.update(
+            {
+                "status": "observed",
+                "modules": _sections(modules.stdout),
+                "ini": _ini_output(ini.stdout),
+            }
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        result.update({"status": "error", "error": "runner_failed"})
     return result
 
 
-def discover_php(search_dirs: Iterable[str] = DEFAULT_DIRS) -> dict[str, Any]:
-    """Read-only inventory; never infer FPM from CLI results."""
-    binaries = candidate_binaries(search_dirs)
+def inspect_cli(
+    binary: str | PHPCandidate,
+    *,
+    runner: Runner = _run,
+) -> dict[str, Any]:
+    """Compatibility wrapper that cannot execute a raw, unverified path."""
+
+    if isinstance(binary, PHPCandidate):
+        candidate = binary
+    else:
+        candidate = PHPCandidate(
+            path=str(binary),
+            canonical_path=_canonical(binary),
+            sapi="cli",
+            discovered_from="direct_argument",
+            executable=False,
+            provenance="unknown",
+            trust="unverified",
+            trust_reason="direct_path_requires_explicit_origin",
+        )
+    return inspect_candidate(candidate, runner=runner)
+
+
+def _version_from_name(name: str) -> Optional[str]:
+    match = PHP_VERSION_FROM_NAME.search(name)
+    if not match:
+        return None
+    return next((group for group in match.groups() if group), None)
+
+
+def discover_fpm_services(
+    systemd_roots: Iterable[str] = DEFAULT_SYSTEMD_ROOTS,
+) -> list[dict[str, Any]]:
+    """List PHP-FPM unit files without asking systemd to start or reload."""
+
+    services: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for root_name in systemd_roots:
+        root = Path(root_name)
+        try:
+            if not root.is_dir():
+                continue
+            for unit in root.rglob("*.service"):
+                if not unit.is_file() or not PHP_FPM_NAME.fullmatch(unit.stem):
+                    continue
+                canonical = _canonical(unit)
+                if canonical in seen:
+                    continue
+                seen.add(canonical)
+                services.append(
+                    {
+                        "unit": unit.name,
+                        "path": str(unit),
+                        "canonical_path": canonical,
+                        "php_version": _version_from_name(unit.stem),
+                        "state": "unknown",
+                        "state_source": "systemd_not_queried",
+                        "management_owner": "unknown",
+                        "read_only": True,
+                    }
+                )
+        except OSError:
+            continue
+    return sorted(services, key=lambda item: item["unit"])
+
+
+def _pool_owner(path: Path, content: str) -> tuple[str, str]:
+    if "BEGIN SYSAPPS PHP MANAGED" in content:
+        return "sys_apps", "explicit_sysapps_marker"
+    if _is_under(path, "/usr/local/ispconfig"):
+        return "ispconfig", "path_under_ispconfig"
+    return "unknown", "no_explicit_owner_evidence"
+
+
+def _pool_names(content: str) -> list[str]:
+    names: list[str] = []
+    for line in content.splitlines():
+        match = re.match(r"^\s*\[([^\]]+)\]\s*$", line)
+        if match and match.group(1).strip():
+            names.append(match.group(1).strip())
+    return names or ["unknown"]
+
+
+def discover_fpm_pools(
+    pool_roots: Iterable[str] = DEFAULT_POOL_ROOTS,
+) -> list[dict[str, Any]]:
+    """Read pool names and ownership markers, never rewrite or apply them."""
+
+    pools: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for root_name in pool_roots:
+        root = Path(root_name)
+        try:
+            if not root.is_dir():
+                continue
+            for config in root.rglob("*.conf"):
+                if config.parent.name != "pool.d" or not config.is_file():
+                    continue
+                canonical = _canonical(config)
+                try:
+                    content = config.read_text(encoding="utf-8", errors="replace")[:MAX_POOL_CONFIG_BYTES]
+                    read_error = None
+                except OSError:
+                    content = ""
+                    read_error = "pool_config_unreadable"
+                owner, owner_reason = _pool_owner(config, content)
+                version = None
+                for parent in config.parents:
+                    match = re.fullmatch(r"\d+\.\d+", parent.name)
+                    if match:
+                        version = parent.name
+                        break
+                for name in _pool_names(content):
+                    key = (canonical, name)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    item: dict[str, Any] = {
+                        "name": name,
+                        "config": str(config),
+                        "canonical_config": canonical,
+                        "php_version": version,
+                        "management_owner": owner,
+                        "ownership_evidence": owner_reason,
+                        "ispconfig_usage": {
+                            "state": "not_collected",
+                            "reason": "no_db_or_api_access_in_read_only_phase",
+                        },
+                        "read_only": True,
+                    }
+                    if read_error:
+                        item["read_error"] = read_error
+                    pools.append(item)
+        except OSError:
+            continue
+    return sorted(pools, key=lambda item: (item["config"], item["name"]))
+
+
+def _default_path_probe(path: Path) -> bool:
+    try:
+        path.stat()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def detect_ispconfig(
+    marker_paths: Iterable[str] = DEFAULT_ISPCONFIG_MARKERS,
+    *,
+    path_probe: Optional[PathProbe] = None,
+) -> dict[str, Any]:
+    """Detect ISPConfig with an explicit three-state result.
+
+    ``unknown`` is sticky on any probe error.  It is never converted into a
+    standalone/sys_apps ownership decision.
+    """
+
+    paths = [Path(item) for item in marker_paths]
+    if path_probe is None and os.name != "posix":
+        return {
+            "state": "unknown",
+            "reason": "non_posix_platform",
+            "checked_paths": [str(path) for path in paths],
+            "present_paths": [],
+            "errors": [],
+            "read_only": True,
+        }
+
+    probe = path_probe or _default_path_probe
+    present: list[str] = []
+    errors: list[dict[str, str]] = []
+    for path in paths:
+        try:
+            if probe(path):
+                present.append(str(path))
+        except (OSError, PermissionError):
+            errors.append({"path": str(path), "error": "probe_failed"})
+
+    if errors:
+        state = "unknown"
+        reason = "marker_probe_failed"
+    elif present:
+        state = "confirmed-present"
+        reason = "known_marker_present"
+    else:
+        state = "confirmed-absent"
+        reason = "known_markers_absent"
     return {
-        "schema": "phpsys-inventory/v1",
+        "state": state,
+        "reason": reason,
+        "checked_paths": [str(path) for path in paths],
+        "present_paths": present,
+        "errors": errors,
+        "authority": "ispconfig" if state == "confirmed-present" else "unknown",
+        "web_pool_usage": {
+            "state": "not_collected",
+            "reason": "no_db_or_api_access_in_read_only_phase",
+        },
         "read_only": True,
+    }
+
+
+def discover_php(
+    search_dirs: Iterable[str] = DEFAULT_DIRS,
+    *,
+    path_env: Optional[str] = None,
+    trusted_system_roots: Sequence[str] = DEFAULT_TRUSTED_SYSTEM_ROOTS,
+    managed_root: str = DEFAULT_MANAGED_ROOT,
+    package_lookup: PackageLookup = _installed_dpkg_package,
+    executable_checker: ExecutableChecker = _is_executable,
+    runner: Runner = _run,
+    systemd_roots: Iterable[str] = DEFAULT_SYSTEMD_ROOTS,
+    pool_roots: Iterable[str] = DEFAULT_POOL_ROOTS,
+    ispconfig_marker_paths: Iterable[str] = DEFAULT_ISPCONFIG_MARKERS,
+    ispconfig_path_probe: Optional[PathProbe] = None,
+) -> dict[str, Any]:
+    """Return a read-only inventory with unverified candidates kept as data."""
+
+    candidate_items = _candidate_paths(search_dirs, path_env)
+    candidates = [
+        _candidate(
+            path,
+            source,
+            trusted_system_roots=trusted_system_roots,
+            managed_root=managed_root,
+            package_lookup=package_lookup,
+            executable_checker=executable_checker,
+        )
+        for path, source in candidate_items
+    ]
+    installations = [
+        inspect_candidate(candidate, runner=runner)
+        for candidate in candidates
+        if candidate.trusted
+    ]
+    candidate_metadata = [candidate.as_dict() for candidate in candidates]
+    unverified = [item for item in candidate_metadata if item["trust"] != "verified"]
+    by_sapi: dict[str, dict[str, Any]] = {}
+    for sapi in ("cli", "cgi", "fpm"):
+        sapi_candidates = [item for item in candidate_metadata if item["sapi"] == sapi]
+        sapi_installations = [item for item in installations if item["sapi"] == sapi]
+        by_sapi[sapi] = {
+            "candidates": sapi_candidates,
+            "installations": sapi_installations,
+        }
+
+    ispconfig = detect_ispconfig(
+        ispconfig_marker_paths,
+        path_probe=ispconfig_path_probe,
+    )
+    return {
+        "schema": "phpsys-inventory/v2",
+        "read_only": True,
+        # Kept for the initial CLI contract.  ``sapis`` carries the explicit
+        # CLI/CGI/FPM split without claiming CLI data is FPM data.
         "scope": "cli",
-        "installations": [inspect_cli(binary) for binary in binaries],
+        "sapis": by_sapi,
+        "candidates": candidate_metadata,
+        "installations": installations,
+        "unverified_candidates": unverified,
+        "services": discover_fpm_services(systemd_roots),
+        "pools": discover_fpm_pools(pool_roots),
+        "ispconfig": ispconfig,
+        "configuration_policy": {
+            "web_and_per_website_pool_owner": (
+                "ispconfig"
+                if ispconfig["state"] == "confirmed-present"
+                else "unknown"
+            ),
+            "standalone_mode": "disabled",
+            "sys_apps_configuration": "proposal-only-read-only",
+            "writes_performed": False,
+            "dbispconfig_access": False,
+            "service_control": False,
+            "package_installation": False,
+        },
     }
 
 
 def as_json(inventory: dict[str, Any]) -> str:
-    return json.dumps(inventory, indent=2, ensure_ascii=False)
+    return json.dumps(inventory, indent=2, ensure_ascii=False, sort_keys=True)
