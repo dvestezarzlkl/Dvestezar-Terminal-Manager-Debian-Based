@@ -27,7 +27,6 @@ from .config import (
     delete_rule,
     load_config,
     new_rule_id,
-    normalize_port_spec,
     normalize_rule,
     replace_rule,
     save_config,
@@ -35,7 +34,6 @@ from .config import (
 from .hub_sync import sync_local_rules_best_effort
 from .effective_config import resolve_local_firewall_config
 from .menu_helpers import (
-    _PORT_INPUT_RE,
     color_action,
     color_direction,
     color_protocol,
@@ -44,6 +42,7 @@ from .menu_helpers import (
     prompt,
     render_progress,
 )
+from .menu_ports import FirewallPortEditorMenu
 from .menu_vpn import VpnServersMenu
 
 
@@ -58,17 +57,32 @@ def _source_lists_label(rule: FirewallRule) -> str:
     return ", ".join(f"@{name}" for name in rule.source_lists) or "*"
 
 
+def _destination_label(rule: FirewallRule) -> str:
+    values = [*((rule.destination,) if rule.destination else ())]
+    values.extend(f"@{name}" for name in rule.destination_lists)
+    destination = ", ".join(values) or "*"
+    return ("!" + destination) if rule.destination_invert else destination
+
+
+def _destination_lists_label(rule: FirewallRule) -> str:
+    return ", ".join(f"@{name}" for name in rule.destination_lists) or "*"
+
+
+def _port_label(direct: str, refs: tuple[str, ...]) -> str:
+    values = [*((f"{direct}",) if direct else ())]
+    values.extend(f"@{name}" for name in refs)
+    return ", ".join(values) or "*"
+
+
 def _rule_label(rule: FirewallRule, cfg: FirewallConfig) -> str:
     state = TXT_FW_EDITOR_ENABLED if rule.enabled else TXT_FW_EDITOR_DISABLED
     source = _source_label(rule)
-    destination = rule.destination or "*"
-    if rule.destination_invert:
-        destination = "!" + destination
+    destination = _destination_label(rule)
     ports = ""
-    if rule.src_ports:
-        ports += f" src:{rule.src_ports}"
-    if rule.dst_ports:
-        ports += f" dst:{rule.dst_ports}"
+    if rule.src_ports or rule.source_port_lists:
+        ports += f" src:{_port_label(rule.src_ports, rule.source_port_lists)}"
+    if rule.dst_ports or rule.destination_port_lists:
+        ports += f" dst:{_port_label(rule.dst_ports, rule.destination_port_lists)}"
     vpn = ""
     if rule.vpn_server_id:
         server = next(
@@ -98,18 +112,25 @@ def _rule_context(rule: FirewallRule) -> dict[str, str]:
         TXT_FW_EDITOR_PROTOCOL_ITEM: color_protocol(rule.protocol),
         TXT_FW_EDITOR_FROM_ADDR_ITEM: rule.source or "*",
         TXT_FW_EDITOR_SOURCE_LIST_ITEM: _source_lists_label(rule),
-        TXT_FW_EDITOR_FROM_PORT_ITEM: rule.src_ports or "*",
+        TXT_FW_EDITOR_FROM_PORT_ITEM: _port_label(
+            rule.src_ports, rule.source_port_lists
+        ),
         TXT_FW_EDITOR_TO_ADDR_ITEM: (
             ("!" if rule.destination_invert else "") + destination
         ),
+        TXT_FW_EDITOR_DEST_LIST_ITEM: _destination_lists_label(rule),
         TXT_FW_EDITOR_DEST_MODE_ITEM: (
-            TXT_FW_EDITOR_DEST_INVERT
+            TXT_FW_EDITOR_DEST_LIST_MODE
+            if rule.destination_lists
+            else TXT_FW_EDITOR_DEST_INVERT
             if rule.destination_invert
             else TXT_FW_EDITOR_DEST_NORMAL
             if rule.destination
             else "*"
         ),
-        TXT_FW_EDITOR_TO_PORT_ITEM: rule.dst_ports or "*",
+        TXT_FW_EDITOR_TO_PORT_ITEM: _port_label(
+            rule.dst_ports, rule.destination_port_lists
+        ),
         TXT_FW_EDITOR_INTERFACE_ITEM: rule.interface or "*",
     }
 
@@ -187,7 +208,13 @@ class FirewallRuleEditorMenu(c_menu):
 
         ports_enabled = self._ports_enabled()
         source_lists_enabled = not bool(self.draft.vpn_server_id)
-        destination_enabled = bool(self.draft.destination)
+        destination_lists_enabled = (
+            not bool(self.draft.vpn_server_id)
+            and not self.draft.destination_invert
+        )
+        destination_enabled = bool(
+            self.draft.destination or self.draft.destination_lists
+        )
         self.menu = [
             c_menu_item(
                 TXT_FW_EDITOR_NAME_ITEM,
@@ -246,7 +273,9 @@ class FirewallRuleEditorMenu(c_menu):
                 self.edit_source_ports,
                 enabled=ports_enabled,
                 atRight=(
-                    self._display(self.draft.src_ports)
+                    _port_label(
+                        self.draft.src_ports, self.draft.source_port_lists
+                    )
                     if ports_enabled
                     else TXT_FW_EDITOR_NOT_APPLICABLE
                 ),
@@ -261,12 +290,25 @@ class FirewallRuleEditorMenu(c_menu):
                 ),
             ),
             c_menu_item(
+                TXT_FW_EDITOR_DEST_LIST_ITEM,
+                "d",
+                self.edit_destination_lists,
+                enabled=destination_lists_enabled,
+                atRight=(
+                    _destination_lists_label(self.draft)
+                    if destination_lists_enabled
+                    else TXT_FW_EDITOR_NOT_APPLICABLE
+                ),
+            ),
+            c_menu_item(
                 TXT_FW_EDITOR_DEST_MODE_ITEM,
                 "m",
                 self.edit_destination_mode,
-                enabled=destination_enabled,
+                enabled=destination_enabled and not self.draft.destination_lists,
                 atRight=(
-                    TXT_FW_EDITOR_DEST_INVERT
+                    TXT_FW_EDITOR_DEST_LIST_MODE
+                    if self.draft.destination_lists
+                    else TXT_FW_EDITOR_DEST_INVERT
                     if self.draft.destination_invert
                     else TXT_FW_EDITOR_DEST_NORMAL
                 )
@@ -279,7 +321,9 @@ class FirewallRuleEditorMenu(c_menu):
                 self.edit_destination_ports,
                 enabled=ports_enabled,
                 atRight=(
-                    self._display(self.draft.dst_ports)
+                    _port_label(
+                        self.draft.dst_ports, self.draft.destination_port_lists
+                    )
                     if ports_enabled
                     else TXT_FW_EDITOR_NOT_APPLICABLE
                 ),
@@ -377,7 +421,13 @@ class FirewallRuleEditorMenu(c_menu):
         if value is None:
             return onSelReturn()
         if value not in {"tcp", "udp"}:
-            return self._update(protocol=value, src_ports="", dst_ports="")
+            return self._update(
+                protocol=value,
+                src_ports="",
+                dst_ports="",
+                source_port_lists=(),
+                destination_port_lists=(),
+            )
         return self._update(protocol=value)
 
     def edit_source(self, _item: c_menu_item) -> onSelReturn:
@@ -392,9 +442,10 @@ class FirewallRuleEditorMenu(c_menu):
         )
         return self._update(source=value) if value is not None else onSelReturn()
 
-    def _choose_source_lists(
+    def _choose_network_lists(
         self,
         current: tuple[str, ...],
+        title: str,
     ) -> tuple[str, ...] | None:
         try:
             catalog = load_network_lists()
@@ -417,7 +468,7 @@ class FirewallRuleEditorMenu(c_menu):
                 ("c", TXT_FW_EDITOR_LIST_CLEAR, ("clear", "")),
             ])
             choice = pick(
-                TXT_FW_EDITOR_SOURCE_LISTS,
+                title,
                 options,
                 self.minMenuWidth,
                 title=TXT_FW_STANDARD_FORM,
@@ -436,6 +487,12 @@ class FirewallRuleEditorMenu(c_menu):
             else:
                 selected.add(name)
 
+    def _choose_source_lists(
+        self,
+        current: tuple[str, ...],
+    ) -> tuple[str, ...] | None:
+        return self._choose_network_lists(current, TXT_FW_EDITOR_SOURCE_LISTS)
+
     def edit_source_lists(self, _item: c_menu_item) -> onSelReturn:
         if self.draft.vpn_server_id:
             return onSelReturn().errRet(TXT_FW_EDITOR_NOT_APPLICABLE)
@@ -445,25 +502,38 @@ class FirewallRuleEditorMenu(c_menu):
             return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
         return self._update(source_lists=value) if value is not None else onSelReturn()
 
+    def edit_destination_lists(self, _item: c_menu_item) -> onSelReturn:
+        if self.draft.vpn_server_id or self.draft.destination_invert:
+            return onSelReturn().errRet(TXT_FW_EDITOR_DEST_LISTS_NOT_APPLICABLE)
+        try:
+            value = self._choose_network_lists(
+                self.draft.destination_lists,
+                TXT_FW_EDITOR_DEST_LISTS,
+            )
+        except (FirewallConfigError, OSError) as exc:
+            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
+        return (
+            self._update(destination_lists=value)
+            if value is not None
+            else onSelReturn()
+        )
+
     def edit_source_ports(self, _item: c_menu_item) -> onSelReturn:
         if not self._ports_enabled():
             return onSelReturn().errRet(TXT_FW_EDITOR_PORTS_NOT_APPLICABLE)
-        value = prompt(
-            TXT_FW_EDITOR_SRC_PORTS,
-            width=self.minMenuWidth,
-            current=self.draft.src_ports,
-            rgx=_PORT_INPUT_RE,
-            max_len=1024,
-            title=TXT_FW_STANDARD_FORM,
-            context=self._context(),
+        editor = FirewallPortEditorMenu(
+            "source",
+            self.draft.src_ports,
+            self.draft.source_port_lists,
+            minMenuWidth=self.minMenuWidth,
         )
-        if value is None:
+        error = editor.run()
+        if error:
+            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=error))
+        if editor.result is None:
             return onSelReturn()
-        try:
-            value = normalize_port_spec(value, "source ports")
-        except FirewallConfigError as exc:
-            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
-        return self._update(src_ports=value)
+        direct, refs = editor.result
+        return self._update(src_ports=direct, source_port_lists=refs)
 
     def edit_destination(self, _item: c_menu_item) -> onSelReturn:
         value = prompt(
@@ -483,6 +553,8 @@ class FirewallRuleEditorMenu(c_menu):
         )
 
     def edit_destination_mode(self, _item: c_menu_item) -> onSelReturn:
+        if self.draft.destination_lists:
+            return onSelReturn().errRet(TXT_FW_EDITOR_DEST_LISTS_NOT_APPLICABLE)
         if not self.draft.destination:
             return onSelReturn().errRet(TXT_FW_EDITOR_DEST_MODE_NOT_APPLICABLE)
         value = pick(
@@ -504,22 +576,19 @@ class FirewallRuleEditorMenu(c_menu):
     def edit_destination_ports(self, _item: c_menu_item) -> onSelReturn:
         if not self._ports_enabled():
             return onSelReturn().errRet(TXT_FW_EDITOR_PORTS_NOT_APPLICABLE)
-        value = prompt(
-            TXT_FW_EDITOR_DST_PORTS,
-            width=self.minMenuWidth,
-            current=self.draft.dst_ports,
-            rgx=_PORT_INPUT_RE,
-            max_len=1024,
-            title=TXT_FW_STANDARD_FORM,
-            context=self._context(),
+        editor = FirewallPortEditorMenu(
+            "destination",
+            self.draft.dst_ports,
+            self.draft.destination_port_lists,
+            minMenuWidth=self.minMenuWidth,
         )
-        if value is None:
+        error = editor.run()
+        if error:
+            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=error))
+        if editor.result is None:
             return onSelReturn()
-        try:
-            value = normalize_port_spec(value, "destination ports")
-        except FirewallConfigError as exc:
-            return onSelReturn().errRet(TXT_FW_FAIL.format(reason=str(exc)))
-        return self._update(dst_ports=value)
+        direct, refs = editor.result
+        return self._update(dst_ports=direct, destination_port_lists=refs)
 
     def edit_interface(self, _item: c_menu_item) -> onSelReturn:
         value = pick_interface(
@@ -536,7 +605,13 @@ class FirewallRuleEditorMenu(c_menu):
         # Resolve the candidate read-only.  An explicitly disabled rule is
         # still checked with enabled=True when it references a shared list,
         # preserving the existing editor's fail-closed validation.
-        candidate = replace(rule, enabled=True) if rule.source_lists else rule
+        has_named_refs = bool(
+            rule.source_lists
+            or rule.destination_lists
+            or rule.source_port_lists
+            or rule.destination_port_lists
+        )
+        candidate = replace(rule, enabled=True) if has_named_refs else rule
         resolve_local_firewall_config(FirewallConfig(rules=(candidate,)))
         self.draft = rule
         return rule
@@ -674,7 +749,12 @@ class FirewallRulesMenu(c_menu):
         if action == "toggle":
             try:
                 updated = replace(rule, enabled=not rule.enabled)
-                if updated.enabled and updated.source_lists:
+                if updated.enabled and (
+                    updated.source_lists
+                    or updated.destination_lists
+                    or updated.source_port_lists
+                    or updated.destination_port_lists
+                ):
                     resolve_local_firewall_config(FirewallConfig(rules=(updated,)))
                 return self._save(replace_rule(cfg, updated))
             except (FirewallConfigError, OSError) as exc:
