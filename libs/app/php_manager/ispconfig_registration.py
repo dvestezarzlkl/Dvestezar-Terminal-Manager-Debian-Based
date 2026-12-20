@@ -5,6 +5,7 @@ import csv
 import io
 import os
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 from typing import Any
@@ -68,12 +69,13 @@ def _one(values) -> str:
 def _path(value: Any) -> str:
     if not isinstance(value, str) or not value.startswith("/") or not value.isprintable():
         return ""
-    return os.path.realpath(value)
+    return os.path.realpath(value) if os.name == "posix" else posixpath.normpath(value)
 
 
 def _parent(value: Any) -> str:
-    path = _path(value)
-    return str(Path(path).parent) if path else ""
+    if not isinstance(value, str) or not value.startswith("/") or not value.isprintable():
+        return ""
+    return _path(posixpath.dirname(value))
 
 
 def _unit(value: str) -> str:
