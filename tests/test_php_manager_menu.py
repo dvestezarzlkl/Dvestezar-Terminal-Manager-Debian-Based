@@ -25,19 +25,17 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.1.1")
+        self.assertEqual(php_menu.menu._VERSION_, "0.1.2")
         with patch.object(php_menu, "discover_php", return_value={
-            "installations": [],
-            "services": [],
+            "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
+            "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
             "pools": [],
             "ispconfig": {"state": "confirmed-absent"},
         }) as discover, patch.object(php_menu, "print_processing_status") as status:
             instance = php_menu.menu()
             instance.onEnterMenu()
             instance.onShowMenu()
-            discover.assert_not_called()
-            self.assertIsNone(instance.inventory)
-            instance._ensure_inventory()
+            discover.assert_called_once()
             instance.onShowMenu()
             instance._ensure_inventory()
             discover.assert_called_once()
@@ -45,7 +43,18 @@ class PHPManagerMenuTests(unittest.TestCase):
             instance.refresh_inventory(None)
             self.assertEqual(discover.call_count, 2)
         self.assertEqual(instance.inventory["ispconfig"]["state"], "confirmed-absent")
-        heading, *actions = [item for item in instance.menu if item is not None]
+        series, heading, *actions = [item for item in instance.menu if item is not None]
+        self.assertEqual(series.label.strip(), "PHP 8.2")
+        registration, cli, cgi, fpm = series.onSelect.menu
+        self.assertEqual(registration.atRight, "ISPConfig absent")
+        self.assertEqual(cli.onSelect.menu[0].label.strip(), "/usr/bin/php8.2")
+        self.assertEqual(cgi.atRight, "Not observed")
+        service_item = fpm.onSelect.menu[0]
+        with patch.object(php_menu, "c_service") as service:
+            service.return_value.status.return_value.ActiveState = "active"
+            service.return_value.status.return_value.SubState = "running"
+            service_item.onSelect(service_item)
+        service.assert_called_once_with("php8.2-fpm.service")
         self.assertIn("Read-only review", heading.label)
         self.assertEqual(
             [(item.choice, item.label.strip()) for item in actions],

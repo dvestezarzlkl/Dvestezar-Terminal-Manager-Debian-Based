@@ -2,8 +2,9 @@
 
 ## v2.26.13-rc.2
 
-- FIX PHP Manager 0.1.1 otevře menu bez čekání na inventuru. Sběr při první
-  použití nebo ruční obnově zobrazí stav a výsledek se v menu znovu použije.
+- UX PHP Manager 0.1.2 při otevření ohlásí inventuru a nabídne pozorované
+  řady PHP s detaily CLI, CGI a FPM a živým stavem FPM služby. Návrat z detailu
+  používá stejnou inventuru. Stav registrace ISPConfig se bez důkazu neodhaduje.
 
 - ADD PHP Manager v hlavním menu SysApps: read-only inventura PHP a FPM,
   plán závislostí z verzované šablony a export pro ISPConfig.
