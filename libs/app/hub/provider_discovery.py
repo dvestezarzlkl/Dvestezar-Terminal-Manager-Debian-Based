@@ -22,7 +22,7 @@ def _register_module(runtime: HubRuntime, module_name: str) -> None:
     applier = getattr(module, "hub_apply_remote", None)
     if not key or not callable(collector):
         raise ValueError(f"Hub collector {module_name} has no valid provider contract.")
-    runtime.register_provider(key, collector, applier)
+    runtime.register_provider(key, collector, applier, min_schema_version=getattr(module, "MIN_SCHEMA_VERSION", 1))
 
 
 def register_collectors(

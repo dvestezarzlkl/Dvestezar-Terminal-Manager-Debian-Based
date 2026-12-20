@@ -72,6 +72,7 @@ class PHPTemplatePlanTests(unittest.TestCase):
             self.template["profiles"]["8.6"]["capabilities"],
         )
         self.assertEqual(self.template["catalog"]["7.4"]["lifecycle"], "legacy")
+        self.assertEqual(self.template["profiles"]["8.5"]["capabilities"]["apcu"]["module"], "apcu")
         serialized = json.dumps(self.template, sort_keys=True).lower()
         self.assertNotIn("apt", serialized)
         self.assertNotIn("shell", serialized)

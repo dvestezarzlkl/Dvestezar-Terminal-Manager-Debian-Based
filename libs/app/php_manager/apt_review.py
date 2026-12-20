@@ -9,10 +9,10 @@ import stat
 import subprocess
 import tempfile
 
+from .extension_templates import EXTENSIONS
+
 
 _SERIES = re.compile(r"[1-9][0-9]?\.[0-9]{1,2}")
-_MODULES = ("bcmath", "curl", "gd", "imagick", "intl", "mbstring", "memcached",
-            "mysql", "opcache", "redis", "sqlite3", "xdebug", "xml", "zip")
 _PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.:~-]*")
 _VERSION = re.compile(r"[A-Za-z0-9.+:~_-]+")
 _HISTORY = Path("/etc/jb_sys_apps/php-package-history")
@@ -27,7 +27,7 @@ class AptSeries:
 
     @property
     def modules(self) -> tuple[str, ...]:
-        return tuple(f"php{self.series}-{module}" for module in _MODULES)
+        return tuple(f"php{self.series}-{module}" for module in EXTENSIONS)
 
 
 @dataclass(frozen=True)
@@ -63,13 +63,21 @@ def read_apt_series(series: str) -> AptSeries:
         if (sep and (name == metapackage or name.startswith(prefix))
                 and _PACKAGE.fullmatch(name) and status.startswith("ii") and _VERSION.fullmatch(version)):
             installed[name] = version
-    names = sorted(set(installed) | {f"{prefix}{suffix}" for suffix in (*_MODULES, "cli", "common", "fpm", "cgi")})
+    names = tuple(sorted(set(installed) | {f"{prefix}{suffix}" for suffix in (*EXTENSIONS, "cli", "common", "fpm", "cgi")}))
+    candidates, repositories = _repository_candidates(names)
+    return AptSeries(series, installed, candidates, repositories)
+
+
+def _repository_candidates(names: tuple[str, ...]) -> tuple[dict[str, str], frozenset[str]]:
+    if not names:
+        return {}, frozenset()
     candidates: dict[str, str] = {}
+    requested = set(names)
     current = ""
     for line in _run("/usr/bin/apt-cache", "policy", *names).splitlines():
         if line.endswith(":") and not line.startswith(" "):
             current = line[:-1]
-        if current in names and line.lstrip().startswith("Candidate: "):
+        if current in requested and line.lstrip().startswith("Candidate: "):
             candidate = line.split(":", 1)[1].strip()
             if _VERSION.fullmatch(candidate):
                 candidates[current] = candidate
@@ -78,7 +86,17 @@ def read_apt_series(series: str) -> AptSeries:
         parts = [part.strip() for part in line.split("|", 2)]
         if len(parts) == 3 and parts[0] in candidates and candidates[parts[0]] == parts[1] and parts[2]:
             repositories.add(parts[0])
-    return AptSeries(series, installed, candidates, frozenset(repositories))
+    return candidates, frozenset(repositories)
+
+
+def available_apt_cli_versions() -> dict[str, str]:
+    """Return repository-backed cached versions for versioned PHP CLI packages."""
+    names = tuple(sorted({
+        name for name in _run("/usr/bin/apt-cache", "pkgnames", "php").splitlines()
+        if re.fullmatch(r"php[1-9][0-9]?\.[0-9]{1,2}-cli", name)
+    }))
+    candidates, repositories = _repository_candidates(names)
+    return {name: candidates[name] for name in sorted(repositories)}
 
 
 def update_summary(snapshot: AptSeries) -> str:

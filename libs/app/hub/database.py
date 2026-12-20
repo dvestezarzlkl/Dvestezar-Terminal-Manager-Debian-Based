@@ -13,6 +13,7 @@ from libs.app.break_glass import (
     build_grant,
     grant_to_document,
 )
+from libs.app.php_manager.extension_templates import ExtensionCatalog, ExtensionTemplate, encode_catalog
 
 from .models import (
     HubBreakGlassObservation,
@@ -33,6 +34,9 @@ from .models import (
     HubNetworkListsStatus,
     HubNetworkListsUpdate,
     HubNodeRedInstance,
+    HubPhpCatalogStatus,
+    HubPhpHostInventory,
+    HubPhpInventory,
     HubProviderSnapshot,
     HubProviderSyncResult,
     HubService,
@@ -59,6 +63,7 @@ from .network_lists_store import (
     replace_network_lists as replace_shared_network_lists,
 )
 from .policy_decisions import list_policy_decisions, sync_policy_decision
+from .php_store import load_php_catalog, parse_php_inventory, php_inventory_json
 from .schema import HubSchemaManager, table_identifier
 from .settings import HubSettings
 
@@ -403,7 +408,85 @@ class HubDatabase:
             return self._sync_managed_user_profiles_provider(machine_id, snapshot)
         if snapshot.dataset == "break_glass":
             return self._sync_break_glass_provider(machine_id, snapshot)
+        if snapshot.dataset in {"php_inventory", "php_extension_templates"}:
+            return self._sync_php_provider(machine_id, snapshot)
         raise ValueError(f"Unsupported Hub dataset: {snapshot.dataset}")
+
+    def _sync_php_provider(self, machine_id: str, snapshot: HubProviderSnapshot) -> HubProviderSyncResult:
+        if snapshot.dataset != snapshot.source_key or len(snapshot.items) != 1:
+            raise ValueError("Invalid PHP Hub snapshot.")
+        item = snapshot.items[0]
+        with self.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    host_id = self._host_id(cursor, machine_id)
+                    if snapshot.dataset == "php_inventory" and isinstance(item, HubPhpInventory):
+                        table = table_identifier(self.settings, "host_php_inventory")
+                        now = _utc_now()
+                        cursor.execute(
+                            f"INSERT INTO {table} (host_id,inventory,observed_at) VALUES (%s,%s,%s) "
+                            "ON DUPLICATE KEY UPDATE inventory=VALUES(inventory),observed_at=VALUES(observed_at)",
+                            (host_id, php_inventory_json(item), now),
+                        )
+                        result = HubProviderSyncResult(len(item.runtimes))
+                    elif snapshot.dataset == "php_extension_templates" and isinstance(item, HubPhpCatalogStatus):
+                        catalog = load_php_catalog(cursor, self.settings)
+                        if item.revision > catalog.revision:
+                            raise ValueError("Hub PHP extension catalog is older than the local cache.")
+                        updates = (catalog,) if item.revision < catalog.revision else ()
+                        result = HubProviderSyncResult(len(catalog.templates), updates)
+                    else:
+                        raise ValueError("Invalid PHP Hub snapshot item.")
+                    self._upsert_source(cursor, host_id, snapshot.source_key, "ok", result.item_count)
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+        return result
+
+    def list_php_inventory(self) -> tuple[HubPhpHostInventory, ...]:
+        hosts = table_identifier(self.settings, "hosts")
+        try:
+            table = table_identifier(self.settings, "host_php_inventory")
+            with self.connect() as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT COALESCE(NULLIF(h.name,''),NULLIF(h.fqdn,''),h.hostname),p.observed_at,p.inventory "
+                        f"FROM {table} p JOIN {hosts} h ON h.id=p.host_id ORDER BY 1,h.id"
+                    )
+                    return tuple(HubPhpHostInventory(
+                        str(name), _utc_aware(observed_at), parse_php_inventory(raw),
+                    ) for name, observed_at, raw in cursor.fetchall())
+        except Exception as exc:
+            raise RuntimeError(self.settings.redact_error(exc)) from exc
+
+    def publish_php_extension_template(
+        self, template: ExtensionTemplate, *, expected_revision: int, machine_id: str,
+    ) -> ExtensionCatalog:
+        with self.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    self._host_id(cursor, machine_id)
+                    current = load_php_catalog(cursor, self.settings, for_update=True)
+                    if current.revision != expected_revision:
+                        raise ValueError(
+                            f"PHP template revision conflict: expected {expected_revision}, Hub {current.revision}."
+                        )
+                    templates = {row.name: row for row in current.templates}
+                    if templates.get(template.name) == template:
+                        return current
+                    templates[template.name] = template
+                    updated = ExtensionCatalog(current.revision + 1, tuple(templates[key] for key in sorted(templates)))
+                    table = table_identifier(self.settings, "php_extension_catalog")
+                    cursor.execute(
+                        f"UPDATE {table} SET revision=%s,catalog=%s,updated_at=%s,updated_by=%s WHERE id=1",
+                        (updated.revision, encode_catalog(updated), _utc_now(), f"host:{machine_id}"),
+                    )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+        return updated
 
     def _sync_break_glass_provider(
         self,

@@ -31,6 +31,10 @@ from libs.app.hub.models import (
     HubFirewallVpnServer,
     HubHostSnapshot,
     HubManagedUserProfileObservation,
+    HubPhpCatalogStatus,
+    HubPhpInventory,
+    HubPhpPackage,
+    HubPhpRuntime,
     HubProviderSnapshot,
     HubService,
     HubSshSecurityAccount,
@@ -50,6 +54,7 @@ from libs.app.hub.policy_decisions import (
 )
 from libs.app.hub.schema import HubSchemaManager, table_identifier
 from libs.app.hub.settings import HubSettings
+from libs.app.php_manager.extension_templates import ExtensionTemplate
 
 
 @unittest.skipUnless(
@@ -76,8 +81,8 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 cursor.execute(f"DROP DATABASE IF EXISTS `{cls.settings.database}`")
             connection.commit()
         version = cls.database.initialize_or_upgrade_schema()
-        if version != 16:
-            raise AssertionError(f"Expected schema version 16, got {version}")
+        if version != 17:
+            raise AssertionError(f"Expected schema version 17, got {version}")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -85,6 +90,32 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             with connection.cursor() as cursor:
                 cursor.execute(f"DROP DATABASE IF EXISTS `{cls.settings.database}`")
             connection.commit()
+
+    def test_php_inventory_and_catalog_sync(self) -> None:
+        host = self._host("machine-php", "host-php")
+        self.database.sync_core(host)
+        inventory = HubPhpInventory(
+            (HubPhpRuntime("8.2.37", "fpm", True),),
+            (HubPhpPackage("php8.2-cli", "8.2.22"), HubPhpPackage("php8.3-cli", repository_candidate="8.3.31")),
+        )
+        self.database.sync_provider(
+            host.machine_id, HubProviderSnapshot("php_inventory", "php_inventory", (inventory,), 17),
+        )
+        observed = next(row for row in self.database.list_php_inventory() if row.host == host.fqdn)
+        self.assertEqual(observed.inventory, inventory)
+        key = "php_extension_templates"
+        def catalog_snapshot(revision: int) -> HubProviderSnapshot:
+            return HubProviderSnapshot(key, key, (HubPhpCatalogStatus(revision),), 17)
+        template = ExtensionTemplate("WebDebug", ("curl", "xdebug"))
+        published = self.database.publish_php_extension_template(template, expected_revision=0, machine_id=host.machine_id)
+        self.assertEqual(published.revision, 1)
+        self.assertEqual(self.database.sync_provider(host.machine_id, catalog_snapshot(0)).remote_updates, (published,))
+        self.assertEqual(self.database.sync_provider(host.machine_id, catalog_snapshot(1)).remote_updates, ())
+        with self.assertRaisesRegex(ValueError, "revision conflict"):
+            self.database.publish_php_extension_template(
+                ExtensionTemplate("WebDebug", ("xdebug",)), expected_revision=0, machine_id=host.machine_id,
+            )
+        self.assertEqual(self.database.sync_provider(host.machine_id, catalog_snapshot(0)).remote_updates, (published,))
 
     @staticmethod
     def _historical_schema(settings: HubSettings, version: int) -> HubSchemaManager:
@@ -606,7 +637,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                     ("host-a.example.test", "service.host-a.example.test"),
                 )
                 cursor.execute(f"SELECT MAX(version) FROM {migrations}")
-                self.assertEqual(cursor.fetchone()[0], 16)
+                self.assertEqual(cursor.fetchone()[0], 17)
 
     def test_upgrade_003_to_004_preserves_existing_hosts(self) -> None:
         old_settings = replace(
@@ -841,7 +872,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             before = db.check_status()
             self.assertEqual(before.state, HubState.READY)
             self.assertEqual(before.schema_version, 4)
-            self.assertEqual(before.latest_schema_version, 16)
+            self.assertEqual(before.latest_schema_version, 17)
             self.assertEqual(before.message, "ready")
             db.sync_core(self._host("new-host", "new-host"))
 
@@ -872,7 +903,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 connection.commit()
 
             # Upgrade real legacy membership, then verify the typed N:M writer.
-            self.assertEqual(db.initialize_or_upgrade_schema(), 16)
+            self.assertEqual(db.initialize_or_upgrade_schema(), 17)
             group_admin = HubHostGroupAdmin(db)
             group_actor = HubHostGroupActor("fixture", (HOST_GROUP_WRITE_PERMISSION,))
             initial = group_admin.get_memberships(group_actor, "new-host")
@@ -943,7 +974,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 check = HubSchemaManager(old_settings).check(connection)
                 self.assertFalse(check.current)
                 self.assertEqual(check.current_version, 3)
-                self.assertEqual(check.latest_version, 16)
+                self.assertEqual(check.latest_version, 17)
             db.initialize_or_upgrade_schema()
             migrations = table_identifier(old_settings, "schema_migrations")
             with db.connect() as connection:

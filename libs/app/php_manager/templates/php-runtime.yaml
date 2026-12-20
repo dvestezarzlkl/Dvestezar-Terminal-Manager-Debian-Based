@@ -1,6 +1,6 @@
 schema: phpsys-template/v1
 template_id: php-runtime-web
-revision: 1
+revision: 2
 
 target:
   os:
@@ -37,6 +37,10 @@ catalog:
 capability_sets:
   web_runtime:
     capabilities:
+      apcu:
+        kind: php_extension
+        module: apcu
+        default: false
       redis:
         kind: php_extension
         module: redis

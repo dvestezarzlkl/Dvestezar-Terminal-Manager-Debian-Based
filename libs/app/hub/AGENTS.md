@@ -1,5 +1,10 @@
 # SysApps Hub instructions
 
+- Optional schema 017 adds PHP host inventory and a revisioned extension catalog.
+  Inventory contains runtime versions, SAPIs, module names and APT versions only.
+  Template sync updates the local catalog cache. Explicit publication uses an
+  expected Hub revision, and choosing a template changes only a local APT draft.
+
 - Hub has a headless `--hub-sync` entrypoint, independent of c_menu and the interactive session lock. Startup, timer and manual sync must use the same nonblocking host-level sync lock; take it before headless cfg/provider imports. The managed base timer runs every 5 minutes via `--scheduler-tick`, with independent Hub cadence and release checks. Keep the explicit manual Hub-only service distinct from the update-capable tick. An unattended install owns both interactive and Hub locks, requires immutable candidate approval and read-only compatibility, writes a durable pending marker before FF, and clears it only after fresh-process verification. No automatic DB migration or policy Apply.
 - Central provider discovery scans app_*/hub_provider.py (subject to PluginRegistry policy) and trusted `libs/app/hub/sys_hub_plg/*.py`. Collectors expose stable `HUB_PROVIDER_KEY` + `hub_collect(context)`, optionally `hub_apply_remote(updates)`; do not import menu.py for headless collection.
 - `HUB_SYNC_MODE` is local only: empty uses legacy HUB_AUTO_SYNC, explicit startup/timer/off overrides it. Never export this knob via SYSAPP1E or silently activate systemd via central settings import.

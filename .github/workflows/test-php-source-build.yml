@@ -20,7 +20,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config curl xz-utils \
+          sudo apt-get install -y --no-install-recommends build-essential autoconf bison re2c pkg-config curl xz-utils \
             libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev \
             zlib1g-dev libzip-dev libonig-dev libicu-dev
       - name: Build and verify CLI and FPM
@@ -40,7 +40,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential pkg-config curl ca-certificates git xz-utils \
+            build-essential autoconf bison re2c pkg-config curl ca-certificates git xz-utils \
             libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev \
             zlib1g-dev libzip-dev libonig-dev libicu-dev
           useradd --create-home --shell /bin/bash phpbuild

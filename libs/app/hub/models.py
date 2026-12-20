@@ -5,6 +5,11 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Callable, Mapping, Optional
 
+from libs.app.php_manager.extension_templates import ExtensionCatalog
+
+
+PHP_HUB_SCHEMA_VERSION = 17
+
 
 class HubState(str, Enum):
     DISABLED = "disabled"
@@ -438,6 +443,39 @@ class HubManagedUserProfileHostState:
         return "drift"
 
 
+@dataclass(frozen=True)
+class HubPhpRuntime:
+    version: str
+    sapi: str
+    managed: bool = False
+    modules: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
+class HubPhpPackage:
+    name: str
+    installed: str = ""
+    repository_candidate: str = ""
+
+
+@dataclass(frozen=True)
+class HubPhpInventory:
+    runtimes: tuple[HubPhpRuntime, ...]
+    packages: tuple[HubPhpPackage, ...] | None
+
+
+@dataclass(frozen=True)
+class HubPhpHostInventory:
+    host: str
+    observed_at: datetime
+    inventory: HubPhpInventory
+
+
+@dataclass(frozen=True)
+class HubPhpCatalogStatus:
+    revision: int
+
+
 HubProviderItem = (
     HubNodeRedInstance
     | HubDisk
@@ -449,6 +487,8 @@ HubProviderItem = (
     | HubSshSecurityAccount
     | HubManagedUserProfileObservation
     | HubBreakGlassObservation
+    | HubPhpInventory
+    | HubPhpCatalogStatus
 )
 HubRemoteUpdate = (
     HubDiskNameUpdate
@@ -456,6 +496,7 @@ HubRemoteUpdate = (
     | HubNetworkListsUpdate
     | HubManagedUserProfilesUpdate
     | HubBreakGlassUpdate
+    | ExtensionCatalog
 )
 
 
@@ -487,6 +528,7 @@ HubProviderApplier = Callable[[tuple[HubRemoteUpdate, ...]], None]
 class HubProviderRegistration:
     collector: HubProviderCollector
     applier: Optional[HubProviderApplier] = None
+    min_schema_version: int = 1
 
 
 @dataclass

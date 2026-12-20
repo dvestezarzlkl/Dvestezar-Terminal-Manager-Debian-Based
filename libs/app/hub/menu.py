@@ -8,7 +8,7 @@ loadLng()
 
 from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, c_menu_title_label, onSelReturn
 from libs.JBLibs.input import anyKey, confirm, get_input, get_pwd, select, select_item
-from libs.JBLibs.term import en_color, text_color
+from libs.JBLibs.term import cls, en_color, text_color
 from libs.app import cfg
 from libs.app.runtime_flags import local_settings_override_enabled
 from libs.app.settings_package import (
@@ -17,7 +17,7 @@ from libs.app.settings_package import (
 )
 
 from .config_package import export_encrypted_settings, import_encrypted_settings
-from .models import HubState
+from .models import PHP_HUB_SCHEMA_VERSION, HubPhpHostInventory, HubState
 from .runtime import hub_runtime
 from .sync_policy import effective_sync_mode
 from .scheduler import set_schedule, timer_status
@@ -235,6 +235,11 @@ class HubSettingsMenu(c_menu):
             ),
             network_lists_menu_item(),
             c_menu_item(
+                TXT_HUB_PHP_INVENTORY, "php", self.show_php_inventory,
+                enabled=hub_runtime.status.ready and hub_runtime.status.schema_version >= PHP_HUB_SCHEMA_VERSION,
+                atRight=TXT_HUB_PHP_SCHEMA if hub_runtime.status.schema_version < PHP_HUB_SCHEMA_VERSION else "",
+            ),
+            c_menu_item(
                 text_color(TXT_HUB_MANAGED_PROFILE_MENU, en_color.BRIGHT_CYAN),
                 "m",
                 HubManagedUserProfilesMenu(),
@@ -263,6 +268,36 @@ class HubSettingsMenu(c_menu):
                 ),
             ),
         ]
+
+    def show_php_inventory(self, selItem: c_menu_item) -> onSelReturn:
+        try:
+            hosts = hub_runtime.list_php_inventory()
+        except (OSError, RuntimeError, ValueError) as error:
+            return onSelReturn(err=str(error))
+        if not hosts:
+            return onSelReturn(ok=TXT_HUB_PHP_NO_INVENTORY)
+        entry = select(
+            TXT_HUB_PHP_INVENTORY,
+            [select_item(f"{row.host}  ({row.observed_at.astimezone():%Y-%m-%d %H:%M})", data=row) for row in hosts],
+            itemsOnPage=20,
+        ).item
+        if entry is None:
+            return onSelReturn()
+        row: HubPhpHostInventory = entry.data
+        cls()
+        print(f"{row.host}  ({row.observed_at.astimezone():%Y-%m-%d %H:%M})\n")
+        for runtime in row.inventory.runtimes:
+            build = f" ({TXT_HUB_PHP_MANAGED})" if runtime.managed else ""
+            print(f"PHP {runtime.version} / {runtime.sapi.upper()}{build}")
+            if runtime.modules is not None:
+                print("  " + ", ".join(runtime.modules))
+        if row.inventory.packages is None:
+            print(TXT_HUB_PHP_APT_UNKNOWN)
+        else:
+            for package in row.inventory.packages:
+                print(f"{package.name}  {package.installed or '–'} → {package.repository_candidate or '–'}")
+        anyKey()
+        return onSelReturn()
 
     def toggle_enabled(self, selItem: c_menu_item) -> onSelReturn:
         cfg.HUB_ENABLED = not bool(cfg.HUB_ENABLED)

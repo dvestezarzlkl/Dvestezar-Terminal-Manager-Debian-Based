@@ -14,14 +14,16 @@ from libs.JBLibs.c_menu import (
     c_menu_title_label,
     onSelReturn,
 )
-from libs.JBLibs.input import anyKey, confirm, select, select_check, select_item
+from libs.JBLibs.input import anyKey, confirm, get_input, select, select_check, select_item
 from libs.JBLibs.systemdService import ServiceAction, c_service, run_service_action
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
+from libs.app.hub.runtime import hub_runtime
 from libs.app.php_manager.apt_review import (
     AptTransaction, apply_reviewed_transaction, read_apt_series, review_module_changes, review_upgrade, update_summary,
 )
 from libs.app.php_manager.catalog import collect_observed_versions, detect_platform, minor_version
 from libs.app.php_manager.discovery import as_json, discover_php, observe_fpm_service
+from libs.app.php_manager.extension_templates import ExtensionTemplate, load_catalog
 from libs.app.php_manager.ispconfig_export import (
     ISPConfigExportBlocked,
     build_ispconfig_export,
@@ -69,7 +71,49 @@ class _PackagesMenu(c_menu):
             c_menu_item(TXT_PHP_APPLY_EXT, "a", self._apply_modules),
             c_menu_item(TXT_PHP_UPGRADE, "u", self._upgrade),
             c_menu_item(TXT_PHP_PKG_LIST, "l", self._list),
+            None,
+            c_menu_item(TXT_PHP_TEMPLATE_LOAD, "t", self._load_extension_template),
+            c_menu_item(TXT_PHP_TEMPLATE_PUBLISH, "w", self._publish_extension_template),
+            c_menu_item(TXT_PHP_TEMPLATE_SYNC, "s", self._sync_extension_templates),
         ]
+
+    def _load_extension_template(self, item: c_menu_item) -> onSelReturn:
+        try:
+            catalog = load_catalog()
+        except (OSError, RuntimeError, ValueError) as error:
+            return onSelReturn(err=str(error))
+        if not catalog.templates:
+            return onSelReturn(ok=TXT_PHP_TEMPLATE_EMPTY)
+        choice = select(
+            TXT_PHP_TEMPLATE_LOAD, [select_item(row.name, data=row) for row in catalog.templates],
+            itemsOnPage=20, processingText="",
+        ).item
+        if choice is None:
+            return onSelReturn()
+        template: ExtensionTemplate = choice.data
+        self.selected.update(f"php{self.snapshot.series}-{value}" for value in template.extensions)
+        return onSelReturn(ok=TXT_PHP_TEMPLATE_DRAFT.format(name=template.name))
+
+    def _publish_extension_template(self, item: c_menu_item) -> onSelReturn:
+        name = get_input(TXT_PHP_TEMPLATE_NAME, maxLen=63)
+        if name is None:
+            return onSelReturn()
+        prefix = f"php{self.snapshot.series}-"
+        try:
+            template = ExtensionTemplate(name, tuple(sorted(value.removeprefix(prefix) for value in self.selected)))
+            catalog = load_catalog()
+            if not confirm(TXT_PHP_TEMPLATE_CONFIRM.format(name=template.name, revision=catalog.revision)):
+                return onSelReturn()
+            with runtime_operation("PHP Manager template publication"):
+                updated = hub_runtime.publish_php_extension_template(template, expected_revision=catalog.revision)
+        except (OSError, RuntimeError, ValueError) as error:
+            return onSelReturn(err=str(error))
+        return onSelReturn(ok=TXT_PHP_TEMPLATE_PUBLISHED.format(name=template.name, revision=updated.revision))
+
+    def _sync_extension_templates(self, item: c_menu_item) -> onSelReturn:
+        with runtime_operation("PHP Manager template synchronization"):
+            ok, error = hub_runtime.sync_php_templates()
+        return onSelReturn(ok=TXT_PHP_TEMPLATE_SYNCED) if ok else onSelReturn(err=error)
 
     def _choose_extensions(self, item: c_menu_item) -> onSelReturn:
         choices = [
@@ -326,7 +370,7 @@ class _SeriesMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.3.3"
+    _VERSION_: str = "0.4.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 

@@ -231,9 +231,10 @@ def _normalise_capabilities(value: object) -> dict[str, dict[str, Any]]:
                 raise TemplateValidationError(f"capability {name}.selection must be transcode")
             normalised["selection"] = selection
         result[name] = normalised
-    if set(result) != {"redis", "memcached", "xdebug", "imagick", "media_mpeg"}:
+    required = {"redis", "memcached", "xdebug", "imagick", "media_mpeg"}
+    if not required <= result.keys() or not result.keys() <= required | {"apcu"}:
         raise TemplateValidationError(
-            "web_runtime must define redis, memcached, xdebug, imagick and media_mpeg"
+            "web_runtime must define redis, memcached, xdebug, imagick and media_mpeg; APCu is optional"
         )
     return dict(sorted(result.items()))
 

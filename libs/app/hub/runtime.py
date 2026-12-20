@@ -8,11 +8,14 @@ from typing import Callable, Optional
 from libs.JBLibs.helper import getLogger
 from libs.app.service_host import configured_service_host
 from libs.app.runtime_lock import touch_runtime_operation, tracked_operation
+from libs.app.php_manager.extension_templates import ExtensionCatalog, ExtensionTemplate, cache_catalog
 
 from .core_provider import collect_host_snapshot
 from .database import HubDatabase
 from .models import (
+    PHP_HUB_SCHEMA_VERSION,
     HubContext,
+    HubPhpHostInventory,
     HubProviderApplier,
     HubProviderCollector,
     HubProviderRegistration,
@@ -45,13 +48,17 @@ class HubRuntime:
         key: str,
         collector: HubProviderCollector,
         applier: HubProviderApplier | None = None,
+        *,
+        min_schema_version: int = 1,
     ) -> None:
         key = str(key or "").strip()
         if not _PROVIDER_KEY_RE.fullmatch(key) or not callable(collector):
             raise ValueError("Invalid SysApps Hub provider registration.")
         if applier is not None and not callable(applier):
             raise ValueError("Invalid SysApps Hub provider applier.")
-        registration = HubProviderRegistration(collector, applier)
+        if type(min_schema_version) is not int or min_schema_version < 1:
+            raise ValueError("Invalid SysApps Hub provider schema requirement.")
+        registration = HubProviderRegistration(collector, applier, min_schema_version)
         current = self._providers.get(key)
         if current is not None and current != registration:
             raise ValueError(f"Duplicate SysApps Hub provider key: {key}")
@@ -168,6 +175,10 @@ class HubRuntime:
         key: str,
         registration: HubProviderRegistration,
     ) -> int:
+        if registration.min_schema_version > self.status.schema_version:
+            log.info("SysApps Hub provider %s skipped: schema %d required, current %d",
+                     key, registration.min_schema_version, self.status.schema_version)
+            return 0
         provider_started = perf_counter()
         collect_started = perf_counter()
         log.info("SysApps Hub provider %s collection: start", key)
@@ -394,6 +405,47 @@ class HubRuntime:
         ok, error = self.sync_provider_locked(key)
         if not ok:
             log.warning("Best-effort SysApps Hub sync skipped/failed for %s: %s", key, error)
+
+    def list_php_inventory(self) -> tuple[HubPhpHostInventory, ...]:
+        _, database = self._ready_database()
+        if self.status.schema_version < PHP_HUB_SCHEMA_VERSION:
+            raise ValueError("PHP inventory requires Hub schema 017.")
+        return database.list_php_inventory()
+
+    def sync_php_templates(self) -> tuple[bool, str]:
+        try:
+            with hub_sync_lock():
+                _, database = self._ready_database()
+                if self.status.schema_version < PHP_HUB_SCHEMA_VERSION:
+                    return False, "PHP templates require Hub schema 017."
+                key = "php_extension_templates"
+                registration = self._providers.get(key)
+                if registration is None:
+                    return False, "PHP extension template provider is unavailable."
+                host = collect_host_snapshot()
+                database.sync_core(host)
+                self._sync_registration(database, host.machine_id, key, registration)
+                return True, ""
+        except Exception as exc:
+            return False, HubSettings.from_cfg().redact_error(exc)
+
+    def publish_php_extension_template(
+        self, template: ExtensionTemplate, *, expected_revision: int,
+    ) -> ExtensionCatalog:
+        with hub_sync_lock():
+            settings, database = self._ready_database()
+            if self.status.schema_version < PHP_HUB_SCHEMA_VERSION:
+                raise ValueError("PHP templates require Hub schema 017.")
+            host = collect_host_snapshot()
+            try:
+                database.sync_core(host)
+                catalog = database.publish_php_extension_template(
+                    template, expected_revision=expected_revision, machine_id=host.machine_id,
+                )
+                cache_catalog(catalog)
+            except Exception as exc:
+                raise RuntimeError(settings.redact_error(exc)) from exc
+            return catalog
 
     @tracked_operation("hub.network-lists.sync")
     def sync_network_lists_now(self) -> tuple[bool, str]:

@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.26.13-rc.11
+
+- PHP Manager 0.4.0 přidává APCu a další rozšíření do APT výběru a umožňuje
+  načítat a publikovat pojmenované šablony přes Hub.
+- Volitelné schéma Hub 017 přidává inventuru zjištěných PHP verzí a SAPI,
+  kandidáty z místní APT cache a revizovaný katalog rozšíření. Synchronizace
+  šablon ukládá data do místní mezipaměti, změny balíků zůstávají potvrzované
+  v PHP Manageru.
+- Vlastní PHP 8.2.37 pro Ubuntu 20.04 a 24.04 se v CI sestavuje s APCu 5.1.28.
+
 ## v2.26.13-rc.10
 
 - PHP Manager 0.3.3 nabízí Xdebug ve výběru APT rozšíření podle řady PHP

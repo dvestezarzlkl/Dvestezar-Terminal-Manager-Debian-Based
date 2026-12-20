@@ -10,6 +10,8 @@ fi
 
 version=8.2.37
 digest=aa378de49f461ec66f17e9f6ed6df755452744680fad67275df60e70b40c4263
+apcu_version=5.1.28
+apcu_digest=ca9c1820810a168786f8048a4c3f8c9e3fd941407ad1553259fb2e30b5f057bf
 prefix="/opt/phpsys/php-${version}"
 base_dir="$(realpath -- "$1")"
 work_dir="$(mktemp -d -- "$base_dir/phpsys-${version}.XXXXXXXX")"
@@ -20,12 +22,20 @@ curl --fail --silent --show-error --location --proto '=https' --proto-redir '=ht
     --max-time 180 --output "$archive" "https://www.php.net/distributions/$archive"
 printf '%s  %s\n' "$digest" "$archive" | sha256sum --check
 tar --extract --xz --file "$archive" --no-same-owner --no-same-permissions
+apcu_archive="apcu-${apcu_version}.tgz"
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --max-time 180 --output "$apcu_archive" "https://pecl.php.net/get/$apcu_archive"
+printf '%s  %s\n' "$apcu_digest" "$apcu_archive" | sha256sum --check
+mkdir -- "php-$version/ext/apcu"
+tar --extract --gzip --file "$apcu_archive" --no-same-owner --no-same-permissions \
+    --strip-components=1 --directory "php-$version/ext/apcu" "apcu-$apcu_version"
 cd -- "php-$version"
+./buildconf --force
 ./configure --prefix="$prefix" --with-config-file-path="$prefix/etc" \
     --with-config-file-scan-dir="$prefix/etc/conf.d" \
     --enable-cli --enable-fpm --disable-cgi --disable-phpdbg \
     --with-fpm-systemd --with-openssl --with-curl --with-zlib --with-zip \
-    --enable-mbstring --enable-intl --enable-opcache \
+    --enable-mbstring --enable-intl --enable-opcache --enable-apcu \
     --with-mysqli=mysqlnd --with-pdo-mysql=mysqlnd
 jobs="$(nproc)"
 if (( jobs > 4 )); then
@@ -39,7 +49,9 @@ mkdir -p "$runtime/etc/conf.d" "$runtime/etc/php-fpm.d"
 cp -- php.ini-production "$runtime/etc/php.ini"
 
 "$runtime/bin/php" -n -r 'exit(PHP_SAPI === "cli" && PHP_VERSION === "8.2.37" ? 0 : 1);'
+"$runtime/bin/php" -n -d apc.enable_cli=1 -r 'exit(apcu_store("smoke", 42) && apcu_fetch("smoke") === 42 ? 0 : 1);'
 "$runtime/sbin/php-fpm" -n -v | grep -F 'PHP 8.2.37 (fpm-fcgi)'
+"$runtime/sbin/php-fpm" -n -m | grep -ix apcu
 smoke_config="$work_dir/fpm-smoke.conf"
 cat > "$smoke_config" <<EOF
 [global]

@@ -24,7 +24,7 @@ class HubSchemaTests(unittest.TestCase):
 
     def test_migrations_use_only_validated_prefix_placeholder(self):
         migrations = load_migrations()
-        self.assertEqual([item.version for item in migrations], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+        self.assertEqual([item.version for item in migrations], list(range(1, 18)))
         initial = migrations[0].render(self.settings.prefix)
         disks = migrations[1].render(self.settings.prefix)
         service_host = migrations[2].render(self.settings.prefix)
@@ -184,13 +184,13 @@ class HubSchemaTests(unittest.TestCase):
         self.assertTrue(pending_005_006.current)
         self.assertEqual(
             (pending_005_006.current_version, pending_005_006.latest_version),
-            (4, 16),
+            (4, 17),
         )
         pending_006 = manager.check(Connection({
             k: v for k, v in known.items() if k <= 5
         }))
         self.assertTrue(pending_006.current)
-        self.assertEqual((pending_006.current_version, pending_006.latest_version), (5, 16))
+        self.assertEqual((pending_006.current_version, pending_006.latest_version), (5, 17))
 
         missing_mandatory_004 = manager.check(Connection({
             k: v for k, v in known.items() if k <= 3
@@ -198,7 +198,7 @@ class HubSchemaTests(unittest.TestCase):
         self.assertFalse(missing_mandatory_004.current)
 
         unexpected_future = manager.check(Connection({
-            **known, 17: "0" * 64
+            **known, 18: "0" * 64
         }))
         self.assertFalse(unexpected_future.current)
         self.assertIn("Unsupported schema migrations", unexpected_future.error)
@@ -234,13 +234,13 @@ class HubSchemaTests(unittest.TestCase):
         connection.rollback.assert_not_called()
         self.assertFalse(contract.check_applied(None).current)
         self.assertFalse(contract.check_applied({k: v for k, v in known.items() if k <= 3}).current)
-        self.assertFalse(contract.check_applied({**known, 17: "0" * 64}).current)
+        self.assertFalse(contract.check_applied({**known, 18: "0" * 64}).current)
         self.assertFalse(contract.check_applied({**known, 13: "0" * 64}).current)
         self.assertFalse(contract.check_applied({k: v for k, v in known.items() if k != 13}).current)
         stricter = HubSchemaContract.from_policy(
             manager.migrations,
             '{"format":1,"required":[1,2,3,4,16],'
-            '"optional":[5,6,7,8,9,10,11,12,13,14,15]}',
+            '"optional":[5,6,7,8,9,10,11,12,13,14,15,17]}',
         )
         self.assertFalse(stricter.check_applied({k: v for k, v in known.items() if k <= 13}).current)
         self.assertTrue(stricter.check_applied(known).current)

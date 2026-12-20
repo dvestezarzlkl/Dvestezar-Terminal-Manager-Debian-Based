@@ -1,14 +1,11 @@
-# PHP Manager – read-only bootstrap
+# PHP Manager
 
 Project: Redmine #3550, first analysis #3551, inventory #3552.
 
-This phase is a **read-only inventory**. CLI and CGI binaries with verified
-distribution/Surý package origin are inspected for version/modules/ini;
-verified FPM binaries are queried for version only. `/opt/phpsys` builds are
-recognized as metadata but remain unverified and are never executed in this
-phase. FPM service units and pool files are listed as separate observations.
-No package management, php.ini writes, FPM/service control, ISPConfig DB/API
-access or configuration synchronization is implemented.
+The inventory observes PHP builds, SAPIs, FPM services and pools. The menu
+also offers explicit APT planning and Apply for a single PHP series, local
+ISPConfig registration comparison and service controls for verified managed
+builds. Standalone PHP hosts can use APT and managed service controls.
 
 Usage:
 
@@ -81,12 +78,32 @@ database socket. It reports unavailable evidence, differing values and
 multiple matches separately. It also retains inventory JSON, the dependency
 plan and the review-only export. ISPConfig owns per-website pools.
 
+## Extension templates and Hub
+
+The package editor lists APCu, Xdebug and other supported extensions using
+the selected PHP series. APT distinguishes an installed version from an
+available repository candidate. An unversioned package such as `php-apcu`
+does not establish which SAPI loaded APCu. Check module evidence for the
+target runtime before choosing a JBCore deployment.
+
+With Hub schema 017, publish the current extension selection as a named
+template, synchronize the catalog and load an existing template into a PHP
+series. Templates contain portable extension names. Loading adds those names
+to the draft, preserving already selected modules. Preview shows dependency
+effects before Apply. Concurrent edits are protected by a catalog revision.
+Template sync only delivers the catalog to a local cache.
+
+The **Source build requirements** item reports runtime capabilities and ABI
+checks for a proposed build. The **Packages and extensions** menu owns the
+APT dependency simulation and package transactions.
+
 ## PHP 8.2 source build
 
 The prerelease build workflow compiles the pinned upstream PHP 8.2.37 tarball
 on Ubuntu 24.04 and Ubuntu 20.04 x86-64. It builds CLI and FPM for a side-by-side installation
-under `/opt/phpsys/php-8.2.37`, validates both binaries and checks an isolated
-FPM configuration. The workflow retains the staged archive as an artifact.
+under `/opt/phpsys/php-8.2.37` with APCu 5.1.28 from the pinned upstream
+archive. The workflow tests APCu store/fetch under CLI, APCu presence under
+FPM, and an isolated FPM configuration. It retains the staged archive.
 Run `bash libs/app/php_manager/build_php82.sh OUTPUT_DIRECTORY` as an
 unprivileged user on a matching build host with the workflow dependencies.
 

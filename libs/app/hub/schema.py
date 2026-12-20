@@ -37,6 +37,8 @@ _ALLOWED_TABLES = frozenset({
     "managed_user_profile_hosts",
     "break_glass_grants",
     "break_glass_grant_targets",
+    "host_php_inventory",
+    "php_extension_catalog",
 })
 
 # This versioned policy is also readable directly from a candidate Git commit.

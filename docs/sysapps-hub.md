@@ -1,5 +1,19 @@
 # SysApps Hub
 
+## PHP inventory and extension templates (schema 017)
+
+The Hub menu lists PHP by host with the observation time, observed runtime
+versions and SAPIs, managed builds, CLI module evidence and APT metadata.
+APT keeps installed versions separate from repository-backed cache candidates.
+Host sync sends only those fields and the standard host identity.
+
+The PHP package editor publishes named sets of extension names with an
+expected catalog revision. Hub sync downloads that catalog into the host
+cache. Loading a template adds extensions to a local draft. Package changes
+go through the local APT plan and explicit confirmation. Roll out compatible
+clients and take a verified database backup before applying optional
+migration 017 to a shared Hub.
+
 ### N:M host groups (schema 016)
 
 Migration 016 backfills the legacy primary group and retains it as a compatibility/display mirror. After migration, `host_group_memberships` is the only membership authority. Before migration, the shared resolver uses the legacy single group. Host sync never writes membership. `HubHostGroupAdmin` requires authenticated `hub.groups.read`/`hub.groups.write` and an exact membership snapshot SHA for replacement. Firewall targeting includes every assigned group; same-scope VPN UID ambiguity is rejected. Break-Glass resolves memberships only at issuance and never expands existing grants. The policy revision lock serializes central writes and desired-state delivery. Membership changes refresh desired state only; no remote UFW Apply is allowed. Coordinate fleet upgrade and backup before applying schema 016.
