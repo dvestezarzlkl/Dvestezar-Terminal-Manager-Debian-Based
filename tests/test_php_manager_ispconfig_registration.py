@@ -3,9 +3,23 @@ import unittest
 from unittest.mock import patch
 
 from libs.app.php_manager import ispconfig_registration as registration
+from libs.app.php_manager.discovery import _fastcgi_ini
 
 
 class ISPConfigRegistrationTests(unittest.TestCase):
+    def test_reads_only_ini_fields_from_server_sapi_info(self):
+        fpm = ("Server API => FPM/FastCGI\n"
+               "Loaded Configuration File => /etc/php/8.2/fpm/php.ini\n"
+               "secret => /private\n")
+        self.assertEqual(_fastcgi_ini(fpm, "fpm"), {
+            "Loaded Configuration File": "/etc/php/8.2/fpm/php.ini",
+        })
+        self.assertEqual(_fastcgi_ini(fpm.replace("FPM/FastCGI", "Command Line Interface"), "fpm"), {})
+        cgi = '<tr><td class="e">Loaded Configuration File </td><td class="v">/etc/php/8.2/cgi/php.ini </td></tr>'
+        self.assertEqual(_fastcgi_ini(cgi, "cgi"), {
+            "Loaded Configuration File": "/etc/php/8.2/cgi/php.ini",
+        })
+
     def test_builds_form_values_from_observed_fpm_and_default_pool(self):
         binaries = [
             {"sapi": "cli", "status": "observed", "binary": "/usr/bin/php8.2"},

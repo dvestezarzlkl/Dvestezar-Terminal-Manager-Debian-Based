@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.13-rc.5
+
+- FIX ověření ISPConfig čte skutečnou cestu k `php.ini` u důvěryhodných CGI
+  a FPM binárek. Inventura uchovává jen povolené konfigurační cesty.
+- ADD samostatný build PHP 8.2.37 CLI/FPM pro Ubuntu 20.04 x86-64.
+
 ## v2.26.13-rc.4
 
 - ADD sestavení PHP 8.2.37 CLI a FPM z ověřeného upstream archivu v izolovaném

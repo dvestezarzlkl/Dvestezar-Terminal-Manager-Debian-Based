@@ -27,6 +27,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from html import unescape
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 
@@ -603,6 +604,29 @@ def _command_error(result: subprocess.CompletedProcess[str], operation: str) -> 
     return f"{operation}_unusable_output"
 
 
+def _fastcgi_ini(output: str, sapi: str) -> dict[str, str]:
+    """Keep only configuration paths from the verified CGI or FPM phpinfo format."""
+    wanted = ("Loaded Configuration File", "Scan this dir for additional .ini files")
+    values = {}
+    if sapi == "fpm":
+        if not re.search(r"(?m)^Server API\s*=>\s*FPM/FastCGI\s*$", output):
+            return values
+        rows = (line.split("=>", 1) for line in output.splitlines() if "=>" in line)
+    else:
+        rows = (
+            (unescape(label), unescape(value))
+            for label, value in re.findall(
+                r'<td class="e">([^<]+)</td><td class="v">([^<]+)</td>', output
+            )
+        )
+    for label, raw in rows:
+        value = raw.strip()
+        if label.strip() in wanted and value.startswith("/") and value.isprintable() and len(value) <= 512:
+            target = ("Scan for additional .ini files in" if label.strip() == wanted[1] else wanted[0])
+            values[target] = value
+    return values
+
+
 def inspect_candidate(
     candidate: PHPCandidate,
     *,
@@ -641,16 +665,17 @@ def inspect_candidate(
             return result
         result["version"] = match.group(1)
 
-        # php-fpm is never started here.  Its version is safe to query, but
-        # module/ini collection is deferred until a dedicated FPM reader can
-        # prove which configuration and SAPI are being inspected.
-        if candidate.sapi == "fpm":
+        # Neither server SAPI starts a daemon or runs a request here.
+        if candidate.sapi in ("fpm", "cgi"):
+            arguments = ("-i",) if candidate.sapi == "fpm" else ("-q", "-i")
+            info = runner(candidate.canonical_path, *arguments)
+            ini = _fastcgi_ini(info.stdout, candidate.sapi) if not info.returncode else {}
             result.update(
                 {
                     "status": "observed",
-                    "inspection": "version_only",
+                    "inspection": "version_and_ini" if ini else "version_only",
                     "modules": {"state": "not_collected"},
-                    "ini": {"state": "not_collected"},
+                    "ini": ini or {"state": "not_collected"},
                     "abi": {"state": "not_collected"},
                 }
             )

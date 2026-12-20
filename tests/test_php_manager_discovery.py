@@ -41,6 +41,12 @@ def _runner_factory(calls):
                 "password => fixture-secret => fixture-secret\n",
                 "",
             )
+        if args == ("-q", "-i"):
+            return subprocess.CompletedProcess(
+                [binary, *args], 0,
+                '<td class="e">Loaded Configuration File </td>'
+                '<td class="v">/etc/php/8.2/cgi/php.ini </td>', "",
+            )
         if args == ("--ini",):
             return subprocess.CompletedProcess(
                 [binary, *args],
