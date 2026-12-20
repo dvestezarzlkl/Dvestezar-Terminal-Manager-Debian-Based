@@ -3,6 +3,7 @@
 import os
 import ast
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -25,7 +26,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.2.0")
+        self.assertEqual(php_menu.menu._VERSION_, "0.2.1")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -57,10 +58,17 @@ class PHPManagerMenuTests(unittest.TestCase):
         fpm.onSelect.onEnterMenu()
         service_item = fpm.onSelect.menu[0]
         with patch.object(php_menu, "c_service") as service:
-            service.return_value.status.return_value.ActiveState = "active"
-            service.return_value.status.return_value.SubState = "running"
-            service_item.onSelect(service_item)
-        service.assert_called_once_with("php8.2-fpm.service")
+            service.s_units.return_value = [SimpleNamespace(
+                unit="php8.2-fpm.service", active="active", sub="running",
+            )]
+            self.assertIn("active / running", service_item.onSelect(service_item).ok)
+            service.s_units.assert_called_once_with("php8.2-fpm.service")
+        with patch.object(php_menu.c_service, "s_units", return_value=[]), \
+                patch.object(php_menu, "observe_fpm_service", return_value={
+                    "active_state": "active", "sub_state": "running",
+                }) as probe:
+            self.assertIn("active / running", service_item.onSelect(service_item).ok)
+            probe.assert_called_once_with("php8.2-fpm.service")
         self.assertIn("Read-only review", heading.label)
         self.assertEqual(
             [(item.choice, item.label.strip()) for item in actions],

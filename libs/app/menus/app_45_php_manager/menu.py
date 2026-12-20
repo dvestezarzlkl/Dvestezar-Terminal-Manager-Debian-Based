@@ -16,7 +16,7 @@ from libs.JBLibs.input import anyKey, select, select_item
 from libs.JBLibs.systemdService import c_service
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
 from libs.app.php_manager.catalog import collect_observed_versions, detect_platform, minor_version
-from libs.app.php_manager.discovery import as_json, discover_php
+from libs.app.php_manager.discovery import as_json, discover_php, observe_fpm_service
 from libs.app.php_manager.ispconfig_export import (
     ISPConfigExportBlocked,
     build_ispconfig_export,
@@ -71,10 +71,16 @@ class _FpmMenu(_SapiMenu):
         self.menu.extend(c_menu_item(row["config"]) for row in self.pools)
 
     def _service_status(self, item: c_menu_item) -> onSelReturn:
-        status = c_service(item.data).status()
-        if status is None:
+        status = next((row for row in c_service.s_units(item.data) if row.unit == item.data), None)
+        if status is not None:
+            return onSelReturn(ok=f"{item.data}: {status.active} / {status.sub}")
+        # Older JBLibs cannot instantiate dotted unit names and may omit rows
+        # with space-separated descriptions. Reuse the inventory's bounded probe.
+        observation = observe_fpm_service(item.data)
+        if observation is None:
             return onSelReturn(err="FPM service status unavailable.")
-        return onSelReturn(ok=f"{item.data}: {status.ActiveState} / {status.SubState}")
+        return onSelReturn(ok=f"{item.data}: {observation.get('active_state', 'unknown')} / "
+                          f"{observation.get('sub_state', 'unknown')}")
 
 
 class _SeriesMenu(c_menu):
@@ -133,7 +139,7 @@ class _SeriesMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.2.0"
+    _VERSION_: str = "0.2.1"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 

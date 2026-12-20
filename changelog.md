@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.13-rc.6
+
+- FIX živý stav FPM v PHP Manageru funguje i pro názvy systemd jednotek
+  s tečkou, například `php8.2-fpm.service`.
+
 ## v2.26.13-rc.5
 
 - FIX ověření ISPConfig čte skutečnou cestu k `php.ini` u důvěryhodných CGI

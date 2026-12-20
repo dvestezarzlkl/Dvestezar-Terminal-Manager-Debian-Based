@@ -784,7 +784,8 @@ def _parse_systemd_show(output: str) -> Optional[dict[str, str]]:
     return _normalise_systemd_observation(values)
 
 
-def _default_systemd_probe(unit: str) -> Optional[dict[str, str]]:
+def observe_fpm_service(unit: str) -> Optional[dict[str, str]]:
+    """Read the allow-listed state of a single PHP-FPM systemd unit."""
     """Read selected systemd properties without starting or changing a unit."""
 
     if os.name != "posix":
@@ -823,7 +824,7 @@ def discover_fpm_services(
 
     services: list[dict[str, Any]] = []
     seen: set[str] = set()
-    probe = service_probe or _default_systemd_probe
+    probe = service_probe or observe_fpm_service
     for root_name in systemd_roots:
         root = Path(root_name)
         try:
