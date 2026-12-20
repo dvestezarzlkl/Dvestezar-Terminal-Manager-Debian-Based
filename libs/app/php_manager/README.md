@@ -80,3 +80,18 @@ version-selected dependency plan and a review-only ISPConfig export. The menu
 does not install packages, start/restart services, write PHP configuration or
 apply ISPConfig changes. Owned PHP builds will live under `/opt/phpsys`;
 ISPConfig keeps authority over per-website pools.
+## PHP 8.2 source build
+
+The prerelease build workflow compiles the pinned upstream PHP 8.2.37 tarball
+on Ubuntu 24.04 x86-64. It builds CLI and FPM for a side-by-side installation
+under `/opt/phpsys/php-8.2.37`, validates both binaries and checks an isolated
+FPM configuration. The workflow retains the staged archive as an artifact.
+Run `bash libs/app/php_manager/build_php82.sh OUTPUT_DIRECTORY` as an
+unprivileged user on a matching build host with the workflow dependencies.
+
+The archive is staged output for review. Deployment on a target requires
+checking OS/architecture and shared libraries, choosing a distinct FPM unit,
+configuring a site-appropriate pool and socket, and verifying the resulting
+runtime before adding it in ISPConfig. The build itself makes no systemd or
+ISPConfig changes.
+

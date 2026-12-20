@@ -1,0 +1,32 @@
+name: Build PHP 8.2 CLI and FPM
+
+on:
+  push:
+    branches: [prerelease]
+    paths:
+      - libs/app/php_manager/build_php82.sh
+      - .github/workflows/test-php-source-build.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config curl xz-utils \
+            libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev \
+            zlib1g-dev libzip-dev libonig-dev libicu-dev
+      - name: Build and verify CLI and FPM
+        run: bash libs/app/php_manager/build_php82.sh "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: php-8.2.37-ubuntu24.04-x86_64-cli-fpm
+          path: ${{ runner.temp }}/phpsys-8.2.37.*/php-8.2.37-cli-fpm.tar.gz
+          if-no-files-found: error
