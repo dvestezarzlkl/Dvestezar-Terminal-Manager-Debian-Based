@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.13-rc.2
+
+- ADD PHP Manager v hlavním menu SysApps: read-only inventura PHP a FPM,
+  plán závislostí z verzované šablony a export pro ISPConfig.
+
 ## v2.26.13-rc.1
 
 - FIX Disk Hub ignores eMMC boot0/boot1/RPMB pseudo-disks and loop devices
