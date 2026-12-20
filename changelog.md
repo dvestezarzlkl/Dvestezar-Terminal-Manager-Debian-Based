@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.26.13-rc.8
+
+- PHP Manager 0.3.1 umožňuje potvrdit výběr APT rozšíření a upgrade
+  instalovaných balíků jedné řady PHP. Před spuštěním znovu ověří simulaci,
+  odmítne nevyžádané odstranění balíků a uloží seznam původních verzí.
+  APT správa funguje i na hostech bez ISPConfigu.
+- Vlastní PHP-FPM a Node-RED používají společné SysApps ovládání služby nad
+  JBLibs `c_service`. PHP Manager ovládá pouze jednotku ověřeného vlastního buildu.
+- Výběr rozšíření PHP, skupin portů a síťových seznamů sdílí jeden checkbox
+  výběr nad JBLibs `select()`.
+- JBLibs 1.2.70 dokumentuje mapu produkčních modulů, jejich API a hranice
+  odpovědnosti. Nabídky SSH a Hub používají společné typy terminálových
+  kláves. PHP Manager načítá popisky a hlášky dynamicky přes `loadLng()`.
+
 ## v2.26.13-rc.7
 
 - PHP Manager 0.3.0 rozlišuje přesnou verzi balíčkového PHP a samostatný

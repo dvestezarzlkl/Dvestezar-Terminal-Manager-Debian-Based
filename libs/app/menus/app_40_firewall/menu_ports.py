@@ -11,7 +11,7 @@ from libs.JBLibs.c_menu import (
     c_menu_item,
     onSelReturn,
 )
-from libs.JBLibs.input import confirm
+from libs.JBLibs.input import confirm, select_check, select_item
 from libs.app.network_lists import NetworkListError, normalize_name
 from libs.app.port_lists import (
     DEFAULT_PATH,
@@ -22,7 +22,7 @@ from libs.app.port_lists import (
     normalize_port_spec,
     save as save_port_lists,
 )
-from .menu_helpers import _PORT_INPUT_RE, pick, prompt
+from .menu_helpers import _PORT_INPUT_RE, context_block, pick, prompt
 
 
 def _refs_label(refs: tuple[str, ...] | list[str]) -> str:
@@ -247,62 +247,31 @@ class FirewallPortEditorMenu(c_menu):
         title: str,
         manage: bool = False,
     ) -> tuple[str, ...] | None:
-        selected = {name for name in self.refs if name in names}
         available = list(names)
         if manage:
             builtin_names = set(self._builtin_names())
             for name in self.refs:
                 if name not in available and name not in builtin_names:
                     available.append(name)
-                    selected.add(name)
-        while True:
-            values = self.catalog.available(ssh_ports=self.ssh_ports)
-            options = [
-                (
-                    str(index),
-                    f"[{'x' if name in selected else ' '}] {name} "
-                    f"({','.join(values.get(name, ())) or '?'})",
-                    ("toggle", name),
-                )
-                for index, name in enumerate(available, 1)
-            ]
-            options.extend([
-                ("s", TXT_FW_EDITOR_PORT_SAVE, ("save", "")),
-                ("c", TXT_FW_EDITOR_PORT_CLEAR, ("clear", "")),
-            ])
-            if manage:
-                options.append(("m", TXT_FW_EDITOR_PORT_MANAGE, ("manage", "")))
-            choice = pick(
-                title,
-                options,
-                self.minMenuWidth,
-                title=self._title,
-                context={
-                    TXT_FW_EDITOR_PORT_REFERENCES: _refs_label(
-                        tuple(name for name in available if name in selected)
-                    )
-                },
-            )
-            if choice is None:
-                return None
-            action, name = choice
-            if action == "toggle":
-                if name in selected:
-                    selected.remove(name)
-                else:
-                    selected.add(name)
-            elif action == "clear":
-                selected.clear()
-            elif action == "manage":
-                catalog_menu = PortListCatalogMenu(minMenuWidth=self.minMenuWidth)
-                error = catalog_menu.run()
-                if error:
-                    self.msg = TXT_FW_FAIL.format(reason=error)
-                else:
-                    self.menuRecycle = True
-                return None
-            else:
-                return tuple(name for name in available if name in selected)
+        values = self.catalog.available(ssh_ports=self.ssh_ports)
+        result = select_check(
+            title,
+            [select_item(f"{name} ({','.join(values.get(name, ())) or '?'})", data=name) for name in available],
+            self.refs, width=self.minMenuWidth, title=self._title,
+            save_label=TXT_FW_EDITOR_PORT_SAVE, clear_label=TXT_FW_EDITOR_PORT_CLEAR,
+            manage_label=TXT_FW_EDITOR_PORT_MANAGE if manage else None,
+            context=lambda selected: context_block({TXT_FW_EDITOR_PORT_REFERENCES: _refs_label(selected)}),
+        )
+        if result is None:
+            return None
+        if result.saved:
+            return result.selected
+        error = PortListCatalogMenu(minMenuWidth=self.minMenuWidth).run()
+        if error:
+            self.msg = TXT_FW_FAIL.format(reason=error)
+        else:
+            self.menuRecycle = True
+        return None
 
     def _replace_group(
         self,

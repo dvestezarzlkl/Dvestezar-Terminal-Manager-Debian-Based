@@ -9,6 +9,8 @@ from libs.JBLibs.term import text_color,en_color
 from libs.app.c_cfg import cfg_data
 from libs.app.c_service_node import c_service_node
 from libs.app.instanceHelper import instanceVersion
+from libs.JBLibs.systemdService import ServiceAction, run_service_action
+from libs.app.menu_service_controls import service_items
 from .nd_menu import nd_menu
 
 from libs.JBLibs.helper import getLogger
@@ -57,16 +59,14 @@ class menuEdit_edit_nodeInstance_service(nd_menu):
         self.menu.append(c_menu_title_label(TXT_MENU_INSTN_SC_SERVICE))
         self.menu.append(c_menu_item(TXT_MENU_INSTN_sts,'x',self.service_status, atRight= self.cfg.service_status_tx(coloring=True)))
         self.menu.append(c_menu_item(TXT_MENU_INSTN_log,'l',self.show_log))
-        if service.running(status):
-            self.menu.append(c_menu_item(text_color(TXT_MENU_INSTN_s_stop, en_color.BRIGHT_YELLOW,bold=True),'o',self.service_stop))
-            self.menu.append(c_menu_item(text_color(TXT_MENU_INSTN_s_res, en_color.YELLOW),'r',self.service_restart))
-        else:
-            self.menu.append(c_menu_item(text_color(TXT_MENU_INSTN_s_start, en_color.BRIGHT_YELLOW,bold=True),'o',self.service_start))
-            
-        if not service.enabled(status):
-            self.menu.append(c_menu_item(text_color(TXT_MENU_INSTN_s_ena, en_color.BRIGHT_GREEN),'ena',self.enableNodeService))
-        else:
-            self.menu.append(c_menu_item(text_color(TXT_MENU_INSTN_s_dis, en_color.BRIGHT_RED),'dis',self.disableNodeService))
+        if status is not None:
+            self.menu.extend(service_items(service, status, {
+                ServiceAction.START: (text_color(TXT_MENU_INSTN_s_start, en_color.BRIGHT_YELLOW, bold=True), 'o', self.service_start),
+                ServiceAction.STOP: (text_color(TXT_MENU_INSTN_s_stop, en_color.BRIGHT_YELLOW, bold=True), 'o', self.service_stop),
+                ServiceAction.RESTART: (text_color(TXT_MENU_INSTN_s_res, en_color.YELLOW), 'r', self.service_restart),
+                ServiceAction.ENABLE: (text_color(TXT_MENU_INSTN_s_ena, en_color.BRIGHT_GREEN), 'ena', self.enableNodeService),
+                ServiceAction.DISABLE: (text_color(TXT_MENU_INSTN_s_dis, en_color.BRIGHT_RED), 'dis', self.disableNodeService),
+            }))
             
         self.menu.append(c_menu_item(TXT_MENU_INSTN_app_run,'app',self.runAsApp))
         self.menu.append(c_menu_item(TXT_MENU_INSTN_app_run_safe,'sf',self.runAsAppSafe))        
@@ -83,8 +83,7 @@ class menuEdit_edit_nodeInstance_service(nd_menu):
         """
         Start node service for selected system user
         """
-        self.cfg.service.start()
-        if not self.cfg.service.running():
+        if not run_service_action(self.cfg.service, ServiceAction.START):
             print(TXT_MENU_INSTN_s_rs_1)
         else:
             print(TXT_MENU_INSTN_s_rs_2)
@@ -94,8 +93,7 @@ class menuEdit_edit_nodeInstance_service(nd_menu):
         """
         Stop node service for selected system user
         """
-        self.cfg.service.stop()
-        if self.cfg.service.running():
+        if not run_service_action(self.cfg.service, ServiceAction.STOP):
             print(TXT_MENU_INSTN_s_st_1)
         else:
             print(TXT_MENU_INSTN_s_st_2)
@@ -106,8 +104,7 @@ class menuEdit_edit_nodeInstance_service(nd_menu):
         Disable node service for selected system user
         """
         if confirm(TXT_MENU_INSTN_s_dis_q):
-            self.cfg.service.disable()
-            if self.cfg.service.enabled():
+            if not run_service_action(self.cfg.service, ServiceAction.DISABLE):
                 print(TXT_MENU_INSTN_s_dis_1)
             else:
                 print(TXT_MENU_INSTN_s_dis_2)
@@ -118,8 +115,7 @@ class menuEdit_edit_nodeInstance_service(nd_menu):
         Enable node service for selected system user
         """
         if confirm(TXT_MENU_INSTN_s_ena_q):
-            self.cfg.service.enable()
-            if not self.cfg.service.enabled():
+            if not run_service_action(self.cfg.service, ServiceAction.ENABLE):
                 print(TXT_MENU_INSTN_s_ena_1)
             else:
                 print(TXT_MENU_INSTN_s_ena_2)

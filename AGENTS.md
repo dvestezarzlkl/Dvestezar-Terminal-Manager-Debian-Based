@@ -74,6 +74,10 @@ pokud má scritp v sobě někde na začátku `version` nebo `__VERSION__` tak je
 
 ## aplikace
 
+- Před návrhem nové funkce v podaplikaci načti [mapu sdíleného frameworku](docs/shared-framework.md) a použij existující společný vstup. Obecné chování doplňuj v JBLibs a nepřidávej jeho druhou implementaci do spotřebitele.
+- Zaškrtávací výběr patří do `JBLibs.input.select_check()`. Porty, síťové seznamy a rozšíření PHP jej volají přímo.
+- Barvy a práci s terminálem ber z JBLibs `term` a `c_menu`. Ve spotřebitelích nepoužívej vlastní ANSI/CSI sekvence. Uživatelské texty podaplikací načítej dynamicky z `lng` přes `loadLng()`.
+
 Aplikace i pomocná výběrová menu jsou založená na `c_menu`. Hlavním prostorem pro menu a podaplikace je `libs/app/menus`.
 
 `libs/app/menus/menuBoss.py` obsahuje hlavní dynamickou menu class. Vyhledává podadresáře začínající `app_`; pokud podadresář obsahuje správně definovaný `menu.py`, načte jej jako položku hlavního menu.

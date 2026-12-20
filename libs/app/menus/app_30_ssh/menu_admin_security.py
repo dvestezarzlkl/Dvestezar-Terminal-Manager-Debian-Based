@@ -6,7 +6,7 @@ from libs.JBLibs.c_menu import c_menu_item, c_menu_block_items, c_menu_title_lab
 from libs.JBLibs.input import get_input, reset
 from libs.JBLibs.ssh_security import inspect_admin_accounts
 from libs.JBLibs.systemUserManager import sshUser
-from libs.JBLibs.term import text_color, en_color
+from libs.JBLibs.term import TerminalKey, text_color, en_color
 from .ssh_menu import ssh_menu, sshMenu_data
 from .menu_user_edit import menu_user_edit
 from .menu_root_security import menu_root_security
@@ -43,11 +43,11 @@ class menu_admin_security(ssh_menu):
         self.page = 0
         self.pageItemsCount = _PAGE_SIZE
         self.filterText = ""
-        self.keyBind("\x1b[5~", self.pageUp)
-        self.keyBind("\x1b[6~", self.pageDown)
-        self.keyBind("\x1b[H", self.toTop)
-        self.keyBind("\x1b[F", self.toBottom)
-        self.keyBind("\x1bOR", self.setFilter)  # F3 on common xterm/SSH terminals
+        self.keyBind(TerminalKey.PAGE_UP.value, self.pageUp)
+        self.keyBind(TerminalKey.PAGE_DOWN.value, self.pageDown)
+        self.keyBind(TerminalKey.HOME.value, self.toTop)
+        self.keyBind(TerminalKey.END.value, self.toBottom)
+        self.keyBind(TerminalKey.F3.value, self.setFilter)
 
     @staticmethod
     def _row_text(summary) -> str:

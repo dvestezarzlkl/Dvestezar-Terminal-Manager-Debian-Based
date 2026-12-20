@@ -1,9 +1,12 @@
-"""Read-only package choices and APT solver previews for one PHP series."""
+"""Review and explicitly apply APT changes for one PHP series."""
 
 from dataclasses import dataclass
 import os
+from pathlib import Path
 import re
+import stat
 import subprocess
+import tempfile
 
 
 _SERIES = re.compile(r"[1-9][0-9]?\.[0-9]{1,2}")
@@ -11,6 +14,7 @@ _MODULES = ("bcmath", "curl", "gd", "imagick", "intl", "mbstring", "memcached",
             "mysql", "opcache", "redis", "sqlite3", "xml", "zip")
 _PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.:~-]*")
 _VERSION = re.compile(r"[A-Za-z0-9.+:~_-]+")
+_HISTORY = Path("/etc/jb_sys_apps/php-package-history")
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,17 @@ class AptSeries:
     @property
     def modules(self) -> tuple[str, ...]:
         return tuple(f"php{self.series}-{module}" for module in _MODULES)
+
+
+@dataclass(frozen=True)
+class AptTransaction:
+    """APT invocation and the exact simulation reviewed by the operator."""
+
+    series: str
+    arguments: tuple[str, ...]
+    operations: tuple[str, ...]
+    expected: tuple[tuple[str, str | None], ...]
+    baseline: tuple[tuple[str, str], ...]
 
 
 def _run(*args: str, ok: tuple[int, ...] = (0,)) -> str:
@@ -45,7 +60,7 @@ def read_apt_series(series: str) -> AptSeries:
         status, _, version = values.partition("\t")
         if sep and name.startswith(prefix) and _PACKAGE.fullmatch(name) and status.startswith("ii") and _VERSION.fullmatch(version):
             installed[name] = version
-    names = [f"{prefix}{suffix}" for suffix in (*_MODULES, "cli", "common", "fpm", "cgi")]
+    names = sorted(set(installed) | {f"{prefix}{suffix}" for suffix in (*_MODULES, "cli", "common", "fpm", "cgi")})
     candidates: dict[str, str] = {}
     current = ""
     for line in _run("/usr/bin/apt-cache", "policy", *names).splitlines():
@@ -83,26 +98,106 @@ def update_summary(snapshot: AptSeries) -> str:
     return f"{installed} | cached candidate {candidate}"
 
 
-def package_plan(snapshot: AptSeries, selected: set[str]) -> tuple[str, ...]:
-    """Run a single solver simulation for the requested additions and removals."""
+def _review(snapshot: AptSeries, pins: dict[str, str], remove: set[str], *, upgrade: bool) -> AptTransaction:
+    options = ["--no-install-recommends"]
+    if not remove:
+        options.append("--no-remove")
+    if upgrade:
+        options.append("--only-upgrade")
+    arguments = (
+        "/usr/bin/apt-get", *options, "install",
+        *(f"{name}={version}" for name, version in sorted(pins.items())),
+        *(f"{name}-" for name in sorted(remove)),
+    )
+    expected = (*sorted(pins.items()), *((name, None) for name in sorted(remove)))
+    output = _run(arguments[0], "--simulate", *arguments[1:]) if expected else ""
+    operations = []
+    seen = set()
+    for line in output.splitlines():
+        parts = line.split()
+        if not parts or parts[0] not in ("Inst", "Remv"):
+            continue
+        if len(parts) < 2 or not _PACKAGE.fullmatch(parts[1]):
+            raise ValueError("Unrecognised APT solver output")
+        kind, name = parts[:2]
+        seen.add((kind, name))
+        if kind == "Remv":
+            if name not in remove:
+                raise ValueError(f"APT would remove an unrequested package: {name}")
+            operations.append(f"Remove {name}")
+            continue
+        match = re.search(r"\(([A-Za-z0-9.+:~_-]+)(?:\s|\))", line)
+        if match is None:
+            raise ValueError(f"APT did not report a version for {name}")
+        version = match[1]
+        if name in pins and version != pins[name]:
+            raise ValueError(f"APT selected a different version for {name}")
+        if upgrade and (name not in snapshot.installed or name not in pins):
+            raise ValueError(f"APT would change an unrequested dependency: {name}")
+        operations.append(f"Install or upgrade {name} to {version}")
+    if any((("Inst" if version is not None else "Remv"), name) not in seen
+           for name, version in expected):
+        raise ValueError("APT did not include every requested change")
+    if len(operations) > 160:
+        raise ValueError("APT transaction too large for PHP review")
+    return AptTransaction(snapshot.series, arguments, tuple(operations), tuple(expected),
+                          tuple(sorted(snapshot.installed.items())))
+
+
+def review_module_changes(snapshot: AptSeries, selected: set[str]) -> AptTransaction:
+    """Build and simulate an exact module selection, including dependency effects."""
     allowed = set(snapshot.modules)
     if not selected <= allowed:
         raise ValueError("Invalid PHP module selection")
     installed = allowed & snapshot.installed.keys()
     add, remove = selected - installed, installed - selected
-    if add - snapshot.candidates.keys():
-        raise ValueError("No cached candidate for: " + ", ".join(sorted(add - snapshot.candidates.keys())))
-    if not add and not remove:
-        return ()
-    output = _run("/usr/bin/apt-get", "--simulate", "install",
-                  *sorted(add), *(f"{name}-" for name in sorted(remove)))
-    changes = []
-    for line in output.splitlines():
-        parts = line.split()
-        if len(parts) >= 2 and parts[0] in ("Inst", "Remv", "Conf") and _PACKAGE.fullmatch(parts[1]):
-            changes.append(f"{parts[0]} {parts[1]}")
-    if not changes:
-        raise ValueError("APT did not return a package transaction")
-    if len(changes) > 160:
-        raise ValueError("APT transaction too large for PHP review")
-    return tuple(changes)
+    if not add <= (snapshot.candidates.keys() & snapshot.repositories):
+        raise ValueError("No cached repository candidate for: "
+                         + ", ".join(sorted(add - (snapshot.candidates.keys() & snapshot.repositories))))
+    return _review(snapshot, {name: snapshot.candidates[name] for name in add}, remove, upgrade=False)
+
+
+def review_upgrade(snapshot: AptSeries) -> AptTransaction:
+    """Only upgrade installed packages in this PHP series with a higher candidate."""
+    pins = {}
+    for name, current in snapshot.installed.items():
+        candidate = snapshot.candidates.get(name)
+        if not candidate or name not in snapshot.repositories or candidate == current:
+            continue
+        result = subprocess.run(
+            ["/usr/bin/dpkg", "--compare-versions", current, "lt", candidate],
+            timeout=3, capture_output=True, check=False,
+        )
+        if result.returncode == 0:
+            pins[name] = candidate
+    return _review(snapshot, pins, set(), upgrade=True)
+
+
+def apply_reviewed_transaction(transaction: AptTransaction, rebuild) -> Path:
+    """Revalidate the approved simulation, save the baseline, and run interactive APT."""
+    if os.name != "posix" or os.geteuid() != 0:
+        raise ValueError("Applying the plan requires a root SysApps session")
+    if not transaction.operations:
+        raise ValueError("The reviewed plan is empty")
+    if transaction != rebuild():
+        raise ValueError("The package state or APT simulation changed; review a fresh plan")
+    _HISTORY.mkdir(mode=0o700, exist_ok=True)
+    history = _HISTORY.lstat()
+    if not stat.S_ISDIR(history.st_mode) or history.st_uid != 0 or history.st_mode & 0o077:
+        raise ValueError("PHP package history must be a root-owned private directory")
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=f"php{transaction.series}-",
+                                     suffix=".tsv", dir=_HISTORY, delete=False) as output:
+        for name, version in transaction.baseline:
+            output.write(f"{name}\t{version}\n")
+        output.flush()
+        os.fsync(output.fileno())
+        backup = Path(output.name)
+    print(f"Installed package list saved to {backup}", flush=True)
+    # Keep APT's interactive confirmation and its normal package-manager locking.
+    code = subprocess.run(transaction.arguments, check=False).returncode
+    if code != 0:
+        raise ValueError(f"APT returned {code}; check package state. Package list: {backup}")
+    current = read_apt_series(transaction.series).installed
+    if any(current.get(name) != version for name, version in transaction.expected):
+        raise ValueError(f"Expected package changes could not be verified. Package list: {backup}")
+    return backup

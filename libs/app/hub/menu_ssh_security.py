@@ -6,7 +6,7 @@ loadLng()
 
 from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, c_menu_title_label
 from libs.JBLibs.input import anyKey, get_input, reset
-from libs.JBLibs.term import cls, en_color, text_color
+from libs.JBLibs.term import TerminalKey, cls, en_color, text_color
 
 from .runtime import hub_runtime
 
@@ -69,11 +69,11 @@ class HubSshSecurityInventoryMenu(c_menu):
         self.page = 0
         self.pageItemsCount = _PAGE_SIZE
         self.filterText = ""
-        self.keyBind("\x1b[5~", self.pageUp)
-        self.keyBind("\x1b[6~", self.pageDown)
-        self.keyBind("\x1b[H", self.toTop)
-        self.keyBind("\x1b[F", self.toBottom)
-        self.keyBind("\x1bOR", self.setFilter)
+        self.keyBind(TerminalKey.PAGE_UP.value, self.pageUp)
+        self.keyBind(TerminalKey.PAGE_DOWN.value, self.pageDown)
+        self.keyBind(TerminalKey.HOME.value, self.toTop)
+        self.keyBind(TerminalKey.END.value, self.toBottom)
+        self.keyBind(TerminalKey.F3.value, self.setFilter)
 
     def _load(self):
         rows = list(hub_runtime.list_ssh_security_accounts())

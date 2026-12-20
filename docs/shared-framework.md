@@ -1,0 +1,39 @@
+# Sdílený framework SysApps a JBLibs
+
+[Kompletní mapa JBLibs](../libs/JBLibs/MODULES.md) popisuje vlastníky API
+napříč knihovnou včetně UART, souborů, disků, záloh, SSH, SFTP a Desired-State.
+Tato stránka doplňuje mapu o vazby mezi frameworkem a SysApps.
+
+Před změnou podaplikace zjisti, který společný modul už danou funkci vlastní.
+Vyhledej definici i alespoň jedno existující použití. Pokud společná funkce
+chybí, doplň ji v její vlastní vrstvě a převeď dotčené spotřebitele.
+
+| Potřeba | Společný vstup | Příklad |
+|---|---|---|
+| Podaplikace v HOME | `libs/app/menus/menuBoss.py` automaticky načítá `app_*/menu.py` | PHP Manager |
+| Menu, položky a návrat | `JBLibs.c_menu`, `c_menu_item`, `c_menu_block_items`, `onSelReturn` | Podmenu CLI/FPM při výběru řady PHP |
+| Jedna volba, potvrzení, vstup | `JBLibs.input.select`, `confirm`, `get_input` | Výběr rozhraní ve Firewall Manageru |
+| Více voleb se zaškrtnutím | `JBLibs.input.select_check` nad `select` a `select_item` | Rozšíření PHP, skupiny portů a zdrojové/cílové síťové seznamy |
+| Stav a ovládání systemd | `JBLibs.systemdService.c_service`, `available_service_actions`, `run_service_action` | Node-RED a vlastní PHP-FPM |
+| Deklarativní stav systemd a rollback | `libs/app/systemd_desired_state_handler.py`, `read_reversible_unit_state`, `mutate_reversible_unit_state` | Desired-State handlery |
+| Sestavení běžných řádků správy služby | `libs/app/menu_service_controls.py` | Node-RED dodává vlastní překlady, PHP dodává vlastní potvrzení |
+| Názvy a data síťových seznamů | `libs/app/network_lists.py` a `menu_network_lists.py` | HOME, SSH, Firewall a Hub |
+| Hláška zpracování volby | `processingText` na `c_menu_item`, `input.select` a `input.confirm` | Obnova inventury; vypnout jen u okamžitého překreslení |
+| Barvy, obrazovka, speciální klávesy | `JBLibs.term`: `text_color`, `en_color`, `cls`, `TerminalKey`; registrace přes `c_menu.keyBind` | Stavové řádky a stránkování SSH/Hub |
+| Dynamické překlady | `lng/default.py`, překlad `lng/<locale>.py`, načtení přes `JBLibs.helper.loadLng()` | PHP Manager, Firewall a Node-RED |
+| Evidence delší operace | `libs/app/runtime_lock.py`: `runtime_operation`, `tracked_operation` | APT plán po potvrzení, řízení FPM |
+
+`select_check()` vrací dočasný výběr, který se přijme až volbou Uložit.
+Esc vrací `None` a původní hodnoty zůstávají beze změny. Aplikace rozhoduje,
+co s přijatým výběrem udělá. Editor rozšíření z něj například sestaví plán APT,
+zatímco editor Firewallu jím upraví draft pravidla.
+
+Sdílený kód pro terminál, systemd a další obecné systémové operace patří do
+JBLibs. SysApps vlastní registraci podaplikací, potvrzení s dopadem na konkrétní
+host a skládání více kroků. Podaplikace dodává vlastní data, texty a pravidla.
+Pro více instancí nebo verzí používej stejnou třídu podmenu a předávej jí data
+vybrané položky přes `c_menu_item.data`.
+
+Změnu generic funkce ověř v JBLibs i u dotčených spotřebitelů v SysApps.
+Dokumentaci terminálu a služeb vede [JBLibs c_menu](../libs/JBLibs/c_menu.md)
+a [JBLibs systemdService](../libs/JBLibs/systemdService.md).

@@ -14,7 +14,7 @@ from libs.JBLibs.c_menu import (
     c_menu_title_label,
     onSelReturn,
 )
-from libs.JBLibs.input import confirm
+from libs.JBLibs.input import confirm, select_check, select_item
 from libs.JBLibs.term import en_color, text_color
 from libs.app.network_lists import NetworkListError, load as load_network_lists
 
@@ -37,6 +37,7 @@ from .menu_helpers import (
     color_action,
     color_direction,
     color_protocol,
+    context_block,
     pick,
     pick_interface,
     prompt,
@@ -452,40 +453,17 @@ class FirewallRuleEditorMenu(c_menu):
         except NetworkListError as exc:
             raise FirewallConfigError(str(exc)) from exc
 
-        selected = set(current)
-        available = sorted(set(catalog.lists) | selected)
-        while True:
-            options = [
-                (
-                    str(index),
-                    f"[{'x' if name in selected else ' '}] {name}",
-                    ("toggle", name),
-                )
-                for index, name in enumerate(available, 1)
-            ]
-            options.extend([
-                ("s", TXT_FW_EDITOR_LIST_SAVE, ("save", "")),
-                ("c", TXT_FW_EDITOR_LIST_CLEAR, ("clear", "")),
-            ])
-            choice = pick(
-                title,
-                options,
-                self.minMenuWidth,
-                title=TXT_FW_STANDARD_FORM,
-                context=self._context(),
-            )
-            if choice is None:
-                return None
-            action, name = choice
-            if action == "save":
-                retained = tuple(name for name in current if name in selected)
-                return (*retained, *sorted(selected - set(retained)))
-            if action == "clear":
-                selected.clear()
-            elif name in selected:
-                selected.remove(name)
-            else:
-                selected.add(name)
+        available = sorted(set(catalog.lists) | set(current))
+        result = select_check(
+            title, [select_item(name, data=name) for name in available], current,
+            title=TXT_FW_STANDARD_FORM, width=self.minMenuWidth,
+            save_label=TXT_FW_EDITOR_LIST_SAVE, clear_label=TXT_FW_EDITOR_LIST_CLEAR,
+            context=lambda _selected: context_block(self._context()),
+        )
+        if result is None:
+            return None
+        retained = tuple(name for name in current if name in result.selected)
+        return (*retained, *(name for name in result.selected if name not in retained))
 
     def _choose_source_lists(
         self,

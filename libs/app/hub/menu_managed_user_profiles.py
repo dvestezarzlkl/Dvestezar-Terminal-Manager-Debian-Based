@@ -6,7 +6,7 @@ loadLng()
 
 from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, c_menu_title_label
 from libs.JBLibs.input import anyKey, get_input, reset
-from libs.JBLibs.term import cls, en_color, text_color
+from libs.JBLibs.term import TerminalKey, cls, en_color, text_color
 
 from .database import HubDatabase
 from .managed_user_profile_admin import (
@@ -43,11 +43,11 @@ class HubManagedUserProfilesMenu(c_menu):
         self.page = 0
         self.pageItemsCount = _PAGE_SIZE
         self.filterText = ""
-        self.keyBind("\x1b[5~", self.pageUp)
-        self.keyBind("\x1b[6~", self.pageDown)
-        self.keyBind("\x1b[H", self.toTop)
-        self.keyBind("\x1b[F", self.toBottom)
-        self.keyBind("\x1bOR", self.setFilter)
+        self.keyBind(TerminalKey.PAGE_UP.value, self.pageUp)
+        self.keyBind(TerminalKey.PAGE_DOWN.value, self.pageDown)
+        self.keyBind(TerminalKey.HOME.value, self.toTop)
+        self.keyBind(TerminalKey.END.value, self.toBottom)
+        self.keyBind(TerminalKey.F3.value, self.setFilter)
 
     @staticmethod
     def _actor() -> HubManagedUserProfileActor:

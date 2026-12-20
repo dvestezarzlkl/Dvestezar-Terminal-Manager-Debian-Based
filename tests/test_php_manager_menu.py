@@ -26,7 +26,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.3.0")
+        self.assertEqual(php_menu.menu._VERSION_, "0.3.1")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -50,36 +50,28 @@ class PHPManagerMenuTests(unittest.TestCase):
         series.onSelect.onEnterMenu()
         registration, cli, cgi, fpm, packages = series.onSelect.menu
         self.assertEqual(series.atRight, "8.2.31")
-        self.assertEqual(packages.label.strip(), "Packages and extensions")
-        self.assertEqual(registration.atRight, "ISPConfig absent")
+        self.assertEqual(packages.label.strip(), php_menu.TXT_PHP_PACKAGES_EXT)
+        self.assertEqual(registration.atRight, php_menu.TXT_PHP_ISPCONFIG_ABSENT)
         cli.onSelect._runSelItem = cli
         cli.onSelect.onEnterMenu()
         self.assertEqual(cli.onSelect.menu[0].label.strip(), "/usr/bin/php8.2")
-        self.assertEqual(cgi.atRight, "Not observed")
+        self.assertEqual(cgi.atRight, php_menu.TXT_PHP_NOT_OBSERVED)
         fpm.onSelect._runSelItem = fpm
         fpm.onSelect.onEnterMenu()
         service_item = fpm.onSelect.menu[0]
         with patch.object(php_menu, "c_service") as service:
-            service.s_units.return_value = [SimpleNamespace(
-                unit="php8.2-fpm.service", active="active", sub="running",
-            )]
+            service.return_value.status.return_value = SimpleNamespace(ActiveState="active", SubState="running")
             self.assertIn("active / running", service_item.onSelect(service_item).ok)
-            service.s_units.assert_called_once_with("php8.2-fpm.service")
-        with patch.object(php_menu.c_service, "s_units", return_value=[]), \
-                patch.object(php_menu, "observe_fpm_service", return_value={
-                    "active_state": "active", "sub_state": "running",
-                }) as probe:
-            self.assertIn("active / running", service_item.onSelect(service_item).ok)
-            probe.assert_called_once_with("php8.2-fpm.service")
-        self.assertIn("Read-only review", heading.label)
+            service.assert_called_once_with("php8.2-fpm.service")
+        self.assertIn(php_menu.TXT_PHP_REVIEW, heading.label)
         self.assertEqual(
             [(item.choice, item.label.strip()) for item in actions],
             [
-                ("j", "Show inventory JSON"),
-                ("p", "Source build requirements"),
-                ("u", "Check PHP updates"),
-                ("e", "Build ISPConfig export"),
-                ("r", "Refresh inventory"),
+                ("j", php_menu.TXT_PHP_JSON),
+                ("p", php_menu.TXT_PHP_BUILD_REQ),
+                ("u", php_menu.TXT_PHP_CHECK_UPDATE),
+                ("e", php_menu.TXT_PHP_EXPORT),
+                ("r", php_menu.TXT_PHP_REFRESH),
             ],
         )
 
