@@ -2,6 +2,9 @@
 
 ## v2.26.13-rc.2
 
+- FIX PHP Manager 0.1.1 otevře menu bez čekání na inventuru. Sběr při první
+  použití nebo ruční obnově zobrazí stav a výsledek se v menu znovu použije.
+
 - ADD PHP Manager v hlavním menu SysApps: read-only inventura PHP a FPM,
   plán závislostí z verzované šablony a export pro ISPConfig.
 

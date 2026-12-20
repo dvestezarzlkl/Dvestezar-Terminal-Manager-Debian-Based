@@ -25,16 +25,25 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.1.0")
+        self.assertEqual(php_menu.menu._VERSION_, "0.1.1")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [],
             "services": [],
             "pools": [],
             "ispconfig": {"state": "confirmed-absent"},
-        }):
+        }) as discover, patch.object(php_menu, "print_processing_status") as status:
             instance = php_menu.menu()
             instance.onEnterMenu()
             instance.onShowMenu()
+            discover.assert_not_called()
+            self.assertIsNone(instance.inventory)
+            instance._ensure_inventory()
+            instance.onShowMenu()
+            instance._ensure_inventory()
+            discover.assert_called_once()
+            status.assert_called_once()
+            instance.refresh_inventory(None)
+            self.assertEqual(discover.call_count, 2)
         self.assertEqual(instance.inventory["ispconfig"]["state"], "confirmed-absent")
         heading, *actions = [item for item in instance.menu if item is not None]
         self.assertIn("Read-only review", heading.label)
