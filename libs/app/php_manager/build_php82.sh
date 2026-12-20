@@ -27,7 +27,11 @@ cd -- "php-$version"
     --with-fpm-systemd --with-openssl --with-curl --with-zlib --with-zip \
     --enable-mbstring --enable-intl --enable-opcache \
     --with-mysqli=mysqlnd --with-pdo-mysql=mysqlnd
-make -j2
+jobs="$(nproc)"
+if (( jobs > 4 )); then
+    jobs=4
+fi
+make -j"$jobs"
 stage="$work_dir/stage"
 make install INSTALL_ROOT="$stage"
 runtime="$stage$prefix"
@@ -39,14 +43,20 @@ cp -- php.ini-production "$runtime/etc/php.ini"
 smoke_config="$work_dir/fpm-smoke.conf"
 cat > "$smoke_config" <<EOF
 [global]
-error_log = stderr
+error_log = $work_dir/fpm-smoke.log
 [smoke]
 user = nobody
 listen = $work_dir/fpm-smoke.sock
 pm = static
 pm.max_children = 1
 EOF
-"$runtime/sbin/php-fpm" -n -t -y "$smoke_config"
+if ! "$runtime/sbin/php-fpm" -n -t -y "$smoke_config"; then
+    if [[ -f "$work_dir/fpm-smoke.log" ]]; then
+        cat -- "$work_dir/fpm-smoke.log" >&2
+    fi
+    exit 1
+fi
+echo "PHP $version FPM configuration test passed"
 
 artifact="$work_dir/php-${version}-cli-fpm.tar.gz"
 tar -czf "$artifact" -C "$stage" "opt/phpsys/php-$version"
