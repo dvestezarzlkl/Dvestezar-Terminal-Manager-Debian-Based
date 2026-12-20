@@ -22,10 +22,7 @@ class PHPManagerMenuTests(unittest.TestCase):
             if isinstance(target, ast.Name):
                 module_names.add(target.id)
         self.assertIn("_MENU_NAME_", module_names)
-        try:
-            from libs.app.menus.app_45_php_manager import menu as php_menu
-        except ModuleNotFoundError as exc:
-            self.skipTest(f"SysApps runtime dependency unavailable: {exc.name}")
+        from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
         self.assertEqual(php_menu.menu._VERSION_, "0.1.0")
@@ -39,14 +36,15 @@ class PHPManagerMenuTests(unittest.TestCase):
             instance.onEnterMenu()
             instance.onShowMenu()
         self.assertEqual(instance.inventory["ispconfig"]["state"], "confirmed-absent")
+        heading, *actions = [item for item in instance.menu if item is not None]
+        self.assertIn("Read-only review", heading.label)
         self.assertEqual(
-            [item.text for item in instance.menu if getattr(item, "text", None)],
+            [(item.choice, item.label.strip()) for item in actions],
             [
-                "Read-only review",
-                "Show inventory JSON",
-                "Build dependency plan",
-                "Build ISPConfig export",
-                "Refresh inventory",
+                ("j", "Show inventory JSON"),
+                ("p", "Build dependency plan"),
+                ("e", "Build ISPConfig export"),
+                ("r", "Refresh inventory"),
             ],
         )
 
