@@ -1,0 +1,42 @@
+import subprocess
+import unittest
+from unittest.mock import patch
+
+from libs.app.php_manager import ispconfig_registration as registration
+
+
+class ISPConfigRegistrationTests(unittest.TestCase):
+    def test_select_is_read_only_scoped_and_uses_no_config_credentials(self):
+        config = "$conf['server_id'] = '7';\n$conf['db_password'] = 'unused';\n"
+        row = "12\ty\t/usr/bin/php8.2\t\t\t/etc/init.d/php8.2-fpm\t/etc/php/8.2/fpm\t/etc/php/8.2/fpm/pool.d\t/run/php\n"
+        with patch.object(registration.Path, "open", unittest.mock.mock_open(read_data=config)), \
+                patch.object(registration.Path, "is_file", return_value=True), \
+                patch.object(registration.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 0, row, "")) as run:
+            records = registration.read_registrations()
+        self.assertEqual(records[0].record_id, 12)
+        query = run.call_args.args[0][-1]
+        self.assertIn("START TRANSACTION READ ONLY", query)
+        self.assertIn("WHERE server_id = 7", query)
+        self.assertNotIn("unused", str(run.call_args))
+
+    def test_fpm_match_requires_all_fields_and_distinguishes_drift(self):
+        fields = {
+            "php_cli_binary": registration._path("/usr/bin/php8.2"),
+            "php_fpm_init_script": "php8.2-fpm",
+            "php_fpm_ini_dir": registration._path("/etc/php/8.2/fpm"),
+            "php_fpm_pool_dir": registration._path("/etc/php/8.2/fpm/pool.d"),
+            "php_fpm_socket_dir": registration._path("/run/php"),
+        }
+        row = registration.Registration(9, True, {
+            **fields, "php_cli_binary": "/usr/bin/php8.2", "php_fpm_ini_dir": "/etc/php/8.2/fpm",
+            "php_fpm_pool_dir": "/etc/php/8.2/fpm/pool.d", "php_fpm_socket_dir": "/run/php",
+            "php_fpm_init_script": "/etc/init.d/php8.2-fpm", "php_fastcgi_binary": "",
+        })
+        self.assertEqual(registration.registration_status(fields, (row,)), "Registered #9")
+        self.assertEqual(registration.registration_status(fields, (row, row)), "Multiple registrations")
+        self.assertEqual(registration.registration_status(fields, None), "Registration not verified")
+        different = {**fields, "php_fpm_pool_dir": "/opt/phpsys/pools"}
+        self.assertEqual(registration.registration_status(different, (row,)), "Record #9, values differ")
+        fields.pop("php_fpm_socket_dir")
+        self.assertEqual(registration.registration_status(fields, (row,)), "Record #9, fields not verified")

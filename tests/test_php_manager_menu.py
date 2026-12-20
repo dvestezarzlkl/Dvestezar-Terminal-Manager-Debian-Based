@@ -25,7 +25,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.1.2")
+        self.assertEqual(php_menu.menu._VERSION_, "0.2.0")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -45,10 +45,16 @@ class PHPManagerMenuTests(unittest.TestCase):
         self.assertEqual(instance.inventory["ispconfig"]["state"], "confirmed-absent")
         series, heading, *actions = [item for item in instance.menu if item is not None]
         self.assertEqual(series.label.strip(), "PHP 8.2")
+        series.onSelect._runSelItem = series
+        series.onSelect.onEnterMenu()
         registration, cli, cgi, fpm = series.onSelect.menu
         self.assertEqual(registration.atRight, "ISPConfig absent")
+        cli.onSelect._runSelItem = cli
+        cli.onSelect.onEnterMenu()
         self.assertEqual(cli.onSelect.menu[0].label.strip(), "/usr/bin/php8.2")
         self.assertEqual(cgi.atRight, "Not observed")
+        fpm.onSelect._runSelItem = fpm
+        fpm.onSelect.onEnterMenu()
         service_item = fpm.onSelect.menu[0]
         with patch.object(php_menu, "c_service") as service:
             service.return_value.status.return_value.ActiveState = "active"

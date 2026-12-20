@@ -1,10 +1,16 @@
 # Changelog
 
-## v2.26.13-rc.2
+## v2.26.13-rc.3
+
+- PHP Manager 0.2.0 používá společné menu verze a odvozená menu CLI/CGI/FPM.
+  V detailu verze ukazuje podložené hodnoty pro ISPConfig a ověřuje je proti
+  místním registracím read-only přes databázový socket.
 
 - UX PHP Manager 0.1.2 při otevření ohlásí inventuru a nabídne pozorované
   řady PHP s detaily CLI, CGI a FPM a živým stavem FPM služby. Návrat z detailu
   používá stejnou inventuru. Stav registrace ISPConfig se bez důkazu neodhaduje.
+
+## v2.26.13-rc.2
 
 - ADD PHP Manager v hlavním menu SysApps: read-only inventura PHP a FPM,
   plán závislostí z verzované šablony a export pro ISPConfig.
