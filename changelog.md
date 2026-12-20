@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.13-rc.4
+
+- ADD sestavení PHP 8.2.37 CLI a FPM z ověřeného upstream archivu v izolovaném
+  CI na Ubuntu 24.04. Sestavení připravuje samostatný prefix v `/opt/phpsys`
+  a archiv pro následnou instalaci a kontrolu na cílovém hostu.
+
 ## v2.26.13-rc.3
 
 - PHP Manager 0.2.0 používá společné menu verze a odvozená menu CLI/CGI/FPM.

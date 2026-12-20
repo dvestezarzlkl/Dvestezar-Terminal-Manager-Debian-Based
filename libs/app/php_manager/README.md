@@ -74,12 +74,13 @@ unit state remains `unknown` if that probe is unavailable. Pool reads are
 bounded and only safe metadata/ownership markers are returned; SysApps
 configuration is proposal-only and read-only in this phase.
 
-The regular SysApps UI exposes the same backend through
-`libs/app/menus/app_45_php_manager/menu.py`. It offers inventory JSON, a
-version-selected dependency plan and a review-only ISPConfig export. The menu
-does not install packages, start/restart services, write PHP configuration or
-apply ISPConfig changes. Owned PHP builds will live under `/opt/phpsys`;
-ISPConfig keeps authority over per-website pools.
+The SysApps menu lists observed PHP series and their CLI, CGI and FPM details.
+Each series has an ISPConfig field preview. Registration comparison reads
+only the selected columns for the local server from `server_php` via the local
+database socket. It reports unavailable evidence, differing values and
+multiple matches separately. It also retains inventory JSON, the dependency
+plan and the review-only export. ISPConfig owns per-website pools.
+
 ## PHP 8.2 source build
 
 The prerelease build workflow compiles the pinned upstream PHP 8.2.37 tarball
@@ -94,4 +95,3 @@ checking OS/architecture and shared libraries, choosing a distinct FPM unit,
 configuring a site-appropriate pool and socket, and verifying the resulting
 runtime before adding it in ISPConfig. The build itself makes no systemd or
 ISPConfig changes.
-

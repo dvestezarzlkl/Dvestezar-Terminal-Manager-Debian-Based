@@ -6,6 +6,26 @@ from libs.app.php_manager import ispconfig_registration as registration
 
 
 class ISPConfigRegistrationTests(unittest.TestCase):
+    def test_builds_form_values_from_observed_fpm_and_default_pool(self):
+        binaries = [
+            {"sapi": "cli", "status": "observed", "binary": "/usr/bin/php8.2"},
+            {"sapi": "fpm", "status": "observed",
+             "ini": {"Loaded Configuration File": "/etc/php/8.2/fpm/php.ini"}},
+        ]
+        service = {"unit": "php8.2-fpm.service"}
+        pool = {"name": "www", "config": "/etc/php/8.2/fpm/pool.d/www.conf",
+                "listen": {"kind": "unix_socket", "path": "/run/php/php8.2-fpm.sock"}}
+        fields = registration.field_values(binaries, [service], [pool])
+        self.assertEqual(fields, {
+            "php_cli_binary": registration._path("/usr/bin/php8.2"),
+            "php_fpm_init_script": "php8.2-fpm",
+            "php_fpm_ini_dir": registration._parent("/etc/php/8.2/fpm/php.ini"),
+            "php_fpm_pool_dir": registration._parent("/etc/php/8.2/fpm/pool.d/www.conf"),
+            "php_fpm_socket_dir": registration._parent("/run/php/php8.2-fpm.sock"),
+        })
+        fields = registration.field_values(binaries, [service, {"unit": "phpsys-8.2-fpm.service"}], [pool])
+        self.assertNotIn("php_fpm_init_script", fields)
+
     def test_select_is_read_only_scoped_and_uses_no_config_credentials(self):
         config = "$conf['server_id'] = '7';\n$conf['db_password'] = 'unused';\n"
         row = "12\ty\t/usr/bin/php8.2\t\t\t/etc/init.d/php8.2-fpm\t/etc/php/8.2/fpm\t/etc/php/8.2/fpm/pool.d\t/run/php\n"
