@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.13-rc.7
+
+- PHP Manager 0.3.0 rozlišuje přesnou verzi balíčkového PHP a samostatný
+  spravovaný build s ověřeným potvrzením instalace. U balíčkových řad ukazuje
+  APT kandidáty, seznam instalovaných balíků a náhled změn podle výběru rozšíření.
+
 ## v2.26.13-rc.6
 
 - FIX živý stav FPM v PHP Manageru funguje i pro názvy systemd jednotek

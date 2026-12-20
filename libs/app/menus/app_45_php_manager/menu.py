@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from typing import Any, Optional
 
 from libs.JBLibs.c_menu import (
@@ -15,6 +16,7 @@ from libs.JBLibs.c_menu import (
 from libs.JBLibs.input import anyKey, select, select_item
 from libs.JBLibs.systemdService import c_service
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
+from libs.app.php_manager.apt_review import package_plan, read_apt_series, update_summary
 from libs.app.php_manager.catalog import collect_observed_versions, detect_platform, minor_version
 from libs.app.php_manager.discovery import as_json, discover_php, observe_fpm_service
 from libs.app.php_manager.ispconfig_export import (
@@ -23,6 +25,7 @@ from libs.app.php_manager.ispconfig_export import (
     render_export_yaml,
 )
 from libs.app.php_manager.ispconfig_registration import field_values, read_registrations, registration_status
+from libs.app.php_manager.managed_inventory import ManagedPhp, read_managed_builds
 from libs.app.php_manager.planning import DependencyPlanError, build_dependency_plan
 from libs.app.php_manager.template import (
     TemplateValidationError,
@@ -32,6 +35,88 @@ from libs.app.php_manager.template import (
 
 
 _MENU_NAME_: str = "PHP Manager"
+
+
+class _PackagesMenu(c_menu):
+    """Edit a temporary desired extension selection and preview the APT solver."""
+
+    ESC_is_quit = True
+
+    def onEnterMenu(self) -> None | onSelReturn:
+        series = self._runSelItem.data
+        print_processing_status("Reading installed PHP packages and cached APT candidates…")
+        try:
+            self.snapshot = read_apt_series(series)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            return onSelReturn(err=f"APT review unavailable: {type(error).__name__}", endMenu=True)
+        self.title = f"PHP {series} / APT packages"
+        self.selected = set(self.snapshot.modules) & self.snapshot.installed.keys()
+
+    def onShowMenu(self) -> None:
+        self.menu = [
+            c_menu_item(f"[{'x' if name in self.selected else ' '}] {name}",
+                        str(index), self._toggle, data=name,
+                        atRight=self.snapshot.installed.get(name, self.snapshot.candidates.get(name, "No cached candidate")),
+                        processingText="")
+            for index, name in enumerate(self.snapshot.modules, 1)
+        ]
+        self.menu += [
+            c_menu_item("Preview install/removal plan", "p", self._preview),
+            c_menu_item("Installed package list and available versions", "l", self._list),
+        ]
+
+    def _toggle(self, item: c_menu_item) -> onSelReturn:
+        self.selected.symmetric_difference_update({item.data})
+        return onSelReturn()
+
+    def _preview(self, item: c_menu_item) -> onSelReturn:
+        try:
+            changes = package_plan(self.snapshot, self.selected)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            return onSelReturn(err=f"APT plan unavailable: {error}")
+        return self._show_report(changes or ("No package changes selected.",))
+
+    def _list(self, item: c_menu_item) -> onSelReturn:
+        lines = [
+            update_summary(self.snapshot), "",
+            *(
+            f"{name}  installed={version}  cached={self.snapshot.candidates.get(name, 'not checked')}"
+            for name, version in sorted(self.snapshot.installed.items())
+            ),
+        ]
+        lines.extend((
+            "",
+            "Candidates are from the existing local APT cache.",
+            "If the source is no longer maintained, verify replacement and ISPConfig usage before removing packages.",
+        ))
+        return self._show_report(lines)
+
+    @staticmethod
+    def _show_report(lines) -> onSelReturn:
+        cls()
+        print("\n".join(lines), flush=True)
+        anyKey()
+        return onSelReturn()
+
+
+def _managed_view(build: ManagedPhp, ispconfig: dict[str, Any]) -> dict[str, Any]:
+    """Keep the managed build and its service separate from distro packages."""
+    unit = observe_fpm_service(build.unit) or {}
+    return {
+        "ispconfig": ispconfig,
+        "installations": [
+            {"sapi": sapi, "binary": str(build.prefix / path), "version": build.version,
+             "status": "observed", "provenance": "managed-verified",
+             "ini": {"Loaded Configuration File": str(build.prefix / "etc/php.ini")}}
+            for sapi, path in (("cli", "bin/php"), ("fpm", "sbin/php-fpm"))
+        ],
+        "services": [{"unit": build.unit, "php_version": build.series,
+                      "state": unit.get("active_state", "unknown")}],
+        "pools": [{"name": "www", "php_version": build.series,
+                   "config": str(build.prefix / "etc/php-fpm.d/www.conf"),
+                   "listen": {"kind": "unix_socket", "path": str(build.socket)}
+                   if build.socket.is_socket() else {}}],
+    }
 
 
 class _SapiMenu(c_menu):
@@ -91,10 +176,13 @@ class _SeriesMenu(c_menu):
     def __init__(self):
         super().__init__()
         self._sapi_menus = {"cli": _CliMenu(), "cgi": _CgiMenu(), "fpm": _FpmMenu()}
+        self._packages_menu = _PackagesMenu()
 
     def onEnterMenu(self) -> None:
         version, inventory, records = self._runSelItem.data
-        self.title = f"PHP {version}"
+        patches = sorted({row["version"] for row in inventory.get("installations", [])
+                          if minor_version(row.get("version")) == version})
+        self.title = f"PHP {version}" + (f" ({', '.join(patches)})" if patches else "")
         binaries = [row for row in inventory.get("installations", [])
                     if minor_version(row.get("version")) == version]
         services = [row for row in inventory.get("services", [])
@@ -117,6 +205,10 @@ class _SeriesMenu(c_menu):
                 ))
             else:
                 self.menu.append(c_menu_item(sapi.upper(), atRight="Not observed"))
+        if any(row.get("provenance") == "managed-verified" for row in binaries):
+            self.menu.append(c_menu_item("Extensions", atRight="Managed by source build"))
+        else:
+            self.menu.append(c_menu_item("Packages and extensions", "b", self._packages_menu, data=version))
 
     def _show_fields(self, item: c_menu_item) -> onSelReturn:
         labels = {
@@ -139,7 +231,7 @@ class _SeriesMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.2.1"
+    _VERSION_: str = "0.3.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -149,6 +241,7 @@ class menu(c_menu):
         self._refresh_requested = True
         self._series_menu = _SeriesMenu()
         self._registrations = None
+        self._managed = ()
 
     def _refresh_inventory(self) -> None:
         print_processing_status("Scanning PHP installations, FPM and ISPConfig…")
@@ -157,11 +250,13 @@ class menu(c_menu):
             self._registrations = (read_registrations()
                                    if self.inventory.get("ispconfig", {}).get("state") == "confirmed-present"
                                    else None)
+            self._managed = read_managed_builds()
             self.inventory_error = ""
         except Exception as exc:
             # The menu must not leak arbitrary command/configuration output.
             self.inventory = None
             self._registrations = None
+            self._managed = ()
             self.inventory_error = f"inventory_failed:{exc.__class__.__name__}"
 
     def _ensure_inventory(self) -> Optional[dict[str, Any]]:
@@ -201,21 +296,46 @@ class menu(c_menu):
         }
         series_items = [
             c_menu_item(f"PHP {version}", version, self._series_menu,
-                        data=(version, inventory, self._registrations))
+                        data=(version, inventory, self._registrations),
+                        atRight=", ".join(sorted({
+                            row["version"] for row in inventory.get("installations", [])
+                            if minor_version(row.get("version")) == version
+                        })))
             for version in sorted(versions, key=lambda version: tuple(map(int, version.split("."))))
         ]
+        series_items.extend(
+            c_menu_item(f"Managed PHP {build.series}", f"m{build.series}", self._series_menu,
+                        data=(build.series, _managed_view(build, inventory.get("ispconfig", {})),
+                              self._registrations), atRight=build.version)
+            for build in self._managed
+        )
         self.menu = series_items + [
             c_menu_title_label(text_color("Read-only review", en_color.BRIGHT_CYAN)),
             c_menu_item("Show inventory JSON", "j", self.show_inventory,
                         processingText="Opening PHP inventory…"),
-            c_menu_item("Build dependency plan", "p", self.show_plan,
+            c_menu_item("Source build requirements", "p", self.show_plan,
                         processingText="Preparing PHP dependency plan…"),
+            c_menu_item("Check PHP updates", "u", self._check_updates,
+                        data=tuple(sorted(versions)), processingText="Checking cached APT candidates…"),
             c_menu_item("Build ISPConfig export", "e", self.show_export,
                         processingText="Preparing PHP ISPConfig export…"),
             None,
             c_menu_item("Refresh inventory", "r", self.refresh_inventory,
                         processingText=""),
         ]
+
+    def _check_updates(self, item: c_menu_item) -> onSelReturn:
+        lines = ["APT update availability by PHP series", ""]
+        for series in item.data:
+            try:
+                status = update_summary(read_apt_series(series))
+            except (OSError, ValueError, subprocess.SubprocessError):
+                status = "APT data unavailable"
+            lines.append(f"PHP {series}: {status}")
+        lines.extend(("", "An absent candidate source is not proof of repository end of life.",
+                      "For a source migration, save the package list and confirm the ISPConfig web assignments.",
+                      "Managed builds are installed in a separate prefix."))
+        return self._show_text("\n".join(lines))
 
     def _show_text(self, text: str) -> onSelReturn:
         cls()

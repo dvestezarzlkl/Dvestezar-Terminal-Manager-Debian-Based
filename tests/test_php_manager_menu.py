@@ -26,7 +26,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.2.1")
+        self.assertEqual(php_menu.menu._VERSION_, "0.3.0")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -48,7 +48,9 @@ class PHPManagerMenuTests(unittest.TestCase):
         self.assertEqual(series.label.strip(), "PHP 8.2")
         series.onSelect._runSelItem = series
         series.onSelect.onEnterMenu()
-        registration, cli, cgi, fpm = series.onSelect.menu
+        registration, cli, cgi, fpm, packages = series.onSelect.menu
+        self.assertEqual(series.atRight, "8.2.31")
+        self.assertEqual(packages.label.strip(), "Packages and extensions")
         self.assertEqual(registration.atRight, "ISPConfig absent")
         cli.onSelect._runSelItem = cli
         cli.onSelect.onEnterMenu()
@@ -74,7 +76,8 @@ class PHPManagerMenuTests(unittest.TestCase):
             [(item.choice, item.label.strip()) for item in actions],
             [
                 ("j", "Show inventory JSON"),
-                ("p", "Build dependency plan"),
+                ("p", "Source build requirements"),
+                ("u", "Check PHP updates"),
                 ("e", "Build ISPConfig export"),
                 ("r", "Refresh inventory"),
             ],
