@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.26.13
+
+- Stabilní vydání ověřeného RC.11 s PHP Managerem 0.4.0, správou APT
+  rozšíření, vlastními PHP buildy s APCu a sdílenými prvky JBLibs 1.2.70.
+- Hub funguje se schématem 016. Volitelná migrace 017 zpřístupňuje inventuru
+  PHP a katalog šablon rozšíření po aktualizaci všech připojených klientů.
+
 ## v2.26.13-rc.11
 
 - PHP Manager 0.4.0 přidává APCu a další rozšíření do APT výběru a umožňuje
