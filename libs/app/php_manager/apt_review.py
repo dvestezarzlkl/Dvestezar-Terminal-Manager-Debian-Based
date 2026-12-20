@@ -1,5 +1,6 @@
 """Review and explicitly apply APT changes for one PHP series."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -52,13 +53,15 @@ def read_apt_series(series: str) -> AptSeries:
     """Read installed packages and candidates from the existing package cache."""
     if not _SERIES.fullmatch(series):
         raise ValueError("Invalid PHP series")
-    prefix = f"php{series}-"
+    metapackage = f"php{series}"
+    prefix = f"{metapackage}-"
     installed: dict[str, str] = {}
     for line in _run("/usr/bin/dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\t${Version}\n",
-                     f"{prefix}*", ok=(0, 1)).splitlines():
+                     metapackage, f"{prefix}*", ok=(0, 1)).splitlines():
         name, sep, values = line.partition("\t")
         status, _, version = values.partition("\t")
-        if sep and name.startswith(prefix) and _PACKAGE.fullmatch(name) and status.startswith("ii") and _VERSION.fullmatch(version):
+        if (sep and (name == metapackage or name.startswith(prefix))
+                and _PACKAGE.fullmatch(name) and status.startswith("ii") and _VERSION.fullmatch(version)):
             installed[name] = version
     names = sorted(set(installed) | {f"{prefix}{suffix}" for suffix in (*_MODULES, "cli", "common", "fpm", "cgi")})
     candidates: dict[str, str] = {}
@@ -173,7 +176,7 @@ def review_upgrade(snapshot: AptSeries) -> AptTransaction:
     return _review(snapshot, pins, set(), upgrade=True)
 
 
-def apply_reviewed_transaction(transaction: AptTransaction, rebuild) -> Path:
+def apply_reviewed_transaction(transaction: AptTransaction, rebuild: Callable[[], AptTransaction]) -> Path:
     """Revalidate the approved simulation, save the baseline, and run interactive APT."""
     if os.name != "posix" or os.geteuid() != 0:
         raise ValueError("Applying the plan requires a root SysApps session")

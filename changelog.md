@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.13-rc.9
+
+- PHP Manager 0.3.2 zahrnuje do inventury a plánu aktualizace i nainstalovaný
+  metabalík stejné řady, například `php8.2`, a ověřuje jeho cílovou verzi.
+
 ## v2.26.13-rc.8
 
 - PHP Manager 0.3.1 umožňuje potvrdit výběr APT rozšíření a upgrade

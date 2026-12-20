@@ -2,11 +2,25 @@ import unittest
 from unittest.mock import patch
 
 from libs.app.php_manager.apt_review import (
-    AptSeries, apply_reviewed_transaction, review_module_changes, update_summary,
+    AptSeries, apply_reviewed_transaction, read_apt_series, review_module_changes, review_upgrade, update_summary,
 )
 
 
 class AptReviewTests(unittest.TestCase):
+    def test_explicit_series_metapackage_is_inventoried_and_upgraded(self) -> None:
+        with patch("libs.app.php_manager.apt_review._run", side_effect=[
+            "php8.2\tii \t8.2.30\nphp8.2-cli\tii \t8.2.30\nphp8.20\tii \t8.20.1\n",
+            "php8.2:\n  Candidate: 8.2.36\nphp8.2-cli:\n  Candidate: 8.2.36\n",
+            " php8.2 | 8.2.36 | repo\n php8.2-cli | 8.2.36 | repo\n",
+            "Inst php8.2 [8.2.30] (8.2.36 repo)\nInst php8.2-cli [8.2.30] (8.2.36 repo)\n",
+        ]) as apt, patch("libs.app.php_manager.apt_review.subprocess.run") as compare:
+            compare.return_value.returncode = 0
+            snapshot = read_apt_series("8.2")
+            transaction = review_upgrade(snapshot)
+        self.assertEqual(transaction.baseline, (("php8.2", "8.2.30"), ("php8.2-cli", "8.2.30")))
+        self.assertEqual(transaction.expected, (("php8.2", "8.2.36"), ("php8.2-cli", "8.2.36")))
+        self.assertEqual(apt.call_args_list[0].args[-2:], ("php8.2", "php8.2-*"))
+
     def test_module_choices_generate_one_install_remove_simulation(self):
         state = AptSeries("8.2", {"php8.2-redis": "1"}, {"php8.2-imagick": "2"},
                           frozenset({"php8.2-imagick"}))

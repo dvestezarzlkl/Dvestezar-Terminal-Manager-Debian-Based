@@ -1,9 +1,10 @@
-"""Read-only PHP Manager menu wrapper."""
+"""PHP inventory, ISPConfig review, and guarded package and service menus."""
 
 from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Callable, Iterable
 from typing import Any, Optional
 
 from libs.JBLibs.c_menu import (
@@ -17,7 +18,7 @@ from libs.JBLibs.input import anyKey, confirm, select, select_check, select_item
 from libs.JBLibs.systemdService import ServiceAction, c_service, run_service_action
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
 from libs.app.php_manager.apt_review import (
-    apply_reviewed_transaction, read_apt_series, review_module_changes, review_upgrade, update_summary,
+    AptTransaction, apply_reviewed_transaction, read_apt_series, review_module_changes, review_upgrade, update_summary,
 )
 from libs.app.php_manager.catalog import collect_observed_versions, detect_platform, minor_version
 from libs.app.php_manager.discovery import as_json, discover_php, observe_fpm_service
@@ -96,7 +97,7 @@ class _PackagesMenu(c_menu):
     def _upgrade(self, item: c_menu_item) -> onSelReturn:
         return self._apply(lambda: review_upgrade(read_apt_series(self.snapshot.series)))
 
-    def _apply(self, rebuild) -> onSelReturn:
+    def _apply(self, rebuild: Callable[[], AptTransaction]) -> onSelReturn:
         try:
             transaction = rebuild()
             if not transaction.operations:
@@ -129,7 +130,7 @@ class _PackagesMenu(c_menu):
         return self._show_report(lines)
 
     @staticmethod
-    def _show_report(lines) -> onSelReturn:
+    def _show_report(lines: Iterable[str]) -> onSelReturn:
         cls()
         print("\n".join(lines), flush=True)
         anyKey()
@@ -325,7 +326,7 @@ class _SeriesMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.3.1"
+    _VERSION_: str = "0.3.2"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
