@@ -326,7 +326,7 @@ class _SeriesMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.3.2"
+    _VERSION_: str = "0.3.3"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 

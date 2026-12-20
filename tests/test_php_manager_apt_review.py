@@ -7,6 +7,12 @@ from libs.app.php_manager.apt_review import (
 
 
 class AptReviewTests(unittest.TestCase):
+    def test_xdebug_can_be_selected_as_a_versioned_extension(self) -> None:
+        state = AptSeries("7.0", {}, {"php7.0-xdebug": "2.7.2"}, frozenset({"php7.0-xdebug"}))
+        with patch("libs.app.php_manager.apt_review._run", return_value="Inst php7.0-xdebug (2.7.2 repo)\n"):
+            transaction = review_module_changes(state, {"php7.0-xdebug"})
+        self.assertIn("php7.0-xdebug=2.7.2", transaction.arguments)
+
     def test_explicit_series_metapackage_is_inventoried_and_upgraded(self) -> None:
         with patch("libs.app.php_manager.apt_review._run", side_effect=[
             "php8.2\tii \t8.2.30\nphp8.2-cli\tii \t8.2.30\nphp8.20\tii \t8.20.1\n",

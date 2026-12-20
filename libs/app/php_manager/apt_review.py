@@ -12,7 +12,7 @@ import tempfile
 
 _SERIES = re.compile(r"[1-9][0-9]?\.[0-9]{1,2}")
 _MODULES = ("bcmath", "curl", "gd", "imagick", "intl", "mbstring", "memcached",
-            "mysql", "opcache", "redis", "sqlite3", "xml", "zip")
+            "mysql", "opcache", "redis", "sqlite3", "xdebug", "xml", "zip")
 _PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.:~-]*")
 _VERSION = re.compile(r"[A-Za-z0-9.+:~_-]+")
 _HISTORY = Path("/etc/jb_sys_apps/php-package-history")

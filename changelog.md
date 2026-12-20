@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.13-rc.10
+
+- PHP Manager 0.3.3 nabízí Xdebug ve výběru APT rozšíření podle řady PHP
+  a zobrazuje nainstalovanou verzi nebo kandidáta z APT cache.
+
 ## v2.26.13-rc.9
 
 - PHP Manager 0.3.2 zahrnuje do inventury a plánu aktualizace i nainstalovaný
