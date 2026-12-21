@@ -1,6 +1,6 @@
 # Changelog
 
-## Nevydané
+## v2.26.17
 
 - Automatická změna závislostí připraví venv s interpreterem mimo přepínanou cestu. Verifier umí ještě před aktivací opravit oddělený venv připravený starším updaterem a log rozliší přípravu, ověření instalace a fázi případného selhání (#3843).
 
