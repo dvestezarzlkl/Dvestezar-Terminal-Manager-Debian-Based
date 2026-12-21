@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.15
+
+- Nevydaný kandidát #3843 obnovuje připnutý PyYAML 6.0.2. Starým klientům na stable 2.26.13 ponechává historické přechodové metadata.
+
 ## v2.26.14
 
 - Nevydaný přechodový kandidát #3843 na historii stable 2.26.13. Staré instalace mohou použít původní requirements.txt. Přechodová metadata čte pouze již nainstalovaný starý updater.
