@@ -2,6 +2,7 @@
 
 ## v2.26.15
 
+- Plánovaný updater podporuje Ubuntu 26.04 LTS (#3843).
 - Nevydaný kandidát #3843 obnovuje připnutý PyYAML 6.0.2. Starým klientům na stable 2.26.13 ponechává historické přechodové metadata.
 
 ## v2.26.14

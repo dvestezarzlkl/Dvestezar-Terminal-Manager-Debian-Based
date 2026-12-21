@@ -21,7 +21,7 @@ PROTECTED_RUNTIME_FILES = (
 )
 _REQUIREMENTS = "requirements.txt"
 _PIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*==[A-Za-z0-9][A-Za-z0-9.+!_-]*")
-_OS = {"ubuntu": {"18.04", "20.04", "22.04", "24.04"},
+_OS = {"ubuntu": {"18.04", "20.04", "22.04", "24.04", "26.04"},
        "debian": {"10", "11", "12", "13"}}
 
 

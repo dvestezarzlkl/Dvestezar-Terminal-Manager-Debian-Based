@@ -221,6 +221,27 @@ class SchedulerTickTests(unittest.TestCase):
 
 
 class CandidatePolicyTests(unittest.TestCase):
+    def test_ubuntu_2604_is_supported_without_accepting_future_versions(self):
+        before, target = "a" * 40, "b" * 40
+        for distro, version, supported in (
+            ("ubuntu", "24.04", True),
+            ("ubuntu", "26.04", True),
+            ("ubuntu", "26.10", False),
+            ("other", "26.04", False),
+        ):
+            with self.subTest(distro=distro, version=version), patch.object(
+                gate.platform, "freedesktop_os_release", return_value={"ID": distro, "VERSION_ID": version}
+            ), patch.object(gate.sys, "prefix", "/venv"), patch.object(
+                gate.sys, "base_prefix", "/usr",
+            ), patch.object(gate, "_git", return_value=b"") as read_git:
+                if supported:
+                    self.assertIsNone(gate.verify_scheduled_target(Path("."), before=before, target=target))
+                    read_git.assert_called_once()
+                else:
+                    with self.assertRaisesRegex(gate.ScheduledCompatibilityError, "OS is not"):
+                        gate.verify_scheduled_target(Path("."), before=before, target=target)
+                    read_git.assert_not_called()
+
     def test_runtime_change_gate_without_release_opt_in(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
