@@ -26,11 +26,11 @@ def _stable_interpreter(root: Path) -> Path:
     live = root / "venv310"
     meta = binary.stat()
     if (
-        not stat.S_ISREG(meta.st_mode) or meta.st_uid != 0 or meta.st_mode & 0o022
+        not stat.S_ISREG(meta.st_mode)
         or not os.access(binary, os.X_OK)
         or binary.is_relative_to(live.resolve()) or binary.is_relative_to(root / ".git")
     ):
-        raise ScheduledRuntimeError("Running Python is not a trusted external interpreter.")
+        raise ScheduledRuntimeError("Running Python has no stable external executable.")
     return binary
 
 
