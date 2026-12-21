@@ -12,6 +12,7 @@ from unittest.mock import patch
 from libs.app import cfg
 from libs.app import scheduler_state as state, scheduler_tick as tick
 from libs.app import scheduled_release as gate
+from libs.app import scheduler_retry as retry
 from libs.app.self_updater import ReleaseTarget, UpdateAvailability
 
 
@@ -52,7 +53,84 @@ class SchedulerStateTests(unittest.TestCase):
         self.assertEqual(state.next_due_at(state.Job(), 1200, 1800), 1200)
 
 
+    def test_busy_release_round_trips_in_protected_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = dict(path=Path(tmp) / "retry.json", owner_uid=os.getuid())
+            selected = retry.BusyRelease("a" * 40, "b" * 40, "2.26.15-rc.3", "prerelease", 4200)
+            retry.save_busy_release(selected, **args)
+            self.assertEqual(retry.load_busy_release(**args), selected)
+            self.assertEqual(retry.load_busy_release(**args).target.tag, "sys-apps-v2.26.15-rc.3")
+            self.assertEqual(args["path"].stat().st_mode & 0o777, 0o600)
+            retry.save_busy_release(None, **args)
+            self.assertIsNone(retry.load_busy_release(**args))
+
+
 class SchedulerTickTests(unittest.TestCase):
+    def test_busy_release_retries_on_next_tick_before_due_hub_sync(self):
+        history = state.History()
+        history.hub.success = 4500
+        events = []
+        clock = SimpleNamespace(now=8000)
+        queue = SimpleNamespace(selected=None)
+        before, target_sha = "a" * 40, "b" * 40
+        root = Path("/fixture")
+        chosen = ReleaseTarget("2.26.15-rc.3", target_sha, "sys-apps-v2.26.15-rc.3")
+        available = UpdateAvailability(
+            state="available", local_head=before, remote_version=chosen.version,
+            remote_tag=chosen.tag, target_sha=chosen.sha, channel="prerelease",
+        )
+
+        def install(install_root, target, progress, *, before_sha=None):
+            events.append(("install", install_root, target, before_sha))
+            progress.update.finish(clock.now, "busy" if clock.now == 8000 else "installed")
+
+        def child(*args):
+            events.append(("hub", *args))
+            return 0
+
+        with patch.object(cfg, "load"), patch.object(cfg, "HUB_ENABLED", True), patch.object(
+            cfg, "HUB_SYNC_INTERVAL_MINUTES", 60,
+        ), patch.object(tick, "effective_sync_mode", return_value="timer"), patch.object(
+            cfg, "SCHEDULER_UPDATE_CHECK", True,
+        ), patch.object(cfg, "SCHEDULER_AUTO_INSTALL", True), patch.object(
+            cfg, "SCHEDULER_UPDATE_CHANNEL", "prerelease",
+        ), patch.object(cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 15), patch.object(
+            tick, "time", SimpleNamespace(time=lambda: clock.now),
+        ), patch.object(tick, "load_history", return_value=history), patch.object(
+            tick, "load_pending", return_value=None,
+        ), patch.object(tick, "save_history"), patch.object(
+            tick, "load_busy_release", side_effect=lambda: queue.selected,
+        ), patch.object(tick, "save_busy_release", side_effect=lambda value: setattr(queue, "selected", value)), patch.object(
+            tick, "ApplicationUpdater",
+        ) as updater, patch.object(tick, "_attempt_update", side_effect=install), patch.object(tick, "_child", side_effect=child):
+            updater.return_value.check_availability.return_value = available
+            self.assertEqual(tick.tick(root), 0)
+            self.assertEqual(queue.selected, retry.BusyRelease(before, target_sha, chosen.version, "prerelease", 8000))
+            self.assertEqual(events, [("install", root, chosen, None)])
+
+            clock.now += 300
+            self.assertEqual(tick.tick(root), 0)
+            self.assertEqual(events, [
+                ("install", root, chosen, None),
+                ("install", root, chosen, before),
+                ("hub", root, ["--hub-sync"], 600),
+            ])
+            updater.return_value.check_availability.assert_called_once_with(timeout=15, cache_ttl=0)
+            self.assertEqual(history.check.success, 8000)
+            self.assertIsNone(queue.selected)
+
+    def test_busy_retry_invalidates_candidate_after_channel_change(self):
+        history = state.History()
+        history.check.finish(2000, "available", ok=True)
+        history.update.finish(2000, "busy")
+        history.available_version = "2.26.15-rc.3"
+        selected = retry.BusyRelease("a" * 40, "b" * 40, history.available_version, "prerelease", 2000)
+        with patch.object(tick, "load_busy_release", return_value=selected), patch.object(
+            tick, "_attempt_update",
+        ) as attempt:
+            tick._retry_busy_release(Path("/fixture"), history, "main")
+        attempt.assert_not_called()
+
     def test_busy_before_initialization_preserves_rc_and_reports_to_stderr(self):
         import io
         from contextlib import redirect_stderr, redirect_stdout

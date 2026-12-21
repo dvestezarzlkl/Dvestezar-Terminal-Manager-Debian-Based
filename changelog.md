@@ -2,8 +2,9 @@
 
 ## v2.26.15
 
+- Po uvolnění zámku zopakuje scheduler odloženou instalaci při nejbližším ticku a znovu ověří přesný cíl a původ vydání (#3843).
 - Plánovaný updater podporuje Ubuntu 26.04 LTS (#3843).
-- Nevydaný kandidát #3843 obnovuje připnutý PyYAML 6.0.2. Starým klientům na stable 2.26.13 ponechává historické přechodové metadata.
+- Nevydaný kandidát #3843 obnovuje připnutý PyYAML 6.0.2. Odstraňuje soubor s příznakem pro automatické vydání. Klienti se starým updaterem přejdou standardním ručním Update.
 
 ## v2.26.14
 

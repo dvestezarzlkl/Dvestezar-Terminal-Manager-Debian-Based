@@ -22,6 +22,7 @@ from libs.app.scheduler_state import (
     due, finish_install, load_history, load_pending, save_history, next_due_at,
 )
 from libs.app.process_utils import run_bounded
+from libs.app.scheduler_retry import BusyRelease, load_busy_release, save_busy_release
 from libs.app.self_updater import (
     ApplicationUpdater, ReleaseTarget, normalize_update_channel,
 )
@@ -93,7 +94,9 @@ def verify_installed(root: Path, sha: str, version: str) -> bool:
         return False
 
 
-def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool:
+def _attempt_update(
+    root: Path, target: ReleaseTarget, history: History, *, before_sha: str | None = None,
+) -> bool:
     """Returns True only for a newly installed, freshly verified release."""
     history.update.start(int(time.time()))
     save_history(history)
@@ -120,6 +123,10 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
                     getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", "main")
                 ),
             )
+            if before_sha is not None and updater._head() != before_sha:
+                history.update.finish(int(time.time()), "blocked-base")
+                log.warning("scheduler update retry discarded reason=changed-base")
+                return False
             report = updater.run()
             if not report.success:
                 history.update.finish(
@@ -171,6 +178,48 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
     return installed
 
 
+def _install_selected(
+    root: Path, target: ReleaseTarget, history: History, *, before_sha: str | None = None,
+) -> None:
+    log.info("scheduler update started version=%s", target.version)
+    try:
+        if before_sha is None:
+            _attempt_update(root, target, history)
+        else:
+            _attempt_update(root, target, history, before_sha=before_sha)
+    except Exception:
+        log.warning("scheduler update failed reason=unexpected-error")
+        history.update.finish(int(time.time()), "failed")
+        save_history(history)
+
+
+def _save_retry(selected: BusyRelease | None) -> None:
+    try:
+        save_busy_release(selected)
+    except (OSError, SchedulerStateError):
+        log.warning("scheduler deferred release state could not be saved")
+
+
+def _retry_busy_release(root: Path, history: History, channel: str) -> None:
+    if history.check.result != "available" or history.update.result != "busy":
+        return
+    try:
+        selected = load_busy_release()
+    except (OSError, SchedulerStateError):
+        log.warning("scheduler deferred release state could not be read")
+        return
+    if selected is None or (
+        selected.channel != channel
+        or selected.version != history.available_version
+        or selected.checked_at != history.check.success
+    ):
+        return
+    log.info("scheduler update retry after busy version=%s", selected.version)
+    _install_selected(root, selected.target, history, before_sha=selected.before_sha)
+    if history.update.result != "busy":
+        _save_retry(None)
+
+
 def tick(root: Path = APP_ROOT) -> int:
     """Run due jobs once; history uses only finite codes and UTC timestamps."""
     cfg.load()
@@ -197,14 +246,12 @@ def tick(root: Path = APP_ROOT) -> int:
     check_interval_valid = (
         type(check_interval) is int and check_interval in UPDATE_CHECK_INTERVALS
     )
+    channel = normalize_update_channel(getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", "main"))
     if check_enabled and check_interval_valid and due(history.check, now, check_interval * 60):
         log.info("scheduler release-check started interval_min=%d", check_interval)
         history.check.start(now, "checking")
         save_history(history)
         try:
-            channel = normalize_update_channel(
-                getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", "main")
-            )
             available = ApplicationUpdater(root, channel=channel).check_availability(
                 timeout=15, cache_ttl=0
             )
@@ -224,13 +271,11 @@ def tick(root: Path = APP_ROOT) -> int:
                     and available.remote_tag == "sys-apps-v" + available.remote_version
                 ):
                     target = ReleaseTarget(available.remote_version, available.target_sha, available.remote_tag)
-                    log.info("scheduler update started version=%s", target.version)
-                    try:
-                        _attempt_update(root, target, history)
-                    except Exception:
-                        log.warning("scheduler update failed reason=unexpected-error")
-                        history.update.finish(int(time.time()), "failed")
-                        save_history(history)
+                    _install_selected(root, target, history)
+                    if history.update.result == "busy" and _SHA.fullmatch(available.local_head):
+                        _save_retry(BusyRelease(
+                            available.local_head, target.sha, target.version, channel, history.check.success,
+                        ))
                 else:
                     log.warning("scheduler update blocked reason=invalid-target")
                     history.update.finish(int(time.time()), "blocked")
@@ -250,6 +295,8 @@ def tick(root: Path = APP_ROOT) -> int:
         history.check.finish(now, "disabled")
     else:
         log.debug("scheduler release-check skipped reason=not-due next_epoch=%d", next_due_at(history.check, now, check_interval * 60))
+        if auto_install:
+            _retry_busy_release(root, history, channel)
     save_history(history)
 
     if load_pending() is not None:
