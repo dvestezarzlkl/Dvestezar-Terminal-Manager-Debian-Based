@@ -221,7 +221,7 @@ class SchedulerTickTests(unittest.TestCase):
 
 
 class CandidatePolicyTests(unittest.TestCase):
-    def test_exact_git_policy_and_runtime_change_gate(self):
+    def test_runtime_change_gate_without_release_opt_in(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             def git(*args):
@@ -233,17 +233,25 @@ class CandidatePolicyTests(unittest.TestCase):
             git("init")
             (root / "setup.sh").write_text("baseline\n")
             before = commit()
-            (root / gate.POLICY_NAME).write_text('{"format":1,"allow_unattended":false}\n')
-            blocked = commit()
-            (root / gate.POLICY_NAME).write_text('{"format":1,"allow_unattended":true}\n')
+            (root / "release.json").write_text('{"format":1,"version":"2.26.15"}\n')
             allowed = commit()
+            (root / "requirements.txt").write_text("PyYAML==6.0.2\n")
+            dependencies = commit()
+            (root / "requirements.txt").write_text("--extra-index-url https://example.invalid\nPyYAML==6.0.2\n")
+            unsafe_dependencies = commit()
             (root / "setup.sh").write_text("changed\n")
             changed = commit()
             with patch.object(gate.platform, "freedesktop_os_release", return_value={"ID":"ubuntu", "VERSION_ID":"24.04"}), patch.object(
                 gate.sys, "prefix", "/venv",
             ), patch.object(gate.sys, "base_prefix", "/usr"):
-                with self.assertRaises(gate.ScheduledCompatibilityError):
-                    gate.verify_scheduled_target(root, before=before, target=blocked)
-                gate.verify_scheduled_target(root, before=before, target=allowed)
-                with self.assertRaises(gate.ScheduledCompatibilityError):
-                    gate.verify_scheduled_target(root, before=before, target=changed)
+                self.assertIsNone(gate.verify_scheduled_target(root, before=before, target=allowed))
+                self.assertEqual(
+                    gate.verify_scheduled_target(root, before=allowed, target=dependencies),
+                    "PyYAML==6.0.2\n",
+                )
+                with self.assertRaisesRegex(gate.ScheduledCompatibilityError, "exact package pins"):
+                    gate.verify_scheduled_target(root, before=allowed, target=unsafe_dependencies)
+                with self.assertRaisesRegex(gate.ScheduledCompatibilityError, "dependency changes require manual Update"):
+                    gate.verify_scheduled_target(root, before=allowed, target=changed)
+                with self.assertRaisesRegex(gate.ScheduledCompatibilityError, "Invalid release SHA"):
+                    gate.verify_scheduled_target(root, before=before, target="main")

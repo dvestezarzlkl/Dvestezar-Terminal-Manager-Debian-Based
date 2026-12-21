@@ -96,6 +96,7 @@ class UpdateReport:
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
     scheduled_status: str = "blocked"
+    scheduled_verified: bool = False
     warning_codes: list[str] = field(default_factory=list)
 
     @property
@@ -913,7 +914,9 @@ class ApplicationUpdater:
             from libs.app.scheduled_release import ScheduledCompatibilityError, verify_scheduled_target
             from libs.app.scheduler_state import SchedulerStateError, begin_install
             try:
-                verify_scheduled_target(self.root, before=before, target=target.sha)
+                requirements = verify_scheduled_target(self.root, before=before, target=target.sha)
+                if requirements is not None:
+                    return self._install_scheduled_runtime(before, local_version, target, requirements)
                 begin_install(before, target.sha, target.version)
             except ScheduledCompatibilityError as exc:
                 self.report.scheduled_status = "blocked-policy"
@@ -924,6 +927,9 @@ class ApplicationUpdater:
                 self.report.error = str(exc)
                 return False
 
+        return self._fast_forward_release(before, target)
+
+    def _fast_forward_release(self, before: str, target: ReleaseTarget) -> bool:
         if before != target.sha:
             if not self._run_live(
                 f"Fast-forward sys_apps to release {target.version}",
@@ -948,6 +954,84 @@ class ApplicationUpdater:
             return False
         if before != after:
             self.report.core_changed = True
+        return True
+
+
+    def _install_scheduled_runtime(
+        self, before: str, local_version: str, target: ReleaseTarget, requirements: str,
+    ) -> bool:
+        from libs.app.scheduled_runtime import ScheduledRuntime, ScheduledRuntimeError
+        from libs.app.scheduler_state import SchedulerStateError, begin_install, finish_install
+        from libs.app.scheduler_tick import verify_installed_subprocess
+
+        try:
+            staged = ScheduledRuntime(self.root)
+        except OSError:
+            self.report.scheduled_status = "blocked-policy"
+            self.report.error = "Candidate runtime preparation failed."
+            return False
+        try:
+            print("\n--- Prepare and verify candidate Python environment ---")
+            staged.prepare(target.sha, target.version, requirements)
+        except (OSError, ImportError, ScheduledRuntimeError):
+            staged.discard()
+            self.report.scheduled_status = "blocked-policy"
+            self.report.error = "Candidate runtime preparation failed."
+            return False
+
+        # The installation may spend minutes in setup. Confirm the same approved
+        # release and unchanged installed base again before mutating live paths.
+        if (
+            self._verify_remote_release_origin(target, timeout=UPDATE_RELEASE_TIMEOUT_SECONDS) is None
+            or self._head() != before
+            or not self._verify_scheduled_base()
+            or not self._verify_clean_worktrees()
+        ):
+            staged.discard()
+            self.report.error = self.report.error or "Installed base changed during runtime preparation."
+            return False
+        try:
+            pending = begin_install(before, target.sha, target.version)
+        except (OSError, SchedulerStateError):
+            staged.discard()
+            self.report.scheduled_status = "repair-required"
+            self.report.error = "Cannot record the scheduled runtime installation."
+            return False
+
+        try:
+            if not self._fast_forward_release(before, target):
+                raise ScheduledRuntimeError("Candidate source activation failed.")
+            staged.activate()
+            if not self._run_setup(dependencies_prepared=True):
+                raise ScheduledRuntimeError("Candidate setup failed.")
+            if not staged.verify_dependencies() or not verify_installed_subprocess(self.root, target.sha, target.version):
+                raise ScheduledRuntimeError("Activated runtime verification failed.")
+            finish_install(pending)
+        except (OSError, ScheduledRuntimeError, SchedulerStateError):
+            try:
+                staged.restore()
+                head = self._head()
+                if head == target.sha and self._verify_clean_worktrees():
+                    self._run_live(
+                        "Restore previous SysApps checkout",
+                        ["git", "-c", "submodule.recurse=false", "reset", "--merge", before],
+                    )
+                if self._head() != before or not verify_installed_subprocess(self.root, before, local_version):
+                    raise ScheduledRuntimeError("Previous runtime could not be verified.")
+                finish_install(pending)
+            except (OSError, ScheduledRuntimeError, SchedulerStateError):
+                self.report.scheduled_status = "repair-required"
+                self.report.error = "Scheduled runtime rollback requires repair."
+                return False
+            staged.discard()
+            self.report.core_changed = False
+            self.report.scheduled_status = "failed"
+            self.report.error = "Candidate failed; previous runtime was restored and verified."
+            return False
+
+        staged.retain_runtime()
+        self.report.scheduled_verified = True
+        self.report.steps.append("Verified scheduled runtime and installed dependency update")
         return True
 
     def _update_mandatory_submodule(self, path: str, token_id: str) -> bool:
@@ -1107,13 +1191,15 @@ class ApplicationUpdater:
             self.report.optional_changed = True
         return True
 
-    def _run_setup(self) -> bool:
+    def _run_setup(self, *, dependencies_prepared: bool = False) -> bool:
         setup_path = self.root / "setup.sh"
         if not setup_path.is_file():
             self.report.error = "setup.sh is missing after the repository update."
             return False
         env = self._base_env.copy()
         env["DEBIAN_FRONTEND"] = "noninteractive"
+        if dependencies_prepared:
+            env.update(PIP_NO_INDEX="1", PIP_NO_INPUT="1", PIP_ONLY_BINARY=":all:")
         if not self._run_live(
             "Install/update runtime dependencies",
             ["bash", "setup.sh", "--no-run"],
@@ -1157,6 +1243,9 @@ class ApplicationUpdater:
             return self._fail("Installed release or runtime ownership cannot be verified.")
         touch_runtime_operation()
         if not self._update_main_repository():
+            return self.report
+        if self.report.scheduled_verified:
+            self.report.success = True
             return self.report
         touch_runtime_operation()
 

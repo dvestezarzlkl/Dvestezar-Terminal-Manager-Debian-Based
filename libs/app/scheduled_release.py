@@ -1,12 +1,10 @@
 """Read the candidate unattended-update contract without executing target code.
 
-The first scheduler release is check-only until a real canary is accepted.
-A later immutable release must explicitly opt in; dependency/bootstrap
-changes require manual review, even when the target opts in.
+The local scheduler setting and approved release channel select candidates.
+Only pinned dependency changes with unchanged bootstrap and gitlinks can be staged.
 """
 from __future__ import annotations
 
-import json
 import platform
 from pathlib import Path
 import re
@@ -15,14 +13,14 @@ import sys
 
 from libs.app.hub.release_compatibility import _git, _blob_text, ReleaseCompatibilityError
 
-POLICY_NAME = "scheduled_release_policy.json"
-# Setup/bootstrap changes are deliberately manual until a dedicated compatibility
-# contract can prove them safe. Ordinary Python/module/gitlink updates qualify.
+# Bootstrap changes still require a separately reviewed installation.
 PROTECTED_RUNTIME_FILES = (
     "setup.sh", "venv_install_step.py", "requirements.txt", ".gitmodules",
     "pluginy.jsonc", "libs/app/menus/app_33_sftpmanagr/cifs_reconcile_service.py",
     "venv_run.py", "libs/app/scheduler_state.py", "libs/app/hub/scheduler.py",
 )
+_REQUIREMENTS = "requirements.txt"
+_PIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*==[A-Za-z0-9][A-Za-z0-9.+!_-]*")
 _OS = {"ubuntu": {"18.04", "20.04", "22.04", "24.04"},
        "debian": {"10", "11", "12", "13"}}
 
@@ -31,7 +29,27 @@ class ScheduledCompatibilityError(RuntimeError):
     """Candidate cannot be safely installed unattended."""
 
 
-def verify_scheduled_target(root: Path, *, before: str, target: str) -> None:
+def _requirements(root: Path, before: str, target: str) -> str:
+    diff = _git(root, "diff", "--raw", "--no-renames", "-z", before, target)
+    if any(b"160000" in header[1:].split(b" ", 2)[:2] for header in diff.split(b"\0")[::2] if header):
+        raise ScheduledCompatibilityError("Dependency and gitlink changes must be delivered separately.")
+    listing = _git(root, "ls-tree", "--full-tree", target, "--", _REQUIREMENTS).decode("ascii").strip()
+    meta, name = listing.split("\t")
+    mode, kind, blob = meta.split()
+    if name != _REQUIREMENTS or mode != "100644" or kind != "blob" or not re.fullmatch(r"[0-9a-f]{40}", blob):
+        raise ScheduledCompatibilityError("Invalid target requirements manifest.")
+    content, _ = _blob_text(root, blob, 65536)
+    lines = [line.strip() for line in content.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    if not lines or any(not _PIN.fullmatch(line) for line in lines):
+        raise ScheduledCompatibilityError("Target requirements must use exact package pins.")
+    names = {re.sub(r"[-_.]+", "-", line.split("==")[0].lower()) for line in lines}
+    if len(names) != len(lines):
+        raise ScheduledCompatibilityError("Target requirements contain duplicate packages.")
+    return "\n".join(lines) + "\n"
+
+
+def verify_scheduled_target(root: Path, *, before: str, target: str) -> str | None:
+    """Return the validated requirements manifest when a new venv is needed."""
     if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (before, target)):
         raise ScheduledCompatibilityError("Invalid release SHA.")
     try:
@@ -40,22 +58,12 @@ def verify_scheduled_target(root: Path, *, before: str, target: str) -> None:
             raise ScheduledCompatibilityError("OS is not in the tested unattended-update policy.")
         if sys.version_info[:2] < (3, 10) or sys.prefix == sys.base_prefix:
             raise ScheduledCompatibilityError("A working Python 3.10+ virtual environment is required.")
-        listing = _git(root, "ls-tree", "--full-tree", target, "--", POLICY_NAME).decode("ascii").strip()
-        meta, name = listing.split("\t")
-        mode, kind, blob = meta.split()
-        if mode != "100644" or kind != "blob" or name != POLICY_NAME or not re.fullmatch(r"[0-9a-f]{40}", blob):
-            raise ScheduledCompatibilityError("Invalid candidate unattended-update policy.")
-        payload, _ = _blob_text(root, blob, 4096)
-        policy = json.loads(payload)
-        if (
-            not isinstance(policy, dict) or set(policy) != {"format", "allow_unattended"}
-            or type(policy["format"]) is not int or policy["format"] != 1
-            or policy["allow_unattended"] is not True
-        ):
-            raise ScheduledCompatibilityError("Candidate is not approved for unattended installation.")
         changed = _git(root, "diff", "--name-only", before, target, "--", *PROTECTED_RUNTIME_FILES)
+        if changed.splitlines() == [b"requirements.txt"]:
+            return _requirements(root, before, target)
         if changed.strip():
             raise ScheduledCompatibilityError("Runtime setup or dependency changes require manual Update.")
+        return None
     except ScheduledCompatibilityError:
         raise
     except (OSError, ValueError, UnicodeError, TypeError, ReleaseCompatibilityError, subprocess.SubprocessError) as exc:

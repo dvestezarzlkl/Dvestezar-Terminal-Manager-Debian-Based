@@ -6,7 +6,7 @@ from libs.JBLibs.machine_info import c_machine_info
 from ..app import g_def as defs
 
 # cspell:ignore fullchain
-VERSION = "2.26.13"
+VERSION = "2.26.14"
 MAIN_TITLE: str = f"Dvestezar Terminal Manager (Debian Based) - version: {VERSION}"
 
 # **** následují proměnné které budou přepsány z config.ini který je v root-u hlavního skriptu, tzn jak je app.py ****
@@ -52,7 +52,7 @@ HUB_SYNC_MODE:str        = ""                              # lokalni: ""=legacy 
 HUB_SYNC_INTERVAL_MINUTES:int = 60                           # local scheduler interval: 30/60/120/360/720/1440
 SCHEDULER_UPDATE_CHECK:bool = True                            # local only, base timer is 5min
 SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES:int = 15              # local only: 15/30/60/120/360/720/1440
-SCHEDULER_AUTO_INSTALL:bool = True                            # local only; candidate must separately opt in
+SCHEDULER_AUTO_INSTALL:bool = True                            # local only; candidate must pass compatibility checks
 SCHEDULER_UPDATE_CHANNEL:str = "main"                        # local only: main/prerelease
 
 # Centrální distribuce přenositelných nastavení

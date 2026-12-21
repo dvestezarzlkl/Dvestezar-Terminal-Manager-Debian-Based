@@ -831,7 +831,9 @@ class SelfUpdaterTests(unittest.TestCase):
                     self.updater, "_run_live", side_effect=live
                 ), patch(
                     "libs.app.hub.release_compatibility.verify_target_hub_compatibility", side_effect=verify
-                ), patch("libs.app.scheduled_release.verify_scheduled_target") as gate, patch("libs.app.scheduler_state.begin_install") as marker:
+                ), patch(
+                    "libs.app.scheduled_release.verify_scheduled_target", return_value=None
+                ) as gate, patch("libs.app.scheduler_state.begin_install") as marker:
                     self.assertEqual(self.updater._update_main_repository(), allowed)
                     if allowed:
                         gate.assert_called_once_with(self.root, before=before, target=target.sha)

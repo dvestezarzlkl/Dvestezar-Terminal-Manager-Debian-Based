@@ -3,7 +3,7 @@ __pycache__
 *.log.*
 config.ini
 release/
-venv310/
+/venv310
 run.sh
 assets/portInUse.json
 assets/tokens/*.cd

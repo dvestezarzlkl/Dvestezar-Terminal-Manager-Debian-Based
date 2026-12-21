@@ -35,10 +35,13 @@ _POLICY_REASONS = {
     "Invalid release SHA.": "invalid-sha",
     "OS is not in the tested unattended-update policy.": "unsupported-os",
     "A working Python 3.10+ virtual environment is required.": "invalid-runtime",
-    "Invalid candidate unattended-update policy.": "invalid-policy",
-    "Candidate is not approved for unattended installation.": "not-approved",
     "Runtime setup or dependency changes require manual Update.": "protected-runtime-change",
     "Cannot verify unattended release compatibility.": "verification-failed",
+    "Candidate runtime preparation failed.": "dependency-stage-failed",
+    "Target requirements must use exact package pins.": "requirements-format",
+    "Invalid target requirements manifest.": "requirements-manifest",
+    "Target requirements contain duplicate packages.": "requirements-duplicates",
+    "Dependency and gitlink changes must be delivered separately.": "dependency-gitlink-change",
 }
 
 
@@ -125,6 +128,8 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
                 log.warning("scheduler update result=%s", history.update.result)
                 if history.update.result == "blocked-policy":
                     log.warning("scheduler update blocked-policy reason=%s", _POLICY_REASONS.get(report.error, "unknown"))
+                if report.error == "Candidate failed; previous runtime was restored and verified.":
+                    log.warning("scheduler update rollback verified")
                 return False
             # Only fixed codes are logged; plugin identifiers and exception text
             # may contain configuration or secrets and are never emitted here.
@@ -137,16 +142,17 @@ def _attempt_update(root: Path, target: ReleaseTarget, history: History) -> bool
             unclassified = len(report.warnings) - sum(warning_codes.count(code) for code in known_codes)
             if unclassified > 0:
                 log.info("scheduler update warning code=unclassified count=%d", unclassified)
-            pending = load_pending()
-            if pending is None or pending.target_sha != target.sha or pending.version != target.version:
-                log.warning("scheduler update blocked reason=pending-marker")
-                history.update.finish(int(time.time()), "repair-required")
-                return False
-            if not verify_installed_subprocess(root, target.sha, target.version):
-                log.warning("scheduler update blocked reason=verification-failed")
-                history.update.finish(int(time.time()), "repair-required")
-                return False
-            finish_install(pending)
+            if not getattr(report, 'scheduled_verified', False):
+                pending = load_pending()
+                if pending is None or pending.target_sha != target.sha or pending.version != target.version:
+                    log.warning("scheduler update blocked reason=pending-marker")
+                    history.update.finish(int(time.time()), "repair-required")
+                    return False
+                if not verify_installed_subprocess(root, target.sha, target.version):
+                    log.warning("scheduler update blocked reason=verification-failed")
+                    history.update.finish(int(time.time()), "repair-required")
+                    return False
+                finish_install(pending)
             history.update.finish(
                 int(time.time()), "warning" if report.warnings else "installed", ok=True,
             )

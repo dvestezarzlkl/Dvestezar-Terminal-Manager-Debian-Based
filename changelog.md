@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.14
+
+- Nevydaný přechodový kandidát #3843 na historii stable 2.26.13. Staré instalace mohou použít původní requirements.txt. Přechodová metadata čte pouze již nainstalovaný starý updater.
+- Pro běžnou změnu připnutých Python závislostí připraví scheduler nové virtuální prostředí mimo živý venv a ověří kandidáta samostatným procesem. Po chybě během přepnutí nebo setupu obnoví ověřený předchozí checkout a venv, pokud identita instalace stále odpovídá.
+
 ## v2.26.13
 
 - Stabilní vydání ověřeného RC.11 s PHP Managerem 0.4.0, správou APT
