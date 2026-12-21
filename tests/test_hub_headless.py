@@ -59,6 +59,28 @@ class HubHeadlessTests(unittest.TestCase):
             self.assertEqual(headless.main(), 0)
             collector.assert_not_called()
 
+    def test_receipt_only_after_confirmed_core_sync_without_warnings(self):
+        receipt = 'a' * 40 + ':' + 'b' * 32 + ':1000'
+        for enabled, report, expected_rc, acknowledged in (
+            (False, HubSyncReport(), 1, False),
+            (True, HubSyncReport(core_synced=False), 1, False),
+            (True, HubSyncReport(core_synced=True, warnings=['fixture']), 2, False),
+            (True, HubSyncReport(core_synced=True), 0, True),
+        ):
+            with self.subTest(enabled=enabled, report=report), patch.dict(headless.os.environ, {'SYSAPPS_POST_UPDATE_REQUEST': receipt}), patch.object(cfg, 'HUB_SYNC_MODE', 'timer'), patch.object(headless.os, 'geteuid', return_value=0), patch.object(cfg, 'load'), patch.object(cfg, 'HUB_ENABLED', enabled), patch('libs.JBLibs.helper.setLng'), patch.object(provider_discovery, 'register_collectors', return_value=[]), patch('libs.app.hub.runtime.hub_runtime.sync_all', return_value=report), patch.object(headless, '_ack_post_update_sync') as ack:
+                self.assertEqual(headless.main(), expected_rc)
+                self.assertEqual(ack.called, acknowledged)
+
+    def test_ack_failure_does_not_change_successful_sync(self):
+        from libs.app.scheduler_state import SchedulerStateError
+        receipt = 'a' * 40 + ':' + 'b' * 32 + ':1000'
+        logger = MagicMock()
+        with patch.dict(headless.os.environ, {'SYSAPPS_POST_UPDATE_REQUEST': receipt}), patch.object(cfg, 'HUB_SYNC_MODE', 'timer'), patch.object(headless.os, 'geteuid', return_value=0), patch.object(cfg, 'load'), patch.object(cfg, 'HUB_ENABLED', True), patch('libs.JBLibs.helper.setLng'), patch('libs.JBLibs.helper.getLogger', return_value=logger), patch.object(provider_discovery, 'register_collectors', return_value=[]), patch('libs.app.hub.runtime.hub_runtime.sync_all', return_value=HubSyncReport(core_synced=True)), patch('libs.app.self_updater.ApplicationUpdater') as updater, patch('libs.app.post_update_sync.complete', side_effect=SchedulerStateError('secret-sentinel')):
+            updater.return_value._head.return_value = 'a' * 40
+            self.assertEqual(headless.main(), 0)
+        self.assertIn('ack-failed', str(logger.warning.call_args_list))
+        self.assertNotIn('secret-sentinel', str(logger.warning.call_args_list))
+
     def test_headless_returns_nonzero_when_provider_fails(self):
         with patch.object(headless.os, "geteuid", return_value=0), patch.object(
             cfg, "load"

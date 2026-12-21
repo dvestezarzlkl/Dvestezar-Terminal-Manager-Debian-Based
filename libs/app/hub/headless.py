@@ -1,8 +1,29 @@
 """Noninteractive SysApps Hub entrypoint for a systemd oneshot service."""
 from __future__ import annotations
 
+from logging import Logger
 import os
+from pathlib import Path
+import re
 import sys
+
+
+def _ack_post_update_sync(log: Logger) -> None:
+    """Acknowledge only a successful sync for the exact claimed release."""
+    receipt = os.environ.get("SYSAPPS_POST_UPDATE_REQUEST", "")
+    match = re.fullmatch(r"([0-9a-f]{40}):([0-9a-f]{32}):([0-9]{1,13})", receipt)
+    if not match:
+        return
+    from libs.app.post_update_sync import Request, complete
+    from libs.app.scheduler_state import SchedulerStateError
+    from libs.app.self_updater import ApplicationUpdater
+    request = Request(match.group(1), match.group(2), int(match.group(3)))
+    try:
+        root = Path(__file__).resolve().parents[3]
+        if ApplicationUpdater(root)._head() == request.sha:
+            complete(request)
+    except (OSError, SchedulerStateError):
+        log.warning("scheduler post-update hub request error code=ack-failed")
 
 
 def main() -> int:
@@ -44,9 +65,17 @@ def _main_locked() -> int:
         log.exception("SysApps Hub headless language initialization failed.")
         return 1
 
+    post_update = bool(os.environ.get("SYSAPPS_POST_UPDATE_REQUEST"))
     if not cfg.HUB_ENABLED:
         log.info("SysApps Hub collection skipped: Hub is disabled.")
-        return 0
+        return 1 if post_update else 0
+
+    if post_update:
+        from .sync_policy import effective_sync_mode
+
+        if effective_sync_mode() != "timer":
+            log.info("SysApps post-update Hub collection deferred: timer mode is inactive.")
+            return 1
 
     hub_runtime.clear_providers()
     try:
@@ -66,7 +95,13 @@ def _main_locked() -> int:
         len(report.provider_counts),
         len(warnings) + len(report.warnings),
     )
-    return 2 if warnings or report.warnings else 0
+    if warnings or report.warnings:
+        return 2
+    if report.success:
+        _ack_post_update_sync(log)
+    elif post_update:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

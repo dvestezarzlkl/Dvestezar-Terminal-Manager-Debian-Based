@@ -1287,8 +1287,13 @@ def update_application(
 ) -> UpdateReport:
     """Run the complete sys_apps update and return its structured result."""
 
+    from libs.app import cfg
     from libs.app.hub.sync_lock import HubSyncBusy, hub_sync_lock
+    from libs.app.hub.sync_policy import effective_sync_mode
+    from libs.app.post_update_sync import Request, begin, mark
     from libs.app.scheduler_state import SchedulerStateError, finish_install, load_pending
+
+    request: Request | None = None
     try:
         with hub_sync_lock():
             pending = load_pending()
@@ -1308,8 +1313,27 @@ def update_application(
                         report.error = "Pending automatic update repair: cannot clear verified marker."
                     else:
                         report.steps.append("Verified and cleared interrupted automatic install")
-            return report
+            if report.success and (report.core_changed or pending is not None) and cfg.HUB_ENABLED and effective_sync_mode() == "timer":
+                from libs.app.scheduler_tick import verify_runtime_for_post_update
+
+                sha, version = updater._head(), updater._read_release_version()
+                if sha and version and verify_runtime_for_post_update(updater.root, sha, version):
+                    try:
+                        mark(sha)
+                        request = begin()
+                    except (OSError, SchedulerStateError):
+                        report.warnings.append("Post-update Hub request could not be saved; normal Hub schedule remains active.")
+                else:
+                    report.warnings.append("Post-update Hub sync not scheduled: runtime verification failed.")
     except HubSyncBusy:
         return UpdateReport(error="Hub synchronization is running; retry Update after it completes.")
     except (OSError, SchedulerStateError):
         return UpdateReport(error="Cannot verify automatic-update recovery state; review scheduler state.")
+
+    if request is not None:
+        # The collector takes its own Hub lock and loads the newly installed code.
+        from libs.app.scheduler_tick import sync_post_update_hub
+
+        if sync_post_update_hub(updater.root, request):
+            report.warnings.append("Post-update Hub sync did not finish successfully; the scheduler will retry.")
+    return report

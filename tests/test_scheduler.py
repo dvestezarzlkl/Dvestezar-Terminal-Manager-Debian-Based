@@ -131,6 +131,11 @@ class SchedulerTickTests(unittest.TestCase):
             tick._retry_busy_release(Path("/fixture"), history, "main")
         attempt.assert_not_called()
 
+    def setUp(self):
+        patcher = patch('libs.app.post_update_sync.begin', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_busy_before_initialization_preserves_rc_and_reports_to_stderr(self):
         import io
         from contextlib import redirect_stderr, redirect_stdout
@@ -207,7 +212,7 @@ class SchedulerTickTests(unittest.TestCase):
         self.assertEqual(history.check.result, "blocked")
         self.assertEqual(history.hub.result, "ok")
 
-    def test_install_does_not_bypass_hubs_own_due_interval(self):
+    def test_install_without_verified_request_does_not_force_hub_sync(self):
         history = state.History()
         history.hub.success = 1900
         history.hub.result = "ok"
@@ -234,6 +239,94 @@ class SchedulerTickTests(unittest.TestCase):
         attempt.assert_called_once()
         child.assert_not_called()
         self.assertEqual(history.hub.success, 1900)
+
+    def test_verified_post_update_request_bypasses_interval_once(self):
+        from libs.app.post_update_sync import Request
+        history = state.History()
+        history.hub.success = 1900
+        request = Request('a' * 40, 'b' * 32, 2000)
+        with patch.object(cfg, 'load'), patch.object(cfg, 'SCHEDULER_UPDATE_CHECK', False), patch.object(cfg, 'HUB_ENABLED', True), patch.object(cfg, 'HUB_SYNC_INTERVAL_MINUTES', 60), patch.object(tick, 'effective_sync_mode', return_value='timer'), patch.object(tick, 'time', SimpleNamespace(time=lambda: 2000)), patch.object(tick, 'load_history', return_value=history), patch.object(tick, 'load_pending', return_value=None), patch.object(tick, 'save_history'), patch.object(tick, 'ApplicationUpdater') as updater, patch.object(tick, '_child', return_value=0) as child, patch('libs.app.post_update_sync.begin', return_value=request), patch('libs.app.post_update_sync.complete') as complete:
+            updater.return_value._head.return_value = request.sha
+            self.assertEqual(tick.tick(Path('/fixture')), 0)
+        child.assert_called_once_with(Path('/fixture'), ['--hub-sync'], 600, extra_env={'SYSAPPS_POST_UPDATE_REQUEST': f'{request.sha}:{request.token}:{request.attempt}'})
+        complete.assert_not_called()
+
+    def test_failed_post_update_sync_remains_pending(self):
+        from libs.app.post_update_sync import Request
+        request = Request('a' * 40, 'b' * 32, 2000)
+        with patch.object(cfg, 'load'), patch.object(cfg, 'SCHEDULER_UPDATE_CHECK', False), patch.object(cfg, 'HUB_ENABLED', True), patch.object(cfg, 'HUB_SYNC_INTERVAL_MINUTES', 60), patch.object(tick, 'effective_sync_mode', return_value='timer'), patch.object(tick, 'load_history', return_value=state.History()), patch.object(tick, 'load_pending', return_value=None), patch.object(tick, 'save_history'), patch.object(tick, 'ApplicationUpdater') as updater, patch.object(tick, '_child', return_value=1), patch('libs.app.post_update_sync.begin', return_value=request), patch('libs.app.post_update_sync.complete') as complete:
+            updater.return_value._head.return_value = request.sha
+            self.assertEqual(tick.tick(Path('/fixture')), 1)
+        complete.assert_not_called()
+
+    def test_post_update_request_for_other_sha_does_not_force_sync(self):
+        from libs.app.post_update_sync import Request
+        history = state.History()
+        history.hub.success = 1900
+        request = Request('a' * 40, 'b' * 32, 2000)
+        with patch.object(cfg, 'load'), patch.object(cfg, 'SCHEDULER_UPDATE_CHECK', False), patch.object(cfg, 'HUB_ENABLED', True), patch.object(cfg, 'HUB_SYNC_INTERVAL_MINUTES', 60), patch.object(tick, 'effective_sync_mode', return_value='timer'), patch.object(tick, 'time', SimpleNamespace(time=lambda: 2000)), patch.object(tick, 'load_history', return_value=history), patch.object(tick, 'load_pending', return_value=None), patch.object(tick, 'save_history'), patch.object(tick, 'ApplicationUpdater') as updater, patch.object(tick, '_child') as child, patch('libs.app.post_update_sync.begin', return_value=request), patch('libs.app.post_update_sync.complete') as complete:
+            updater.return_value._head.return_value = 'c' * 40
+            self.assertEqual(tick.tick(Path('/fixture')), 0)
+        child.assert_not_called()
+        complete.assert_not_called()
+
+    def test_obsolete_request_does_not_block_normally_due_hub(self):
+        from libs.app.post_update_sync import Request
+        history = state.History()
+        request = Request('a' * 40, 'b' * 32, 2000)
+        with patch.object(cfg, 'load'), patch.object(cfg, 'SCHEDULER_UPDATE_CHECK', False), patch.object(cfg, 'HUB_ENABLED', True), patch.object(cfg, 'HUB_SYNC_INTERVAL_MINUTES', 60), patch.object(tick, 'effective_sync_mode', return_value='timer'), patch.object(tick, 'load_history', return_value=history), patch.object(tick, 'load_pending', return_value=None), patch.object(tick, 'save_history'), patch.object(tick, 'ApplicationUpdater') as updater, patch.object(tick, '_child', return_value=0) as child, patch('libs.app.post_update_sync.begin', return_value=request), patch('libs.app.post_update_sync.complete') as complete:
+            updater.return_value._head.return_value = 'c' * 40
+            self.assertEqual(tick.tick(Path('/fixture')), 0)
+        child.assert_called_once_with(Path('/fixture'), ['--hub-sync'], 600)
+        self.assertEqual(history.hub.result, 'ok')
+        complete.assert_not_called()
+
+    def test_offline_fresh_verify_dispatch_does_not_relax_normal_verify(self):
+        sha = 'a' * 40
+        with patch.object(tick.os, 'geteuid', return_value=0), patch.object(tick, 'verify_installed', return_value=True) as verify:
+            self.assertEqual(tick.main(['--scheduler-verify', sha, '2.26.9', '--offline']), 0)
+            verify.assert_called_once_with(tick.APP_ROOT, sha, '2.26.9', require_hub=False)
+
+    def test_scheduled_verify_marks_only_matching_verified_install(self):
+        sha = 'a' * 40
+        pending = state.PendingInstall('c' * 40, sha, '2.26.9', 100)
+        with patch.object(cfg, 'load'), patch.object(cfg, 'VERSION', '2.26.9'), patch.object(cfg, 'HUB_ENABLED', False), patch('libs.JBLibs.helper.setLng'), patch.object(tick, 'load_pending', return_value=pending), patch.object(tick, 'ApplicationUpdater') as updater, patch('libs.app.post_update_sync.mark') as mark:
+            updater.return_value._head.return_value = sha
+            updater.return_value._read_release_version.return_value = '2.26.9'
+            updater.return_value._verify_clean_worktrees.return_value = True
+            updater.return_value._verify_submodule.return_value = (True, 'd' * 40)
+            self.assertTrue(tick.verify_installed(Path('/fixture'), sha, '2.26.9'))
+            mark.assert_called_once_with(sha)
+            mark.reset_mock()
+            updater.return_value._head.return_value = 'e' * 40
+            self.assertFalse(tick.verify_installed(Path('/fixture'), sha, '2.26.9'))
+            mark.assert_not_called()
+
+    def test_scheduled_verify_succeeds_when_auxiliary_marker_write_fails(self):
+        sha = 'a' * 40
+        pending = state.PendingInstall('c' * 40, sha, '2.26.9', 100)
+        with patch.object(cfg, 'load'), patch.object(cfg, 'VERSION', '2.26.9'), patch.object(cfg, 'HUB_ENABLED', False), patch('libs.JBLibs.helper.setLng'), patch.object(tick, 'load_pending', return_value=pending), patch.object(tick, 'ApplicationUpdater') as updater, patch('libs.app.post_update_sync.mark', side_effect=state.SchedulerStateError('secret-sentinel')), patch.object(tick, 'log') as logger:
+            updater.return_value._head.return_value = sha
+            updater.return_value._read_release_version.return_value = '2.26.9'
+            updater.return_value._verify_clean_worktrees.return_value = True
+            updater.return_value._verify_submodule.return_value = (True, 'd' * 40)
+            self.assertTrue(tick.verify_installed(Path('/fixture'), sha, '2.26.9'))
+        self.assertIn('write-failed', str(logger.warning.call_args_list))
+        self.assertNotIn('secret-sentinel', str(logger.warning.call_args_list))
+
+    def test_corrupt_auxiliary_marker_does_not_block_due_hub_sync(self):
+        history = state.History()
+        with patch.object(cfg, 'load'), patch.object(cfg, 'SCHEDULER_UPDATE_CHECK', False), patch.object(cfg, 'HUB_ENABLED', True), patch.object(cfg, 'HUB_SYNC_INTERVAL_MINUTES', 60), patch.object(tick, 'effective_sync_mode', return_value='timer'), patch.object(tick, 'load_history', return_value=history), patch.object(tick, 'load_pending', return_value=None), patch.object(tick, 'save_history'), patch.object(tick, '_child', return_value=0) as child, patch('libs.app.post_update_sync.begin', side_effect=state.SchedulerStateError('corrupt')):
+            self.assertEqual(tick.tick(Path('/fixture')), 0)
+        child.assert_called_once_with(Path('/fixture'), ['--hub-sync'], 600)
+        self.assertEqual(history.hub.result, 'ok')
+
+    def test_off_and_startup_never_consume_post_update_request(self):
+        for mode in ('off', 'startup'):
+            with self.subTest(mode=mode), patch.object(cfg, 'load'), patch.object(cfg, 'SCHEDULER_UPDATE_CHECK', False), patch.object(cfg, 'HUB_ENABLED', True), patch.object(tick, 'effective_sync_mode', return_value=mode), patch.object(tick, 'load_history', return_value=state.History()), patch.object(tick, 'load_pending', return_value=None), patch.object(tick, 'save_history'), patch.object(tick, '_child') as child, patch('libs.app.post_update_sync.begin') as begin:
+                self.assertEqual(tick.tick(Path('/fixture')), 0)
+                begin.assert_not_called()
+                child.assert_not_called()
 
     def test_busy_interactive_menu_never_starts_install(self):
         history = state.History()

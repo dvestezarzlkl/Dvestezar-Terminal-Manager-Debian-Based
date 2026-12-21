@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.16
+
+- Po ověřené aktualizaci se Hub v režimu timer synchronizuje mimo běžný interval. Při chybě se požadavek zachová pro opakování (#3843).
+
 ## v2.26.15
 
 - Po uvolnění zámku zopakuje scheduler odloženou instalaci při nejbližším ticku a znovu ověří přesný cíl a původ vydání (#3843).

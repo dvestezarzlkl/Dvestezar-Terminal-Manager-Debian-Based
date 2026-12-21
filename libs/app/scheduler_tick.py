@@ -5,8 +5,8 @@ Apply. An interrupted install is quarantined for explicit manual Update.
 """
 from __future__ import annotations
 
-import os
 import logging
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -21,6 +21,7 @@ from libs.app.scheduler_state import (
     HUB_INTERVALS, UPDATE_CHECK_INTERVALS, History, SchedulerStateError,
     due, finish_install, load_history, load_pending, save_history, next_due_at,
 )
+from libs.app.post_update_sync import Request
 from libs.app.process_utils import run_bounded
 from libs.app.scheduler_retry import BusyRelease, load_busy_release, save_busy_release
 from libs.app.self_updater import (
@@ -46,16 +47,26 @@ _POLICY_REASONS = {
 }
 
 
-def _child(root: Path, args: list[str], timeout: int) -> int:
+def _child(root: Path, args: list[str], timeout: int, *, extra_env: dict[str, str] | None = None) -> int:
     try:
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1")
+        env.pop("SYSAPPS_POST_UPDATE_REQUEST", None)
+        if extra_env:
+            env.update(extra_env)
         return run_bounded(
             [str(root / "run.sh"), *args], cwd=root,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, timeout=timeout,
-            env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1"),
+            env=env,
         )
     except (OSError, subprocess.SubprocessError):
         return 1
+
+
+def sync_post_update_hub(root: Path, request: Request) -> int:
+    """Run the standard Hub collector with a receipt for the verified release."""
+    receipt = f"{request.sha}:{request.token}:{request.attempt}"
+    return _child(root, ["--hub-sync"], 600, extra_env={"SYSAPPS_POST_UPDATE_REQUEST": receipt})
 
 
 def verify_installed_subprocess(root: Path, sha: str, version: str) -> bool:
@@ -64,7 +75,14 @@ def verify_installed_subprocess(root: Path, sha: str, version: str) -> bool:
     return _child(root, ["--scheduler-verify", sha, version], 120) == 0
 
 
-def verify_installed(root: Path, sha: str, version: str) -> bool:
+def verify_runtime_for_post_update(root: Path, sha: str, version: str) -> bool:
+    """Verify installed runtime in a fresh process without requiring Hub online."""
+    if not _SHA.fullmatch(sha) or not _VERSION.fullmatch(version):
+        return False
+    return _child(root, ["--scheduler-verify", sha, version, "--offline"], 120) == 0
+
+
+def verify_installed(root: Path, sha: str, version: str, *, require_hub: bool = True) -> bool:
     """Fresh process: exact installed commit, mandatory gitlink, imports, Hub readiness."""
     if not _SHA.fullmatch(sha) or not _VERSION.fullmatch(version):
         return False
@@ -87,8 +105,17 @@ def verify_installed(root: Path, sha: str, version: str) -> bool:
         # apply cached policies, or run any startup settings import.
         from libs.app.menus import menuBoss
         from libs.app.hub.runtime import hub_runtime
-        if cfg.HUB_ENABLED and not hub_runtime.refresh_status().ready:
+        if require_hub and cfg.HUB_ENABLED and not hub_runtime.refresh_status().ready:
             return False
+        # A previous-version scheduler verifies the freshly installed code in
+        # this process. Persist before it clears its interrupted-install marker.
+        pending = load_pending()
+        if pending is not None and pending.target_sha == sha and pending.version == version:
+            from libs.app.post_update_sync import mark
+            try:
+                mark(sha)
+            except (OSError, SchedulerStateError):
+                log.warning("scheduler post-update hub request error code=write-failed")
         return True
     except Exception:
         return False
@@ -314,11 +341,23 @@ def tick(root: Path = APP_ROOT) -> int:
         return 1
     if hub_active:
         now = int(time.time())
-        if due(history.hub, now, interval * 60):
+        from libs.app.post_update_sync import begin
+        try:
+            request = begin(now=now)
+        except (OSError, SchedulerStateError):
+            log.warning("scheduler post-update hub request error code=read-or-claim-failed")
+            request = None
+        if request is not None and ApplicationUpdater(root)._head() != request.sha:
+            log.warning("scheduler post-update hub-sync deferred reason=release-changed")
+            request = None
+        if request is not None or due(history.hub, now, interval * 60):
             log.info("scheduler hub-sync started interval_min=%d", interval)
             history.hub.start(now)
             save_history(history)
-            rc = _child(root, ["--hub-sync"], 600)
+            if request is None:
+                rc = _child(root, ["--hub-sync"], 600)
+            else:
+                rc = sync_post_update_hub(root, request)
             history.hub.finish(int(time.time()), "ok" if rc == 0 else ("warning" if rc == 2 else "failed"), ok=rc == 0)
             log.info("scheduler hub-sync finished result=%s rc=%d", history.hub.result, rc)
             save_history(history)
@@ -339,6 +378,8 @@ def main(args: list[str] | None = None) -> int:
         return 77
     if len(args) == 3 and args[0] == "--scheduler-verify":
         return 0 if verify_installed(APP_ROOT, args[1], args[2]) else 1
+    if len(args) == 4 and args[0] == "--scheduler-verify" and args[3] == "--offline":
+        return 0 if verify_installed(APP_ROOT, args[1], args[2], require_hub=False) else 1
     if args != ["--scheduler-tick"]:
         return 2
     try:

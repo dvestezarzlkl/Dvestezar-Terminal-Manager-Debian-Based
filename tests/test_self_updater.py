@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import nullcontext, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 import io
 import os
 from pathlib import Path
@@ -18,6 +18,67 @@ from libs.app.self_updater import (
 
 
 class SelfUpdaterTests(unittest.TestCase):
+    def test_manual_update_requests_hub_sync_only_after_fresh_verification(self) -> None:
+        from libs.app.self_updater import update_application
+        for success, changed, verified, expected in ((True, True, True, True), (True, True, False, False), (True, False, True, False), (False, True, True, False)):
+            with self.subTest(success=success, changed=changed, verified=verified), patch('libs.app.hub.sync_lock.hub_sync_lock', return_value=nullcontext()), patch('libs.app.scheduler_state.load_pending', return_value=None), patch('libs.app.self_updater.ApplicationUpdater') as updater, patch('libs.app.scheduler_tick.verify_runtime_for_post_update', return_value=verified), patch('libs.app.cfg.HUB_ENABLED', True), patch('libs.app.hub.sync_policy.effective_sync_mode', return_value='timer'), patch('libs.app.post_update_sync.begin', return_value=None), patch('libs.app.post_update_sync.mark') as mark:
+                updater.return_value.run.return_value = UpdateReport(success=success, core_changed=changed)
+                updater.return_value._head.return_value = 'a' * 40
+                updater.return_value._read_release_version.return_value = '2.26.12-rc.2'
+                updater.return_value.root = Path('/fixture')
+                update_application(Path('/fixture'))
+                self.assertEqual(mark.called, expected)
+
+    def test_failed_marker_persistence_preserves_changed_update_result(self) -> None:
+        from libs.app.scheduler_state import SchedulerStateError
+        from libs.app.self_updater import update_application
+        with patch('libs.app.hub.sync_lock.hub_sync_lock', return_value=nullcontext()), patch('libs.app.scheduler_state.load_pending', return_value=None), patch('libs.app.self_updater.ApplicationUpdater') as updater, patch('libs.app.scheduler_tick.verify_runtime_for_post_update', return_value=True), patch('libs.app.cfg.HUB_ENABLED', True), patch('libs.app.hub.sync_policy.effective_sync_mode', return_value='timer'), patch('libs.app.post_update_sync.mark', side_effect=SchedulerStateError('unsafe')):
+            updater.return_value.run.return_value = UpdateReport(success=True, core_changed=True)
+            updater.return_value._head.return_value = 'a' * 40
+            updater.return_value._read_release_version.return_value = '2.26.12-rc.3'
+            updater.return_value.root = Path('/fixture')
+            report = update_application(Path('/fixture'))
+        self.assertTrue(report.success)
+        self.assertTrue(report.changed)
+        self.assertTrue(any('could not be saved' in warning for warning in report.warnings))
+
+    def test_manual_update_sync_runs_after_hub_unlock(self) -> None:
+        from libs.app.post_update_sync import Request
+        from libs.app.self_updater import update_application
+
+        @contextmanager
+        def lock():
+            events.append("locked")
+            yield
+            events.append("unlocked")
+
+        def sync(root: Path, request: Request) -> int:
+            events.append("sync")
+            self.assertEqual(root, self.root)
+            self.assertEqual(request, receipt)
+            return 1
+
+        events: list[str] = []
+        receipt = Request("a" * 40, "b" * 32, 8000)
+        with patch("libs.app.hub.sync_lock.hub_sync_lock", side_effect=lock), patch(
+            "libs.app.scheduler_state.load_pending", return_value=None,
+        ), patch("libs.app.cfg.HUB_ENABLED", True), patch(
+            "libs.app.hub.sync_policy.effective_sync_mode", return_value="timer",
+        ), patch("libs.app.self_updater.ApplicationUpdater") as updater, patch(
+            "libs.app.scheduler_tick.verify_runtime_for_post_update", return_value=True,
+        ), patch("libs.app.post_update_sync.mark"), patch(
+            "libs.app.post_update_sync.begin", return_value=receipt,
+        ), patch("libs.app.scheduler_tick.sync_post_update_hub", side_effect=sync):
+            updater.return_value.run.return_value = UpdateReport(success=True, core_changed=True)
+            updater.return_value._head.return_value = receipt.sha
+            updater.return_value._read_release_version.return_value = "2.26.16"
+            updater.return_value.root = self.root
+            report = update_application(self.root)
+
+        self.assertEqual(events, ["locked", "unlocked", "sync"])
+        self.assertTrue(report.success)
+        self.assertTrue(any("scheduler will retry" in warning for warning in report.warnings))
+
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
