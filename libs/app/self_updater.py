@@ -960,10 +960,12 @@ class ApplicationUpdater:
     def _install_scheduled_runtime(
         self, before: str, local_version: str, target: ReleaseTarget, requirements: str,
     ) -> bool:
+        from libs.JBLibs.helper import getLogger
         from libs.app.scheduled_runtime import ScheduledRuntime, ScheduledRuntimeError
         from libs.app.scheduler_state import SchedulerStateError, begin_install, finish_install
         from libs.app.scheduler_tick import verify_installed_subprocess
 
+        log = getLogger(__name__)
         try:
             staged = ScheduledRuntime(self.root)
         except OSError:
@@ -974,6 +976,7 @@ class ApplicationUpdater:
             print("\n--- Prepare and verify candidate Python environment ---")
             staged.prepare(target.sha, target.version, requirements)
         except (OSError, ImportError, ScheduledRuntimeError):
+            log.warning("scheduler runtime update failed phase=prepare")
             staged.discard()
             self.report.scheduled_status = "blocked-policy"
             self.report.error = "Candidate runtime preparation failed."
@@ -998,16 +1001,25 @@ class ApplicationUpdater:
             self.report.error = "Cannot record the scheduled runtime installation."
             return False
 
+        phase = "source-activation"
         try:
             if not self._fast_forward_release(before, target):
                 raise ScheduledRuntimeError("Candidate source activation failed.")
+            phase = "runtime-activation"
             staged.activate()
+            phase = "setup"
             if not self._run_setup(dependencies_prepared=True):
                 raise ScheduledRuntimeError("Candidate setup failed.")
-            if not staged.verify_dependencies() or not verify_installed_subprocess(self.root, target.sha, target.version):
+            phase = "dependency-check"
+            if not staged.verify_dependencies():
+                raise ScheduledRuntimeError("Activated dependencies could not be verified.")
+            phase = "installed-verification"
+            if not verify_installed_subprocess(self.root, target.sha, target.version):
                 raise ScheduledRuntimeError("Activated runtime verification failed.")
+            phase = "pending-marker"
             finish_install(pending)
         except (OSError, ScheduledRuntimeError, SchedulerStateError):
+            log.warning("scheduler runtime update failed phase=%s", phase)
             try:
                 staged.restore()
                 head = self._head()

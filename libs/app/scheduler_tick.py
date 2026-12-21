@@ -83,7 +83,7 @@ def verify_runtime_for_post_update(root: Path, sha: str, version: str) -> bool:
 
 
 def verify_installed(root: Path, sha: str, version: str, *, require_hub: bool = True) -> bool:
-    """Fresh process: exact installed commit, mandatory gitlink, imports, Hub readiness."""
+    """Verify the exact release, its runtime imports and optionally Hub readiness."""
     if not _SHA.fullmatch(sha) or not _VERSION.fullmatch(version):
         return False
     try:
@@ -93,7 +93,8 @@ def verify_installed(root: Path, sha: str, version: str, *, require_hub: bool = 
         setLng(cfg.LANGUAGE)
         from libs.JBLibs.helper import getLogger
         from libs.app.runtime_log import start_record
-        getLogger(__name__).info("%s", start_record(cfg.VERSION, "scheduler-verify"))
+        verifier_log = getLogger(__name__)
+        verifier_log.info("%s", start_record(cfg.VERSION, "scheduler-verify"))
         updater = ApplicationUpdater(root)
         if cfg.VERSION != version or updater._head() != sha or updater._read_release_version() != version:
             return False
@@ -107,6 +108,16 @@ def verify_installed(root: Path, sha: str, version: str, *, require_hub: bool = 
         from libs.app.hub.runtime import hub_runtime
         if require_hub and cfg.HUB_ENABLED and not hub_runtime.refresh_status().ready:
             return False
+        from libs.app.scheduled_runtime import prepare_verified_staged_runtime
+
+        if require_hub:
+            try:
+                if prepare_verified_staged_runtime(root):
+                    verifier_log.info("scheduler verify result=ok phase=staged-runtime")
+                    return True
+            except (OSError, RuntimeError, ValueError):
+                verifier_log.warning("scheduler verify failed phase=staged-runtime")
+                return False
         # A previous-version scheduler verifies the freshly installed code in
         # this process. Persist before it clears its interrupted-install marker.
         pending = load_pending()
@@ -116,6 +127,7 @@ def verify_installed(root: Path, sha: str, version: str, *, require_hub: bool = 
                 mark(sha)
             except (OSError, SchedulerStateError):
                 log.warning("scheduler post-update hub request error code=write-failed")
+        verifier_log.info("scheduler verify result=ok phase=installed-runtime")
         return True
     except Exception:
         return False

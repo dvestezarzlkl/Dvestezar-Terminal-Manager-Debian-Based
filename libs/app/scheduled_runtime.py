@@ -7,7 +7,10 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
+
+from libs.JBLibs.managed_fs import ManagedFsError, ensure_managed_file, snapshot_managed_path
 
 from libs.app.process_utils import run_bounded
 from libs.app.runtime_lock import touch_runtime_operation
@@ -15,6 +18,90 @@ from libs.app.runtime_lock import touch_runtime_operation
 
 class ScheduledRuntimeError(RuntimeError):
     """The staged runtime could not be prepared, activated or restored."""
+
+
+def _stable_interpreter(root: Path) -> Path:
+    """Resolve the running executable independently of the venv launch path."""
+    binary = Path("/proc/self/exe").resolve(strict=True)
+    live = root / "venv310"
+    meta = binary.stat()
+    if (
+        not stat.S_ISREG(meta.st_mode) or meta.st_uid != 0 or meta.st_mode & 0o022
+        or not os.access(binary, os.X_OK)
+        or binary.is_relative_to(live.resolve()) or binary.is_relative_to(root / ".git")
+    ):
+        raise ScheduledRuntimeError("Running Python is not a trusted external interpreter.")
+    return binary
+
+
+def prepare_verified_staged_runtime(checkout: Path) -> bool:
+    """Normalize our detached staging venv before a previous updater activates it.
+
+    A running 2.26.14 updater launches this verifier with the candidate venv
+    before swapping its live symlink. Python may have created that venv using
+    an executable path through the old live venv. Fix only the owned staging
+    directory. An ordinary installed verification does not take this path.
+    """
+    area = checkout.parent
+    git_dir = area.parent
+    venv = area / "venv"
+    bin_dir = venv / "bin"
+    if (
+        checkout.name != "checkout" or git_dir.name != ".git"
+        or not area.name.startswith("sysapps-runtime-") or Path(sys.prefix) != venv
+        or Path(sys.executable) != bin_dir / "python"
+    ):
+        return False
+
+    for directory in (git_dir.parent, git_dir, area, checkout, venv, bin_dir):
+        meta = directory.lstat()
+        if not stat.S_ISDIR(meta.st_mode) or meta.st_uid != 0 or meta.st_mode & 0o022:
+            raise ScheduledRuntimeError("Unsafe staged runtime directory.")
+
+    binary = _stable_interpreter(git_dir.parent)
+    config_path = venv / "pyvenv.cfg"
+    config = snapshot_managed_path(config_path, max_file_bytes=4096)
+    if config.kind != "file" or config.uid != 0 or config.mode & 0o022:
+        raise ScheduledRuntimeError("Unsafe staged Python configuration.")
+    content = config.data.decode("utf-8").splitlines()
+    home_lines = [index for index, line in enumerate(content) if line.partition("=")[0].strip() == "home"]
+    if len(home_lines) != 1:
+        raise ScheduledRuntimeError("Staged Python configuration has no unique home.")
+
+    launchers = (bin_dir / "python", bin_dir / "python3", bin_dir / f"python{sys.version_info.major}.{sys.version_info.minor}")
+    for launcher in launchers:
+        meta = launcher.lstat()
+        if not stat.S_ISLNK(meta.st_mode) or meta.st_uid != 0 or launcher.resolve(strict=True) != binary:
+            raise ScheduledRuntimeError("Staged Python launcher does not use the running interpreter.")
+
+    # Older ensurepip invocations only install pip3 and pip3.N. Setup uses pip.
+    pip = bin_dir / "pip"
+    pip3 = bin_dir / "pip3"
+    pip_executable = pip if os.path.lexists(pip) else pip3
+    if pip_executable.is_symlink() and pip_executable == pip and pip.readlink() == Path("pip3"):
+        pip_executable = pip3
+    meta = pip_executable.lstat()
+    if not stat.S_ISREG(meta.st_mode) or meta.st_uid != 0 or meta.st_mode & 0o022 or not os.access(pip_executable, os.X_OK):
+        raise ScheduledRuntimeError("Unsafe staged pip launcher.")
+
+    for launcher in launchers:
+        if launcher.readlink() != binary:
+            launcher.unlink()
+            launcher.symlink_to(binary)
+    home_index = home_lines[0]
+    home = f"home = {binary.parent}"
+    if content[home_index] != home:
+        content[home_index] = home
+        try:
+            ensure_managed_file(
+                config_path, ("\n".join(content) + "\n").encode("utf-8"),
+                mode=config.mode, uid=0, max_file_bytes=4096,
+            )
+        except ManagedFsError as exc:
+            raise ScheduledRuntimeError("Cannot write staged Python configuration.") from exc
+    if not os.path.lexists(pip):
+        pip.symlink_to(pip3.name)
+    return True
 
 
 class ScheduledRuntime:
@@ -72,8 +159,9 @@ class ScheduledRuntime:
         # managed unit/bootstrap source and all gitlinks were checked unchanged.
         if not shutil.which("7z") or not shutil.which("mount.cifs") or not self._run("node", "-v"):
             raise ScheduledRuntimeError("Existing setup prerequisites are unavailable.")
-        self._require(str(self.live / "bin/python"), "-m", "venv", "--without-pip", str(self.venv))
-        if not self._run(str(self.python), "-m", "ensurepip", "--upgrade"):
+        binary = _stable_interpreter(self.root)
+        self._require(str(binary), "-m", "venv", "--without-pip", str(self.venv))
+        if not self._run(str(self.python), "-m", "ensurepip", "--upgrade", "--default-pip"):
             # Some distribution interpreters omit ensurepip. Reuse the exact
             # installed pip version to seed the new interpreter without
             # copying the original site-packages or installing into it.

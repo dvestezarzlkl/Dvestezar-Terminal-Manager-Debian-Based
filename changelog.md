@@ -1,5 +1,9 @@
 # Changelog
 
+## Nevydané
+
+- Automatická změna závislostí připraví venv s interpreterem mimo přepínanou cestu. Verifier umí ještě před aktivací opravit oddělený venv připravený starším updaterem a log rozliší přípravu, ověření instalace a fázi případného selhání (#3843).
+
 ## v2.26.16
 
 - Po ověřené aktualizaci se Hub v režimu timer synchronizuje mimo běžný interval. Při chybě se požadavek zachová pro opakování (#3843).
