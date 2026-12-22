@@ -48,6 +48,12 @@ class InstallationUsage:
         row = self.registration.observed
         return row.web_count if self.registration.state == "registered" and row is not None else None
 
+    @property
+    def fpm_ispconfig_webs(self) -> int | None:
+        """Count sites only when the registration was checked against the selected FPM unit."""
+        return (self.ispconfig_webs
+                if self.registration.for_field("php_fpm_init_script").state == "registered" else None)
+
     def summary(self) -> dict[str, Any]:
         row = self.registration.observed
         return {

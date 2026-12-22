@@ -6,6 +6,7 @@ import json
 import subprocess
 import tempfile
 from datetime import datetime
+from pathlib import Path
 from collections.abc import Callable, Iterable
 from typing import Any, Optional
 
@@ -16,8 +17,10 @@ from libs.JBLibs.c_menu import (
     c_menu_title_label,
     onSelReturn,
 )
+from libs.JBLibs.managed_fs import ManagedFsError
 from libs.JBLibs.input import anyKey, confirm, select, select_check, select_item
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
+from libs.app.menu_file_editor import edit_with_backup, terminal_editor
 from libs.app.php_manager.apt_review import (
     AptTransaction, apply_reviewed_transaction, cached_upgrade_pins, read_apt_series, review_module_changes, review_upgrade,
 )
@@ -33,6 +36,7 @@ from libs.app.php_manager.ispconfig_export import (
     render_export_yaml,
 )
 from libs.app.php_manager.installation_usage import InstallationUsage, read_installation_usage, usage_inventory
+from libs.app.php_manager.ini_editor import observed_ini, verify_loaded_ini
 from libs.app.php_manager.planning import DependencyPlanError, build_dependency_plan
 from libs.app.php_manager.template import (
     TemplateValidationError,
@@ -289,6 +293,38 @@ class _SourceBuildMenu(_ExtensionDraftMenu):
         ))
 
 
+_SAPI_REGISTRATION_FIELDS = {
+    "cli": "php_cli_binary",
+    "cgi": "php_fastcgi_binary",
+    "fpm": "php_fpm_init_script",
+}
+
+
+def _sapi_usage_rows(sapi: str, usage: InstallationUsage) -> tuple[tuple[str, str], ...]:
+    """Describe only the evidence collected for the selected installation and mode."""
+    match = usage.registration.for_field(_SAPI_REGISTRATION_FIELDS[sapi])
+    if usage.ispconfig_state == "confirmed-absent":
+        registration = TXT_PHP_ISPCONFIG_NOT_PRESENT
+    elif match.state == "not_registered":
+        registration = TXT_PHP_ISPCONFIG_NOT_REGISTERED
+    elif match.state == "registered" and match.observed is not None:
+        row = match.observed
+        registration = f"#{row.record_id}" if row.active else f"#{row.record_id} ({TXT_PHP_DISABLED})"
+    else:
+        registration = TXT_PHP_NOT_VERIFIED
+    ispconfig = ("ISPConfig", registration)
+    if sapi == "fpm":
+        webs = usage.fpm_ispconfig_webs
+        return (
+            ispconfig,
+            (TXT_PHP_SAPI_ISPCONFIG_WEBS, TXT_PHP_NOT_VERIFIED if webs is None else str(webs)),
+            (TXT_PHP_SAPI_APACHE_VHOSTS,
+             TXT_PHP_NOT_VERIFIED if usage.apache_vhosts is None else str(usage.apache_vhosts)),
+        )
+    usage_label = TXT_PHP_SAPI_CLI_JOBS if sapi == "cli" else TXT_PHP_SAPI_CGI_USAGE
+    return (ispconfig, (usage_label, TXT_PHP_NOT_VERIFIED))
+
+
 class _SapiMenu(c_menu):
     """Display the observed paths for one SAPI of a PHP series."""
 
@@ -299,11 +335,45 @@ class _SapiMenu(c_menu):
     def onEnterMenu(self) -> None:
         self.usage: InstallationUsage = self._runSelItem.data
         view = self.usage.installation
-        self.title = f"PHP {view.series} / {self.sapi.upper()}"
+        self.title = c_menu_block_items([
+            (f"PHP {view.series} / {self.sapi.upper()}", "c"),
+            *_sapi_usage_rows(self.sapi, self.usage),
+        ])
         self.menu = [
             c_menu_item(row["binary"], atRight=row.get("version") or row.get("status", "unknown"))
             for row in view.binaries if row.get("sapi") == self.sapi
         ]
+
+        self.ini = observed_ini(view, self.sapi)
+        if self.ini is None:
+            self.menu.append(c_menu_item(TXT_PHP_INI_UNVERIFIED))
+        else:
+            self.menu.append(c_menu_item(TXT_PHP_EDIT_INI, "i", self._edit_ini,
+                                         atRight=str(self.ini.config)))
+
+    def _edit_ini(self, item: c_menu_item) -> onSelReturn:
+        target = self.ini
+        view = self.usage.installation
+        if target is None or not verify_loaded_ini(view, self.sapi, target):
+            return onSelReturn(err=TXT_PHP_INI_UNVERIFIED)
+        editor = terminal_editor()
+        if editor is None:
+            return onSelReturn(err=TXT_PHP_EDITOR_UNAVAILABLE)
+        if not confirm(TXT_PHP_EDIT_INI_CONFIRM.format(
+            sapi=self.sapi.upper(), path=target.config, editor=editor,
+        ), make_cls=True):
+            return onSelReturn()
+        try:
+            with runtime_operation("PHP Manager php.ini editor"):
+                if not verify_loaded_ini(view, self.sapi, target):
+                    return onSelReturn(err=TXT_PHP_INI_UNVERIFIED)
+                backup, success = edit_with_backup(target.config, editor, Path("/etc/jb_sys_apps/php-ini-backups"))
+        except (OSError, ManagedFsError, ValueError):
+            return onSelReturn(err=TXT_PHP_INI_EDIT_FAILED)
+        message = TXT_PHP_INI_BACKUP.format(backup=backup)
+        if success:
+            return onSelReturn(ok=message)
+        return onSelReturn(err=f"{TXT_PHP_INI_EDIT_FAILED} {message}")
 
 
 class _CliMenu(_SapiMenu):
@@ -422,9 +492,10 @@ class _SeriesMenu(c_menu):
             observed = [row for row in binaries if row.get("sapi") == sapi]
             fpm_services, fpm_pools = (services, pools) if sapi == "fpm" else ([], [])
             if observed or fpm_services or fpm_pools:
+                summary = " · ".join(f"{key}: {value}" for key, value in _sapi_usage_rows(sapi, usage))
                 self.menu.append(c_menu_item(
                     sapi.upper(), choice, self._sapi_menus[sapi],
-                    data=usage, atRight=TXT_PHP_OBSERVED,
+                    data=usage, atRight=summary,
                 ))
             else:
                 self.menu.append(c_menu_item(sapi.upper(), atRight=TXT_PHP_NOT_OBSERVED))
@@ -494,7 +565,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.6.1"
+    _VERSION_: str = "0.6.2"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 

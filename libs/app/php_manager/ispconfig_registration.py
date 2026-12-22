@@ -137,6 +137,11 @@ class RegistrationMatch:
     state: str
     observed: Registration | None = None
     why: str = ""
+    checked_fields: frozenset[str] = frozenset()
+
+    def for_field(self, field: str) -> "RegistrationMatch":
+        """Return a conclusive registration result only for a checked local field."""
+        return self if field in self.checked_fields else RegistrationMatch("unverified")
 
     @property
     def status(self) -> str:
@@ -163,7 +168,7 @@ def match_registration(values: dict[str, str], records: tuple[Registration, ...]
         or (cgi and _path(row.values["php_fastcgi_binary"]) == cgi)
     ]
     if not candidates:
-        return RegistrationMatch("not_registered")
+        return RegistrationMatch("not_registered", checked_fields=frozenset(values))
     if len(candidates) != 1:
         return RegistrationMatch("unverified", why="Multiple registrations")
     row = candidates[0]
@@ -177,7 +182,7 @@ def match_registration(values: dict[str, str], records: tuple[Registration, ...]
         normalised = _unit(actual) if field == "php_fpm_init_script" else _path(actual)
         if normalised != expected:
             return RegistrationMatch("unverified", row, f"Record #{row.record_id}, values differ")
-    return RegistrationMatch("registered", row)
+    return RegistrationMatch("registered", row, checked_fields=frozenset(values))
 
 
 def registration_status(values: dict[str, str], records: tuple[Registration, ...] | None) -> str:

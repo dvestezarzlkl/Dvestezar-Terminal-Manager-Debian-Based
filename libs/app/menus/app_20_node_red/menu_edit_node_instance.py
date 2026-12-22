@@ -11,6 +11,7 @@ from libs.app.c_cfg import cfg_data
 from libs.app.remove_instance import remove_node_instance
 from libs.app.backup import backup_node_instance_for,checkBackups
 from libs.app.c_service_node import c_service_node
+from libs.app.menu_service_controls import view_live_service_log, view_service_status
 from libs.app.instanceHelper import instanceCheck,copyKeyToUser,instanceVersion
 from libs.app.install_instance import updateSettingsFileForUser
 from .menu_data_classes import menu_data
@@ -227,8 +228,7 @@ class menuEdit_edit_nodeInstance(nd_menu):
         """
         Show node service status for selected system user
         """
-        print(os.popen(f'sudo systemctl status {self.cfg.service.fullName}').read())
-        anyKey()
+        return view_service_status(self.cfg.service, error=TXT_MENU_INSTN_SERVICE_VIEW_ERROR, sudo=True)
     
     def backup_node_instance(self,selItem:c_menu_item) -> onSelReturn:
         """
@@ -494,6 +494,6 @@ class menuEdit_edit_nodeInstance(nd_menu):
         """
         Show node service log for selected system user
         """
-        cmd=f'sudo journalctl -f -u {self.cfg.service.fullName} -n 50'
-        os.system(cmd)
-        anyKey()
+        return view_live_service_log(
+            self.cfg.service, error=TXT_MENU_INSTN_SERVICE_VIEW_ERROR, exit_hint=TXT_MENU_INSTN_LOG_EXIT, sudo=True,
+        )

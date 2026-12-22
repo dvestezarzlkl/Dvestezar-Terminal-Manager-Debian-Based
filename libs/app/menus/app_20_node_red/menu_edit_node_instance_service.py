@@ -10,7 +10,7 @@ from libs.app.c_cfg import cfg_data
 from libs.app.c_service_node import c_service_node
 from libs.app.instanceHelper import instanceVersion
 from libs.JBLibs.systemdService import ServiceAction, run_service_action
-from libs.app.menu_service_controls import service_items
+from libs.app.menu_service_controls import service_items, view_live_service_log, view_service_status
 from .nd_menu import nd_menu
 
 from libs.JBLibs.helper import getLogger
@@ -75,8 +75,7 @@ class menuEdit_edit_nodeInstance_service(nd_menu):
         """
         Show node service status for selected system user
         """
-        print(os.popen(f'sudo systemctl status {self.cfg.service.fullName}').read())
-        anyKey()
+        return view_service_status(self.cfg.service, error=TXT_MENU_INSTN_SERVICE_VIEW_ERROR, sudo=True)
     
     
     def service_start(self,selItem:c_menu_item) -> onSelReturn:
@@ -194,7 +193,6 @@ class menuEdit_edit_nodeInstance_service(nd_menu):
         """
         Show node service log for selected system user
         """
-        cmd=f'sudo journalctl -f -u {self.cfg.service.fullName} -n 50'
-        os.system(cmd)
-        print()
-        anyKey()
+        return view_live_service_log(
+            self.cfg.service, error=TXT_MENU_INSTN_SERVICE_VIEW_ERROR, exit_hint=TXT_MENU_INSTN_LOG_EXIT, sudo=True,
+        )

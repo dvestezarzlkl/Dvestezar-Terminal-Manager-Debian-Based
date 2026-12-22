@@ -27,7 +27,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.6.1")
+        self.assertEqual(php_menu.menu._VERSION_, "0.6.2")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -61,8 +61,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         fpm = sections["f"]
         fpm.onSelect._runSelItem = fpm
         fpm.onSelect.onEnterMenu()
-        service_item = fpm.onSelect.menu[0]
-        self.assertEqual(service_item.choice, "mng")
+        service_item = next(item for item in fpm.onSelect.menu if item.choice == "mng")
         self.assertEqual(service_item.data[1], "php8.2-fpm.service")
         update = sections["u"]
         update.onSelect._runSelItem = update
@@ -87,6 +86,105 @@ class PHPManagerMenuTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["ispconfig"]["state"], "confirmed-absent")
         finally:
             path.unlink()
+
+    @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
+    def test_sapi_usage_distinguishes_same_series_and_requires_matching_fields(self):
+        from libs.JBLibs.c_menu import c_menu_item
+        from libs.app.menus.app_45_php_manager import menu as pm
+        from libs.app.php_manager.installation_usage import InstallationUsage, InstallationView
+        from libs.app.php_manager.ispconfig_registration import Registration, RegistrationMatch
+
+        def open_series(version, managed, record, webs, apache, fields):
+            view = InstallationView(
+                "8.2", (version,),
+                [{"sapi": "cli", "binary": "/usr/bin/php8.2", "version": version},
+                 {"sapi": "fpm", "binary": "/usr/sbin/php-fpm8.2", "version": version}],
+                [], [], managed=managed,
+            )
+            registration = Registration(record, True, {}, server_id=1, web_count=webs)
+            usage = InstallationUsage(view, "confirmed-present",
+                                      RegistrationMatch("registered", registration, checked_fields=frozenset(fields)), apache)
+            series = pm._SeriesMenu(lambda: None)
+            series._runSelItem = c_menu_item("PHP", data=usage)
+            series.onEnterMenu()
+            fpm = next(item for item in series.menu if item.choice == "f")
+            cli = next(item for item in series.menu if item.choice == "c")
+            return fpm, cli
+
+        known = ("php_cli_binary", "php_fpm_init_script")
+        apt, apt_cli = open_series("8.2.30", False, 9, 0, None, known)
+        managed, managed_cli = open_series("8.2.37", True, 13, 1, 0, known)
+        partial, _ = open_series("8.2.37", True, 13, 1, 2, ("php_cli_binary",))
+        self.assertIn("ISPConfig: #9", apt.atRight)
+        self.assertIn(f"{pm.TXT_PHP_SAPI_ISPCONFIG_WEBS}: 0", apt.atRight)
+        self.assertIn(f"{pm.TXT_PHP_SAPI_APACHE_VHOSTS}: {pm.TXT_PHP_NOT_VERIFIED}", apt.atRight)
+        self.assertIn("ISPConfig: #13", managed.atRight)
+        self.assertIn(f"{pm.TXT_PHP_SAPI_ISPCONFIG_WEBS}: 1", managed.atRight)
+        self.assertIn(f"{pm.TXT_PHP_SAPI_APACHE_VHOSTS}: 0", managed.atRight)
+        self.assertIn(f"{pm.TXT_PHP_SAPI_ISPCONFIG_WEBS}: {pm.TXT_PHP_NOT_VERIFIED}", partial.atRight)
+        self.assertIn(f"{pm.TXT_PHP_SAPI_APACHE_VHOSTS}: 2", partial.atRight)
+        for cli, record in ((apt_cli, 9), (managed_cli, 13)):
+            self.assertIn(f"ISPConfig: #{record}", cli.atRight)
+            self.assertIn(f"{pm.TXT_PHP_SAPI_CLI_JOBS}: {pm.TXT_PHP_NOT_VERIFIED}", cli.atRight)
+
+    @unittest.skipIf(os.name == "nt", "systemd runtime is POSIX-only")
+    def test_full_status_accepts_inactive_and_live_log_ctrl_c_returns(self):
+        from libs.app import menu_service_controls as controls
+
+        service = SimpleNamespace(fullName="php8.2-fpm.service")
+        with patch.object(controls, "cls"), patch.object(controls, "anyKey") as pause, patch(
+            "builtins.print",
+        ) as output, patch.object(
+            controls.subprocess, "run",
+            return_value=SimpleNamespace(returncode=3, stdout="Loaded: loaded\\nActive: inactive\\n"),
+        ) as run:
+            report = controls.view_service_status(service, error="error")
+            self.assertFalse(report.err)
+            self.assertEqual(run.call_args.args[0],
+                             ["systemctl", "--no-pager", "--full", "status", "--", service.fullName])
+            self.assertIn("Active: inactive", output.call_args.args[0])
+            pause.assert_called_once()
+        with patch.object(controls, "cls"), patch("builtins.print"), patch.object(
+            controls.subprocess, "run", side_effect=KeyboardInterrupt,
+        ) as run:
+            report = controls.view_live_service_log(service, exit_hint="Ctrl+C", error="error")
+            self.assertFalse(report.err)
+            self.assertIn("--follow", run.call_args.args[0])
+            self.assertIn("--unit=php8.2-fpm.service", run.call_args.args[0])
+
+    @unittest.skipIf(os.name == "nt", "PHP runtime is POSIX-only")
+    def test_php_ini_selects_loaded_path_and_editor_preserves_backup(self):
+        from tempfile import TemporaryDirectory
+        from libs.app import menu_file_editor as editor
+        from libs.app.php_manager.ini_editor import observed_ini
+        from libs.app.php_manager.installation_usage import InstallationView
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            cli = root / "cli/php.ini"
+            fpm = root / "fpm/php.ini"
+            view = InstallationView("8.2", ("8.2.37",), [
+                {"sapi": sapi, "status": "observed", "binary": binary,
+                 "ini": {"Loaded Configuration File": str(ini)}}
+                for sapi, binary, ini in (("cli", "/usr/bin/php8.2", cli), ("fpm", "/usr/sbin/php-fpm8.2", fpm))
+            ], [], [])
+            self.assertEqual(observed_ini(view, "cli").config, cli)
+            self.assertEqual(observed_ini(view, "fpm").config, fpm)
+            self.assertIsNone(observed_ini(view, "cgi"))
+
+            with patch.object(editor.shutil, "which", side_effect=[None, None, "/usr/bin/vi"]) as which:
+                self.assertEqual(editor.terminal_editor(), "/usr/bin/vi")
+                self.assertEqual([call.args[0] for call in which.call_args_list], ["mcedit", "nano", "vi"])
+            fpm.parent.mkdir()
+            fpm.write_text("memory_limit=32M", encoding="utf-8")
+            fake = root / "test-editor"
+            fake.write_text('#!/bin/sh\nprintf "memory_limit=64M" > "$1"\n', encoding="utf-8")
+            fake.chmod(0o700)
+            backup, ok = editor.edit_with_backup(fpm, str(fake), root / "history")
+            self.assertTrue(ok)
+            self.assertEqual(fpm.read_text(), "memory_limit=64M")
+            self.assertEqual(backup.read_text(), "memory_limit=32M")
+            self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
 
     @unittest.skipIf(os.name == "nt", "systemd runtime is POSIX-only")
     def test_verify_packaged_fpm_uses_binary_name_distinct_from_package_name(self):
@@ -140,7 +238,7 @@ class PHPManagerMenuTests(unittest.TestCase):
 
         subject = fpm_menu.FpmServiceMenu()
         subject.unit = "php8.2-fpm.service"
-        subject.usage = SimpleNamespace(ispconfig_webs=1, apache_vhosts=None)
+        subject.usage = SimpleNamespace(fpm_ispconfig_webs=1, apache_vhosts=None)
         service = SimpleNamespace(
             fullName=subject.unit,
             enabled=lambda status: True,

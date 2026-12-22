@@ -138,3 +138,6 @@ TXT_MENU_NDUSR_pwd = "Změnit heslo"
 TXT_MENU_NDUSR_del = "Smazat uživatele Node-Red"
 TXT_MENU_NDUSR_del_q = "Opravdu smazat tohoto uživatele Node-Red?"
 TXT_MENU_NDUSR_del_err = "Nelze smazat jediného uživatele. Nejprve přidejte nového uživatele."
+
+TXT_MENU_INSTN_SERVICE_VIEW_ERROR = "Stav nebo protokol služby se nepodařilo načíst."
+TXT_MENU_INSTN_LOG_EXIT = "Ctrl+C pro návrat do menu."

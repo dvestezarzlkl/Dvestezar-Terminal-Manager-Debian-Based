@@ -8,7 +8,9 @@ from libs.JBLibs.helper import loadLng
 from libs.JBLibs.input import anyKey, confirm
 from libs.JBLibs.systemdService import ServiceAction, available_service_actions, run_service_action
 from libs.JBLibs.term import cls, en_color, text_color
-from libs.app.menu_service_controls import reload_service, service_items, service_journal
+from libs.app.menu_service_controls import (
+    reload_service, service_items, service_journal, view_live_service_log, view_service_status,
+)
 from libs.app.php_manager.fpm_service import VerifiedFpm, verify_fpm
 from libs.app.php_manager.installation_usage import InstallationUsage
 from libs.app.runtime_lock import runtime_operation
@@ -55,8 +57,10 @@ class FpmServiceMenu(c_menu):
         title.append((TXT_PHP_START_AT_BOOT,
                       TXT_PHP_ENABLED if target.service.enabled(target.status) else TXT_PHP_DISABLED))
         self.menu = [
-            c_menu_item(TXT_PHP_STATUS, "x", self._show_status),
+            c_menu_item(TXT_PHP_FULL_SERVICE_STATUS, "x", self._show_status),
+            c_menu_item(TXT_PHP_SERVICE_CHECK_CONFIG, "k", self._check_config),
             c_menu_item(TXT_PHP_SERVICE_LOG, "l", self._show_log),
+            c_menu_item(TXT_PHP_SERVICE_LIVE_LOG, "j", self._live_log),
         ]
         if os.geteuid() != 0:
             return
@@ -78,8 +82,26 @@ class FpmServiceMenu(c_menu):
         target = self._verified()
         if target is None:
             return onSelReturn(err=TXT_PHP_SERVICE_OWNERSHIP)
-        status = target.status
-        return onSelReturn(ok=f"{self.unit}  {fpm_state(status.ActiveState)} ({status.ActiveState} / {status.SubState})")
+        return view_service_status(target.service, error=TXT_PHP_SERVICE_UNAVAILABLE)
+
+    def _check_config(self, item: c_menu_item) -> onSelReturn:
+        target = self._verified()
+        if target is None:
+            return onSelReturn(err=TXT_PHP_SERVICE_OWNERSHIP)
+        try:
+            if target.validate_config():
+                return onSelReturn(ok=TXT_PHP_SERVICE_CONFIG_OK)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return onSelReturn(err=TXT_PHP_SERVICE_CONFIG_FAILED)
+
+    def _live_log(self, item: c_menu_item) -> onSelReturn:
+        target = self._verified()
+        if target is None:
+            return onSelReturn(err=TXT_PHP_SERVICE_OWNERSHIP)
+        return view_live_service_log(
+            target.service, exit_hint=TXT_PHP_SERVICE_LOG_EXIT, error=TXT_PHP_SERVICE_LOG_ERROR,
+        )
 
     def _show_log(self, item: c_menu_item) -> onSelReturn:
         target = self._verified()
@@ -117,7 +139,7 @@ class FpmServiceMenu(c_menu):
         notes = [f"{TXT_PHP_FPM_SERVICE}  {self.unit}", f"{TXT_PHP_ORIGIN}  {self._origin(target)}"]
         if action in (None, ServiceAction.START, ServiceAction.STOP, ServiceAction.RESTART):
             notes.extend((
-                f"{TXT_PHP_ISPCONFIG_WEB_COUNT}  {self._count(self.usage.ispconfig_webs)}",
+                f"{TXT_PHP_ISPCONFIG_WEB_COUNT}  {self._count(self.usage.fpm_ispconfig_webs)}",
                 f"{TXT_PHP_APACHE_VHOST_COUNT}  {self._count(self.usage.apache_vhosts)}",
                 TXT_PHP_SERVICE_IMPACT,
             ))

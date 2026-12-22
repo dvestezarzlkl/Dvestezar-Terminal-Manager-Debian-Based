@@ -78,7 +78,11 @@ registration and counts unique website IDs assigned to that server and
 `server_php_id`. The Apache count independently describes enabled virtual
 hosts with observed PHP Unix FPM routing to the selected installation's pool
 sockets. When the loaded configuration or ownership is ambiguous, the count
-is unknown. Neither count measures traffic.
+is unknown. Neither count measures traffic. The series overview displays the
+registration checked against each SAPI's observed field. The FPM row shows the
+registration's associated sites and the Apache vhosts separately. For CLI,
+the configured binary is an ISPConfig association. The number of CLI jobs
+stays unverified without a source that enumerates them.
 
 ## Extension templates and Hub
 
@@ -119,7 +123,13 @@ managed builds. The effective unit, binary and FPM configuration must match
 the installation. The confirmation shows the exact unit, its origin and
 the last observed site counts. Start, restart and supported reload test the
 selected configuration first. The menu reads back the resulting systemd
-state after the operation.
+state after the operation. Separate actions display full systemd status,
+test the FPM configuration, read recent journal entries, or follow the
+journal until Ctrl+C. Boot enablement changes only the startup policy.
+Choose **Edit php.ini** in the respective CLI, CGI or FPM view to edit its
+verified main configuration. The editor uses the first installed program
+from mcedit, nano and vi, saves an owner-only backup first, and leaves
+configuration checks and service reload as explicit operations.
 
 **ISPConfig – setup instructions** shows the fields for the selected
 installation and can save the associated YAML reference. Diagnostics

@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.18-rc.4
+
+- PHP Manager ukazuje přímo u CLI, CGI a FPM doloženou vazbu na registraci ISPConfig. U FPM uvádí zvlášť weby ISPConfigu a vhosty Apache, u CLI ponechává neznámý počet úloh neověřený (#3552, #3557).
+- Správa PHP-FPM má oddělený plný stav služby, kontrolu konfigurace, poslední záznamy a živý log s návratem Ctrl+C. Zobrazení stavu a živého journalu sdílí s Node-RED (#3557).
+- Ověřený hlavní php.ini lze upravit přímo pro zvolený režim PHP. Před otevřením editoru se uloží záloha a služba se automaticky nenačte znovu (#3557).
+
 ## v2.26.18-rc.3
 
 - PHP Manager ověřuje dpkg vlastnictví skutečného spustitelného souboru balíčkové PHP-FPM jednotky. Správa služby se správně zpřístupní pro ověřené jednotky typu php8.2-fpm se souborem php-fpm8.2 (#3557).

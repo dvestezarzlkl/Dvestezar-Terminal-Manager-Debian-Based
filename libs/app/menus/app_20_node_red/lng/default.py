@@ -227,3 +227,6 @@ TXT_NODEJS_IS_FRESH = "Node.js is up to date"
 TXT_MENU0_NPM_UPD = "Update npm for global Node.js installation"
 TXT_NODEJS_UNINSTALL = "Uninstall global Node.js"
 TXT_NODEJS_UNINSTALL_PURGE_Q = "Want to also purge global Node.js installation (remove all his files, not just the package)?"
+
+TXT_MENU_INSTN_SERVICE_VIEW_ERROR = "Could not read the service status or journal."
+TXT_MENU_INSTN_LOG_EXIT = "Press Ctrl+C to return to the menu."
