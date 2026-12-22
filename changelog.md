@@ -1,8 +1,14 @@
 # Changelog
 
+## v2.26.18-rc.1
+
+- PHP Manager ukazuje rozdíl před převzetím šablony do APT nebo vlastního buildu. APT Apply znovu ověří závislosti a vyžádá potvrzení (#3557).
+- Katalog PHP šablon umožňuje vytvoření, úpravy a atomické přejmenování vybrané šablony s kontrolou kolizí a revize (#3557).
+- Menu a JSON rozlišují registraci v ISPConfigu, přiřazené weby a vhosty Apache podle konfigurace pro konkrétní instalaci PHP. Nedoložené počty zůstávají neověřené (#3552).
+- Build workflow PHP Manageru ověřuje připnutý PHP 8.6.1 CLI/FPM s APCu 5.2.0 vedle 8.2.37 pro Ubuntu 20.04 a 24.04 (#3556).
+
 ## v2.26.17-rc.2
 
-- Build workflow PHP Manageru ověřuje připnutý PHP 8.6.1 CLI/FPM s APCu 5.2.0 vedle 8.2.37 pro Ubuntu 20.04 a 24.04 (#3556).
 - Kandidát pro ověření automatického přechodu mezi vývojovými vydáními přes systemd a okamžitého reportu do Hubu 016. Přechod ověří přípravu odděleného Python prostředí se stejnými verzemi závislostí (#3843).
 
 ## v2.26.17-rc.1

@@ -71,12 +71,14 @@ unit state remains `unknown` if that probe is unavailable. Pool reads are
 bounded and only safe metadata/ownership markers are returned; SysApps
 configuration is proposal-only and read-only in this phase.
 
-The SysApps menu lists observed PHP series and their CLI, CGI and FPM details.
-Each series has an ISPConfig field preview. Registration comparison reads
-only the selected columns for the local server from `server_php` via the local
-database socket. It reports unavailable evidence, differing values and
-multiple matches separately. It also retains inventory JSON, the dependency
-plan and the review-only export. ISPConfig owns per-website pools.
+The menu and inventory JSON expose separate views for system PHP and verified
+managed builds. ISPConfig registration is resolved from the local server's
+Additional PHP Versions records. The website count requires a confirmed
+registration and counts unique website IDs assigned to that server and
+`server_php_id`. The Apache count independently describes enabled virtual
+hosts with observed PHP Unix FPM routing to the selected installation's pool
+sockets. When the loaded configuration or ownership is ambiguous, the count
+is unknown. Neither count measures traffic.
 
 ## Extension templates and Hub
 
@@ -86,25 +88,31 @@ available repository candidate. An unversioned package such as `php-apcu`
 does not establish which SAPI loaded APCu. Check module evidence for the
 target runtime before choosing a JBCore deployment.
 
-With Hub schema 017, publish the current extension selection as a named
-template, synchronize the catalog and load an existing template into a PHP
-series. Templates contain portable extension names. Loading adds those names
-to the draft, preserving already selected modules. Preview shows dependency
-effects before Apply. Concurrent edits are protected by a catalog revision.
-Template sync only delivers the catalog to a local cache.
+With Hub schema 017, use **PHP extension templates** in the PHP Manager to
+create, edit, rename or synchronize the shared catalog. A rename selects an
+existing template and changes the name in one revision. Conflicting names
+and stale revisions are rejected. The catalog revision is read separately
+from the local cache.
+
+Loading a template into an APT or source-build draft shows the proposed
+additions, extensions already in the draft and extensions unavailable
+for that target. Confirming only adds the applicable extensions. APT Apply
+simulates the current plan, shows its dependency effects and requires
+confirmation. A source build draft selects requirements of a pinned source
+profile and shows the build dependencies and available target artifacts.
 
 The **Source build requirements** item reports runtime capabilities and ABI
 checks for a proposed build. The **Packages and extensions** menu owns the
 APT dependency simulation and package transactions.
 
-## PHP 8.2 source build
+## Pinned PHP source builds
 
-The prerelease build workflow compiles the pinned upstream PHP 8.2.37 tarball
-on Ubuntu 24.04 and Ubuntu 20.04 x86-64. It builds CLI and FPM for a side-by-side installation
-under `/opt/phpsys/php-8.2.37` with APCu 5.1.28 from the pinned upstream
-archive. The workflow tests APCu store/fetch under CLI, APCu presence under
-FPM, and an isolated FPM configuration. It retains the staged archive.
-Run `bash libs/app/php_manager/build_php82.sh OUTPUT_DIRECTORY` as an
+The prerelease workflow builds PHP 8.2.37 with APCu 5.1.28 and PHP 8.6.1
+with APCu 5.2.0 for Ubuntu 20.04 and Ubuntu 24.04 x86-64. Source pins and
+supported extensions are in `build_profiles.tsv`. Each version is staged
+under `/opt/phpsys/php-<version>` within the archive. CI verifies CLI and
+FPM versions, APCu and the FPM configuration. Run
+`bash libs/app/php_manager/build_php82.sh OUTPUT_DIRECTORY 8.6.1` as an
 unprivileged user on a matching build host with the workflow dependencies.
 
 The archive is staged output for review. Deployment on a target requires

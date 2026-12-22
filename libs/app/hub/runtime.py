@@ -34,6 +34,14 @@ log = getLogger(__name__)
 _PROVIDER_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 
 
+class PhpCatalogCacheError(RuntimeError):
+    """The Hub saved a catalog revision that the local cache could not accept."""
+
+    def __init__(self, revision: int, message: str) -> None:
+        super().__init__(message)
+        self.revision = revision
+
+
 class HubRuntime:
     def __init__(self) -> None:
         self._providers: dict[str, HubProviderRegistration] = {}
@@ -443,6 +451,7 @@ class HubRuntime:
 
     def publish_php_extension_template(
         self, template: ExtensionTemplate, *, expected_revision: int,
+        previous_name: str | None = None, create_only: bool = False,
     ) -> ExtensionCatalog:
         with hub_sync_lock():
             settings, database = self._ready_database()
@@ -453,10 +462,14 @@ class HubRuntime:
                 database.sync_core(host)
                 catalog = database.publish_php_extension_template(
                     template, expected_revision=expected_revision, machine_id=host.machine_id,
+                    previous_name=previous_name, create_only=create_only,
                 )
-                cache_catalog(catalog)
             except Exception as exc:
                 raise RuntimeError(settings.redact_error(exc)) from exc
+            try:
+                cache_catalog(catalog)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise PhpCatalogCacheError(catalog.revision, settings.redact_error(exc)) from exc
             return catalog
 
     @tracked_operation("hub.network-lists.sync")

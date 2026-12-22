@@ -9,7 +9,7 @@ import stat
 import subprocess
 import tempfile
 
-from .extension_templates import EXTENSIONS
+from .extension_templates import EXTENSIONS, TemplateAvailability
 
 
 _SERIES = re.compile(r"[1-9][0-9]?\.[0-9]{1,2}")
@@ -28,6 +28,18 @@ class AptSeries:
     @property
     def modules(self) -> tuple[str, ...]:
         return tuple(f"php{self.series}-{module}" for module in EXTENSIONS)
+
+
+    def package(self, extension: str) -> str:
+        return f"php{self.series}-{extension}"
+
+    @property
+    def unavailable(self) -> dict[str, TemplateAvailability]:
+        available = self.installed.keys() | (self.candidates.keys() & self.repositories)
+        return {
+            extension: TemplateAvailability.NO_REPOSITORY_CANDIDATE
+            for extension in EXTENSIONS if self.package(extension) not in available
+        }
 
 
 @dataclass(frozen=True)

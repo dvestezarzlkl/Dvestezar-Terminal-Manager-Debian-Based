@@ -8,6 +8,7 @@ import sys
 
 from libs.app.php_manager.catalog import collect_observed_versions, detect_platform
 from libs.app.php_manager.discovery import as_json, discover_php
+from libs.app.php_manager.installation_usage import read_installation_usage, usage_inventory
 from libs.app.php_manager.ispconfig_export import (
     ISPConfigExportBlocked,
     build_ispconfig_export,
@@ -79,7 +80,7 @@ def main(argv=None) -> int:
 
     inventory = discover_php()
     if options.json:
-        print(as_json(inventory))
+        print(as_json(usage_inventory(inventory, read_installation_usage(inventory))))
     else:
         for item in inventory["installations"]:
             state = item.get("version", item.get("error", "unknown"))

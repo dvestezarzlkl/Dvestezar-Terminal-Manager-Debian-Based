@@ -881,13 +881,14 @@ def _pool_owner(path: Path, content: str) -> tuple[str, str]:
     return "unknown", "no_explicit_owner_evidence"
 
 
-def _pool_names(content: str) -> list[str]:
-    names: list[str] = []
-    for line in content.splitlines():
-        match = re.match(r"^\s*\[([^\]]+)\]\s*$", line)
-        if match and match.group(1).strip():
-            names.append(match.group(1).strip())
-    return names or ["unknown"]
+def _pool_sections(content: str) -> tuple[tuple[str, str], ...]:
+    headers = list(re.finditer(r"(?m)^[ \t]*\[([^\]\r\n]+)\][ \t]*\r?$", content))
+    if not headers:
+        return (("unknown", content),)
+    return tuple(
+        (header[1].strip(), content[header.end():headers[index + 1].start() if index + 1 < len(headers) else len(content)])
+        for index, header in enumerate(headers)
+    )
 
 
 def _pool_listen_endpoint(content: str) -> dict[str, str]:
@@ -996,7 +997,7 @@ def discover_fpm_pools(
             if not root.is_dir():
                 continue
             for config in root.rglob("*.conf"):
-                if config.parent.name != "pool.d" or not config.is_file():
+                if config.parent.name not in {"pool.d", "php-fpm.d"} or not config.is_file():
                     continue
                 canonical = _canonical(config)
                 try:
@@ -1014,7 +1015,9 @@ def discover_fpm_pools(
                     if match:
                         version = parent.name
                         break
-                for name in _pool_names(content):
+                for name, section in _pool_sections(content):
+                    if name.lower() == "global":
+                        continue
                     key = (canonical, name)
                     if key in seen:
                         continue
@@ -1042,7 +1045,7 @@ def discover_fpm_pools(
                         "management_owner": owner,
                         "ownership_evidence": owner_reason,
                         "ispconfig_usage": ispconfig_usage,
-                        "listen": _pool_listen_endpoint(content),
+                        "listen": _pool_listen_endpoint(section) if read_error is None else {},
                         "configuration_read": {
                             "mode": "bounded_metadata_only",
                             "max_bytes": MAX_POOL_CONFIG_BYTES,

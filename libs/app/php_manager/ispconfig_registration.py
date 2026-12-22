@@ -23,6 +23,8 @@ class Registration:
     record_id: int
     active: bool
     values: dict[str, str]
+    server_id: int | None = None
+    web_count: int | None = None
 
 
 def read_registrations() -> tuple[Registration, ...] | None:
@@ -34,28 +36,46 @@ def read_registrations() -> tuple[Registration, ...] | None:
         if len(data) > 65_536 or len(matches) != 1 or int(matches[0]) < 1:
             return None
         client = next(path for path in ("/usr/bin/mariadb", "/usr/bin/mysql") if Path(path).is_file())
-        query = (
-            "START TRANSACTION READ ONLY; "
-            f"SELECT server_php_id, active, {', '.join(_FIELDS)} FROM server_php "
-            f"WHERE server_id = {int(matches[0])} ORDER BY server_php_id LIMIT 1001; ROLLBACK;"
+        server_id = int(matches[0])
+        usage_columns = (
+            ", (SELECT COUNT(DISTINCT web_domain.domain_id) FROM web_domain "
+            "WHERE web_domain.server_id = server_php.server_id "
+            "AND web_domain.server_php_id = server_php.server_php_id "
+            "AND web_domain.type IN ('vhost', 'vhostsubdomain', 'vhostalias'))"
         )
-        result = subprocess.run(
-            [client, "--no-defaults", "--protocol=socket", "--batch", "--skip-column-names",
-             "--connect-timeout=3", "--user=root", "--database=dbispconfig", "--execute", query],
-            env={"PATH": os.defpath, "LANG": "C.UTF-8"}, capture_output=True,
-            text=True, timeout=5, check=True,
-        )
-        rows = list(csv.reader(io.StringIO(result.stdout), delimiter="\t", quoting=csv.QUOTE_NONE))
+
+        def fetch(extra: str) -> list[list[str]]:
+            query = (
+                "START TRANSACTION READ ONLY; "
+                f"SELECT server_php_id, active, {', '.join(_FIELDS)}{extra} FROM server_php "
+                f"WHERE server_id = {server_id} ORDER BY server_php_id LIMIT 1001; ROLLBACK;"
+            )
+            result = subprocess.run(
+                [client, "--no-defaults", "--protocol=socket", "--batch", "--skip-column-names",
+                 "--connect-timeout=3", "--user=root", "--database=dbispconfig", "--execute", query],
+                env={"PATH": os.defpath, "LANG": "C.UTF-8"}, capture_output=True,
+                text=True, timeout=5, check=True,
+            )
+            return list(csv.reader(io.StringIO(result.stdout), delimiter="\t", quoting=csv.QUOTE_NONE))
+
+        try:
+            rows = fetch(usage_columns)
+        except subprocess.CalledProcessError:
+            # Older schemas or narrower read grants may still expose registrations.
+            rows = fetch("")
         if len(rows) > 1000:
             return None
         records = []
+        end = 2 + len(_FIELDS)
         for row in rows:
-            if len(row) != 2 + len(_FIELDS) or row[1] not in ("y", "n"):
+            if len(row) not in (end, end + 1) or row[1] not in ("y", "n"):
                 return None
             record_id = int(row[0])
-            if record_id <= 0:
+            count = int(row[end]) if len(row) > end else None
+            if record_id <= 0 or (count is not None and count < 0):
                 return None
-            records.append(Registration(record_id, row[1] == "y", dict(zip(_FIELDS, row[2:]))))
+            records.append(Registration(record_id, row[1] == "y", dict(zip(_FIELDS, row[2:end])),
+                                        server_id, count))
         return tuple(records)
     except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
         return None
@@ -112,15 +132,30 @@ def field_values(binaries: list[dict], services: list[dict], pools: list[dict]) 
     return {name: value for name, value in values.items() if value}
 
 
-def registration_status(values: dict[str, str], records: tuple[Registration, ...] | None) -> str:
+@dataclass(frozen=True)
+class RegistrationMatch:
+    state: str
+    observed: Registration | None = None
+    why: str = ""
+
+    @property
+    def status(self) -> str:
+        if self.state == "not_registered":
+            return "Not registered"
+        if self.state == "registered" and self.observed is not None:
+            return f"{'Registered' if self.observed.active else 'Disabled'} #{self.observed.record_id}"
+        return self.why or "Registration not verified"
+
+
+def match_registration(values: dict[str, str], records: tuple[Registration, ...] | None) -> RegistrationMatch:
     """Distinguish a confirmed match, a conflict and missing evidence."""
     if records is None:
-        return "Registration not verified"
+        return RegistrationMatch("unverified")
     expected_unit = values.get("php_fpm_init_script", "")
     cli = values.get("php_cli_binary", "")
     cgi = values.get("php_fastcgi_binary", "")
     if not (expected_unit or cli or cgi):
-        return "Registration not verified"
+        return RegistrationMatch("unverified")
     candidates = [
         row for row in records
         if (expected_unit and _unit(row.values["php_fpm_init_script"]) == expected_unit)
@@ -128,18 +163,23 @@ def registration_status(values: dict[str, str], records: tuple[Registration, ...
         or (cgi and _path(row.values["php_fastcgi_binary"]) == cgi)
     ]
     if not candidates:
-        return "Not registered"
+        return RegistrationMatch("not_registered")
     if len(candidates) != 1:
-        return "Multiple registrations"
+        return RegistrationMatch("unverified", why="Multiple registrations")
     row = candidates[0]
     required = _FPM_FIELDS if expected_unit else (
         ("php_fastcgi_binary", "php_fastcgi_ini_dir") if cgi else ("php_cli_binary",)
     )
     if any(field not in values for field in required):
-        return f"Record #{row.record_id}, fields not verified"
+        return RegistrationMatch("unverified", row, f"Record #{row.record_id}, fields not verified")
     for field, expected in values.items():
         actual = row.values[field]
         normalised = _unit(actual) if field == "php_fpm_init_script" else _path(actual)
         if normalised != expected:
-            return f"Record #{row.record_id}, values differ"
-    return f"{'Registered' if row.active else 'Disabled'} #{row.record_id}"
+            return RegistrationMatch("unverified", row, f"Record #{row.record_id}, values differ")
+    return RegistrationMatch("registered", row)
+
+
+def registration_status(values: dict[str, str], records: tuple[Registration, ...] | None) -> str:
+    """Format the result of the reusable read-only registration match."""
+    return match_registration(values, records).status

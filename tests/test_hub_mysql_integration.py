@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import os
 import unittest
 from unittest.mock import patch
@@ -54,7 +56,7 @@ from libs.app.hub.policy_decisions import (
 )
 from libs.app.hub.schema import HubSchemaManager, table_identifier
 from libs.app.hub.settings import HubSettings
-from libs.app.php_manager.extension_templates import ExtensionTemplate
+from libs.app.php_manager.extension_templates import ExtensionTemplate, cache_catalog, load_catalog
 
 
 @unittest.skipUnless(
@@ -116,6 +118,34 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 ExtensionTemplate("WebDebug", ("xdebug",)), expected_revision=0, machine_id=host.machine_id,
             )
         self.assertEqual(self.database.sync_provider(host.machine_id, catalog_snapshot(0)).remote_updates, (published,))
+
+
+        other = ExtensionTemplate("Other", ("apcu",))
+        self.database.publish_php_extension_template(
+            other, expected_revision=1, machine_id=host.machine_id, create_only=True,
+        )
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            self.database.publish_php_extension_template(
+                other, expected_revision=2, machine_id=host.machine_id, previous_name=template.name,
+            )
+        renamed = ExtensionTemplate("WebTesting", template.extensions)
+        result = self.database.publish_php_extension_template(
+            renamed, expected_revision=2, machine_id=host.machine_id, previous_name=template.name,
+        )
+        self.assertEqual(result.revision, 3)
+        self.assertEqual(result.templates, (other, renamed))
+        with self.assertRaisesRegex(ValueError, "revision conflict"):
+            self.database.publish_php_extension_template(
+                renamed, expected_revision=2, machine_id=host.machine_id, previous_name=template.name,
+            )
+        update, = self.database.sync_provider(
+            host.machine_id, catalog_snapshot(2),
+        ).remote_updates
+        self.assertEqual(update, result)
+        with TemporaryDirectory() as directory:
+            cache = Path(directory) / "templates.json"
+            cache_catalog(update, cache)
+            self.assertEqual(load_catalog(cache), result)
 
     @staticmethod
     def _historical_schema(settings: HubSettings, version: int) -> HubSchemaManager:

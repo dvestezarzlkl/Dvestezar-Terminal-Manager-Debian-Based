@@ -1,6 +1,8 @@
 """Version-independent PHP package templates shared through SysApps Hub."""
 
+from collections.abc import Mapping, Set
 from dataclasses import dataclass
+from enum import Enum
 import json
 from pathlib import Path
 import re
@@ -42,6 +44,55 @@ class ExtensionCatalog:
             raise ValueError("Invalid PHP extension catalog revision.")
         if len(names) > 128 or tuple(sorted(set(names))) != names:
             raise ValueError("Invalid PHP extension template catalog.")
+
+
+
+class TemplateAvailability(str, Enum):
+    NO_REPOSITORY_CANDIDATE = "no_repository_candidate"
+    NOT_IN_BUILD_PROFILE = "not_in_build_profile"
+
+
+@dataclass(frozen=True)
+class TemplatePreview:
+    """Portable draft additions, unchanged selections and unavailable options."""
+
+    added: tuple[str, ...]
+    selected: tuple[str, ...]
+    unavailable: tuple[tuple[str, TemplateAvailability], ...]
+
+
+def preview_template(
+    template: ExtensionTemplate,
+    selected: Set[str],
+    unavailable: Mapping[str, TemplateAvailability],
+) -> TemplatePreview:
+    """Review only the requested additions without modifying the input draft."""
+    return TemplatePreview(
+        tuple(name for name in template.extensions if name not in selected and name not in unavailable),
+        tuple(name for name in template.extensions if name in selected),
+        tuple((name, unavailable[name]) for name in template.extensions if name in unavailable),
+    )
+
+
+def update_catalog(
+    catalog: ExtensionCatalog, template: ExtensionTemplate, *,
+    previous_name: str | None = None, create_only: bool = False,
+) -> ExtensionCatalog:
+    """Apply one validated create, edit or rename to the current catalog."""
+    templates = {row.name: row for row in catalog.templates}
+    if previous_name is not None:
+        if create_only or previous_name not in templates:
+            raise ValueError("The original PHP template does not exist in this catalog.")
+        if previous_name != template.name and template.name in templates:
+            raise ValueError("A PHP template with the new name already exists.")
+        del templates[previous_name]
+    elif create_only and template.name in templates:
+        raise ValueError("A PHP template with that name already exists.")
+    templates[template.name] = template
+    updated = tuple(templates[name] for name in sorted(templates))
+    if updated == catalog.templates:
+        return catalog
+    return ExtensionCatalog(catalog.revision + 1, updated)
 
 
 def decode_catalog(data: bytes | str) -> ExtensionCatalog:

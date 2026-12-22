@@ -16,7 +16,7 @@ from libs.app.break_glass import (
     build_grant,
     grant_to_document,
 )
-from libs.app.php_manager.extension_templates import ExtensionCatalog, ExtensionTemplate, encode_catalog
+from libs.app.php_manager.extension_templates import ExtensionCatalog, ExtensionTemplate, encode_catalog, update_catalog
 
 from .models import (
     HubBreakGlassObservation,
@@ -491,6 +491,7 @@ class HubDatabase:
 
     def publish_php_extension_template(
         self, template: ExtensionTemplate, *, expected_revision: int, machine_id: str,
+        previous_name: str | None = None, create_only: bool = False,
     ) -> ExtensionCatalog:
         with self.connect() as connection:
             try:
@@ -501,11 +502,11 @@ class HubDatabase:
                         raise ValueError(
                             f"PHP template revision conflict: expected {expected_revision}, Hub {current.revision}."
                         )
-                    templates = {row.name: row for row in current.templates}
-                    if templates.get(template.name) == template:
+                    updated = update_catalog(
+                        current, template, previous_name=previous_name, create_only=create_only,
+                    )
+                    if updated == current:
                         return current
-                    templates[template.name] = template
-                    updated = ExtensionCatalog(current.revision + 1, tuple(templates[key] for key in sorted(templates)))
                     table = table_identifier(self.settings, "php_extension_catalog")
                     cursor.execute(
                         f"UPDATE {table} SET revision=%s,catalog=%s,updated_at=%s,updated_by=%s WHERE id=1",

@@ -1,0 +1,138 @@
+"""Read-only PHP installation views shared by the terminal menu and JSON."""
+
+from collections import Counter
+from dataclasses import dataclass
+import os
+from pathlib import Path
+from typing import Any
+
+from .apache_handlers import read_apache_handlers
+from .catalog import minor_version
+from .discovery import observe_fpm_service
+from .ispconfig_registration import RegistrationMatch, field_values, match_registration, read_registrations
+from .managed_inventory import ManagedPhp, read_managed_builds
+
+
+@dataclass(frozen=True)
+class InstallationView:
+    series: str
+    builds: tuple[str, ...]
+    binaries: list[dict[str, Any]]
+    services: list[dict[str, Any]]
+    pools: list[dict[str, Any]]
+    managed: bool = False
+
+    @property
+    def fields(self) -> dict[str, str]:
+        return field_values(self.binaries, self.services, self.pools)
+
+    @property
+    def sockets(self) -> frozenset[str]:
+        if not self.services or len(self.services) != 1 or any(pool.get("read_error") for pool in self.pools):
+            return frozenset()
+        found = [os.path.realpath(pool["listen"]["path"]) for pool in self.pools
+                 if pool.get("listen", {}).get("kind") == "unix_socket"
+                 and str(pool["listen"].get("path", "")).startswith("/")]
+        return frozenset(found) if len(found) == len(set(found)) else frozenset()
+
+
+@dataclass(frozen=True)
+class InstallationUsage:
+    installation: InstallationView
+    ispconfig_state: str
+    registration: RegistrationMatch
+    apache_vhosts: int | None
+
+    @property
+    def ispconfig_webs(self) -> int | None:
+        row = self.registration.observed
+        return row.web_count if self.registration.state == "registered" and row is not None else None
+
+    def summary(self) -> dict[str, Any]:
+        row = self.registration.observed
+        return {
+            "series": self.installation.series,
+            "versions": self.installation.builds,
+            "origin": "managed" if self.installation.managed else "system",
+            "ispconfig": {
+                "state": self.ispconfig_state,
+                "registration": self.registration.state,
+                "server_id": row.server_id if row is not None else None,
+                "server_php_id": row.record_id if row is not None else None,
+                "active": row.active if self.registration.state == "registered" and row is not None else None,
+                "web_count": self.ispconfig_webs,
+            },
+            "apache": {
+                "basis": "enabled_vhost_configuration",
+                "state": "verified" if self.apache_vhosts is not None else "unverified",
+                "vhost_count": self.apache_vhosts,
+            },
+        }
+
+
+def _under(config: dict[str, Any], directory: Path) -> bool:
+    path = config.get("canonical_config") or config.get("config")
+    return isinstance(path, str) and Path(os.path.realpath(path)).is_relative_to(Path(os.path.realpath(directory)))
+
+
+def _managed_view(build: ManagedPhp, pools: list[dict[str, Any]]) -> InstallationView:
+    unit = observe_fpm_service(build.unit) or {}
+    return InstallationView(
+        build.series, (build.version,),
+        [{"sapi": sapi, "binary": str(build.prefix / binary), "version": build.version,
+          "status": "observed", "provenance": "managed-verified",
+          "ini": {"Loaded Configuration File": str(build.prefix / "etc/php.ini")}}
+         for sapi, binary in (("cli", "bin/php"), ("fpm", "sbin/php-fpm"))],
+        [{"unit": build.unit, "php_version": build.series,
+          "state": unit.get("active_state", "unknown"), "managed": True}],
+        [pool for pool in pools if _under(pool, build.prefix / "etc/php-fpm.d")],
+        managed=True,
+    )
+
+
+def read_installation_usage(inventory: dict[str, Any]) -> tuple[InstallationUsage, ...]:
+    """Associate distinct installations with independent configured usage counts."""
+    initial = inventory.get("installations", [])
+    services = inventory.get("services", [])
+    pools = inventory.get("pools", [])
+    system_pools = [pool for pool in pools if _under(pool, Path("/etc/php"))]
+    series = {version for rows, key in ((initial, "version"), (services, "php_version"), (system_pools, "php_version"))
+              for row in rows if (version := minor_version(row.get(key))) is not None}
+    views = []
+    for version in sorted(series, key=lambda value: tuple(map(int, value.split(".")))):
+        binaries = [row for row in initial if minor_version(row.get("version")) == version]
+        views.append(InstallationView(
+            version, tuple(sorted({row["version"] for row in binaries})), binaries,
+            [row for row in services if minor_version(row.get("php_version")) == version],
+            [pool for pool in system_pools if _under(pool, Path("/etc/php") / version / "fpm")],
+        ))
+    views.extend(_managed_view(build, pools) for build in read_managed_builds())
+    state = inventory.get("ispconfig", {}).get("state", "unknown")
+    records = read_registrations() if views and state == "confirmed-present" else None
+    apache = read_apache_handlers() if views else None
+    matches = tuple(match_registration(view.fields, records) for view in views)
+    identities = Counter(match.observed.record_id for match in matches
+                         if match.state == "registered" and match.observed is not None)
+    all_sockets = tuple(view.sockets for view in views)
+    endpoints = Counter(sock for sockets in all_sockets for sock in sockets)
+    result = []
+    for view, match, sockets in zip(views, matches, all_sockets):
+        if match.observed is not None and identities[match.observed.record_id] > 1:
+            match = RegistrationMatch("unverified", match.observed, "Multiple PHP installations match the registration")
+        count = (apache.count(sockets) if apache is not None and all(endpoints[s] == 1 for s in sockets)
+                 else None)
+        result.append(InstallationUsage(view, state, match, count))
+    return tuple(result)
+
+
+def usage_inventory(
+    inventory: dict[str, Any], usage: tuple[InstallationUsage, ...],
+) -> dict[str, Any]:
+    """Add verified-or-unknown configured usage beside existing inventory fields."""
+    policy = {
+        **inventory.get("configuration_policy", {}),
+        "ispconfig_usage_access": "local_socket_read_only_when_ispconfig_confirmed",
+        "apache_usage_access": "read_only_enabled_vhost_configuration",
+    }
+    return {**inventory, "configuration_policy": policy,
+            "installation_usage": [item.summary() for item in usage]}

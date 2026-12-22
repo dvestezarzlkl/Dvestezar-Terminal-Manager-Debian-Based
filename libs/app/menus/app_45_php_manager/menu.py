@@ -14,23 +14,25 @@ from libs.JBLibs.c_menu import (
     c_menu_title_label,
     onSelReturn,
 )
-from libs.JBLibs.input import anyKey, confirm, get_input, select, select_check, select_item
+from libs.JBLibs.input import anyKey, confirm, select, select_check, select_item
 from libs.JBLibs.systemdService import ServiceAction, c_service, run_service_action
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
-from libs.app.hub.runtime import hub_runtime
 from libs.app.php_manager.apt_review import (
     AptTransaction, apply_reviewed_transaction, read_apt_series, review_module_changes, review_upgrade, update_summary,
 )
-from libs.app.php_manager.catalog import collect_observed_versions, detect_platform, minor_version
-from libs.app.php_manager.discovery import as_json, discover_php, observe_fpm_service
-from libs.app.php_manager.extension_templates import ExtensionTemplate, load_catalog
+from libs.app.php_manager.catalog import collect_observed_versions, detect_platform
+from libs.app.php_manager.discovery import as_json, discover_php
+from libs.app.php_manager.extension_templates import (
+    TemplateAvailability, load_catalog,
+)
+from libs.app.php_manager.source_builds import source_build_profiles
 from libs.app.php_manager.ispconfig_export import (
     ISPConfigExportBlocked,
     build_ispconfig_export,
     render_export_yaml,
 )
-from libs.app.php_manager.ispconfig_registration import field_values, read_registrations, registration_status
-from libs.app.php_manager.managed_inventory import ManagedPhp, read_managed_builds
+from libs.app.php_manager.installation_usage import InstallationUsage, read_installation_usage, usage_inventory
+from libs.app.php_manager.managed_inventory import read_managed_builds
 from libs.app.php_manager.planning import DependencyPlanError, build_dependency_plan
 from libs.app.php_manager.template import (
     TemplateValidationError,
@@ -41,6 +43,7 @@ from libs.app.menu_service_controls import service_items
 from libs.app.runtime_lock import runtime_operation
 from libs.JBLibs.helper import loadLng
 from .lng.default import *
+from .template_menu import TemplatesMenu, choose_template, review_template_choice
 
 loadLng()
 
@@ -48,7 +51,45 @@ loadLng()
 _MENU_NAME_: str = TXT_PHP_MENU
 
 
-class _PackagesMenu(c_menu):
+class _ExtensionDraftMenu(c_menu):
+    """Reuse the template review for package and source-build drafts."""
+
+    ESC_is_quit = True
+
+    def _template_state(self) -> tuple[set[str], dict[str, TemplateAvailability]]:
+        raise NotImplementedError
+
+    def _add_template_extensions(self, extensions: tuple[str, ...]) -> None:
+        raise NotImplementedError
+
+    def _load_extension_template(self, item: c_menu_item) -> onSelReturn:
+        try:
+            catalog = load_catalog()
+            if not catalog.templates:
+                return onSelReturn(ok=TXT_PHP_TEMPLATE_EMPTY)
+            template = choose_template(catalog, TXT_PHP_TEMPLATE_LOAD)
+            if template is None:
+                return onSelReturn()
+            selected, unavailable = self._template_state()
+            preview = review_template_choice(template, selected, unavailable)
+            if preview is None:
+                return onSelReturn()
+            if not preview.added:
+                return onSelReturn(ok=TXT_PHP_NO_CHANGES)
+            self._add_template_extensions(preview.added)
+            return onSelReturn(ok=TXT_PHP_TEMPLATE_DRAFT.format(name=template.name))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            return onSelReturn(err=str(error))
+
+    @staticmethod
+    def _show_report(lines: Iterable[str]) -> onSelReturn:
+        cls()
+        print("\n".join(lines), flush=True)
+        anyKey()
+        return onSelReturn()
+
+
+class _PackagesMenu(_ExtensionDraftMenu):
     """Edit a desired extension selection and review APT changes before applying."""
 
     ESC_is_quit = True
@@ -73,47 +114,15 @@ class _PackagesMenu(c_menu):
             c_menu_item(TXT_PHP_PKG_LIST, "l", self._list),
             None,
             c_menu_item(TXT_PHP_TEMPLATE_LOAD, "t", self._load_extension_template),
-            c_menu_item(TXT_PHP_TEMPLATE_PUBLISH, "w", self._publish_extension_template),
-            c_menu_item(TXT_PHP_TEMPLATE_SYNC, "s", self._sync_extension_templates),
         ]
 
-    def _load_extension_template(self, item: c_menu_item) -> onSelReturn:
-        try:
-            catalog = load_catalog()
-        except (OSError, RuntimeError, ValueError) as error:
-            return onSelReturn(err=str(error))
-        if not catalog.templates:
-            return onSelReturn(ok=TXT_PHP_TEMPLATE_EMPTY)
-        choice = select(
-            TXT_PHP_TEMPLATE_LOAD, [select_item(row.name, data=row) for row in catalog.templates],
-            itemsOnPage=20, processingText="",
-        ).item
-        if choice is None:
-            return onSelReturn()
-        template: ExtensionTemplate = choice.data
-        self.selected.update(f"php{self.snapshot.series}-{value}" for value in template.extensions)
-        return onSelReturn(ok=TXT_PHP_TEMPLATE_DRAFT.format(name=template.name))
-
-    def _publish_extension_template(self, item: c_menu_item) -> onSelReturn:
-        name = get_input(TXT_PHP_TEMPLATE_NAME, maxLen=63)
-        if name is None:
-            return onSelReturn()
+    def _template_state(self) -> tuple[set[str], dict[str, TemplateAvailability]]:
+        self.snapshot = read_apt_series(self.snapshot.series)
         prefix = f"php{self.snapshot.series}-"
-        try:
-            template = ExtensionTemplate(name, tuple(sorted(value.removeprefix(prefix) for value in self.selected)))
-            catalog = load_catalog()
-            if not confirm(TXT_PHP_TEMPLATE_CONFIRM.format(name=template.name, revision=catalog.revision)):
-                return onSelReturn()
-            with runtime_operation("PHP Manager template publication"):
-                updated = hub_runtime.publish_php_extension_template(template, expected_revision=catalog.revision)
-        except (OSError, RuntimeError, ValueError) as error:
-            return onSelReturn(err=str(error))
-        return onSelReturn(ok=TXT_PHP_TEMPLATE_PUBLISHED.format(name=template.name, revision=updated.revision))
+        return {name.removeprefix(prefix) for name in self.selected}, self.snapshot.unavailable
 
-    def _sync_extension_templates(self, item: c_menu_item) -> onSelReturn:
-        with runtime_operation("PHP Manager template synchronization"):
-            ok, error = hub_runtime.sync_php_templates()
-        return onSelReturn(ok=TXT_PHP_TEMPLATE_SYNCED) if ok else onSelReturn(err=error)
+    def _add_template_extensions(self, extensions: tuple[str, ...]) -> None:
+        self.selected.update(self.snapshot.package(name) for name in extensions)
 
     def _choose_extensions(self, item: c_menu_item) -> onSelReturn:
         choices = [
@@ -173,32 +182,62 @@ class _PackagesMenu(c_menu):
         ))
         return self._show_report(lines)
 
-    @staticmethod
-    def _show_report(lines: Iterable[str]) -> onSelReturn:
-        cls()
-        print("\n".join(lines), flush=True)
-        anyKey()
+
+class _SourceBuildMenu(_ExtensionDraftMenu):
+    """Review portable requirements for a pinned, independently built runtime."""
+
+    def onEnterMenu(self) -> None | onSelReturn:
+        if isinstance(self._runSelItem.data, str):
+            profiles = tuple(p for p in source_build_profiles() if p.version == self._runSelItem.data)
+            if not profiles:
+                return onSelReturn(err=TXT_PHP_PLAN_BLOCKED, endMenu=True)
+            self.profile = profiles[0]
+        else:
+            profiles = source_build_profiles()
+            result = select(
+                TXT_PHP_SELECT_VERSION,
+                [select_item(f"PHP {p.version}", data=p) for p in profiles],
+                processingText="",
+            )
+            if result is None or result.item is None:
+                return onSelReturn(endMenu=True)
+            self.profile = result.item.data
+        self.selected: set[str] = set()
+        self.title = TXT_PHP_BUILD_PROFILE.format(version=self.profile.version)
+        return None
+
+    def onShowMenu(self) -> None:
+        self.menu = [
+            c_menu_item(TXT_PHP_EXT_SELECT, "e", self._choose,
+                        atRight=f"{len(self.selected)} {TXT_PHP_SELECTED}"),
+            c_menu_item(TXT_PHP_TEMPLATE_LOAD, "t", self._load_extension_template),
+            c_menu_item(TXT_PHP_PREVIEW, "p", self._plan),
+        ]
+
+    def _template_state(self) -> tuple[set[str], dict[str, TemplateAvailability]]:
+        return self.selected, self.profile.unavailable
+
+    def _add_template_extensions(self, extensions: tuple[str, ...]) -> None:
+        self.selected.update(extensions)
+
+    def _choose(self, item: c_menu_item) -> onSelReturn:
+        result = select_check(
+            TXT_PHP_SELECT_EXT, [select_item(name, data=name) for name in self.profile.extensions],
+            tuple(self.selected), title=self.title, save_label=TXT_PHP_KEEP, clear_label=TXT_PHP_CLEAR,
+        )
+        if result is not None and result.saved:
+            self.selected = set(result.selected)
         return onSelReturn()
 
-
-def _managed_view(build: ManagedPhp, ispconfig: dict[str, Any]) -> dict[str, Any]:
-    """Keep the managed build and its service separate from distro packages."""
-    unit = observe_fpm_service(build.unit) or {}
-    return {
-        "ispconfig": ispconfig,
-        "installations": [
-            {"sapi": sapi, "binary": str(build.prefix / path), "version": build.version,
-             "status": "observed", "provenance": "managed-verified",
-             "ini": {"Loaded Configuration File": str(build.prefix / "etc/php.ini")}}
-            for sapi, path in (("cli", "bin/php"), ("fpm", "sbin/php-fpm"))
-        ],
-        "services": [{"unit": build.unit, "php_version": build.series,
-                      "state": unit.get("active_state", "unknown"), "managed": True}],
-        "pools": [{"name": "www", "php_version": build.series,
-                   "config": str(build.prefix / "etc/php-fpm.d/www.conf"),
-                   "listen": {"kind": "unix_socket", "path": str(build.socket)}
-                   if build.socket.is_socket() else {}}],
-    }
+    def _plan(self, item: c_menu_item) -> onSelReturn:
+        profile = self.profile
+        return self._show_report((
+            TXT_PHP_BUILD_PROFILE.format(version=profile.version),
+            f"{TXT_PHP_BUILD_TARGETS}  {', '.join(profile.targets)}",
+            f"{TXT_PHP_BUILD_SELECTED}  {', '.join(sorted(self.selected)) or TXT_PHP_NONE}",
+            f"{TXT_PHP_BUILD_INCLUDED}  {', '.join(profile.extensions)}",
+            TXT_PHP_BUILD_DEPS, *profile.dependencies, "", TXT_PHP_BUILD_ARTIFACT,
+        ))
 
 
 class _SapiMenu(c_menu):
@@ -316,22 +355,20 @@ class _SeriesMenu(c_menu):
         super().__init__()
         self._sapi_menus = {"cli": _CliMenu(), "cgi": _CgiMenu(), "fpm": _FpmMenu()}
         self._packages_menu = _PackagesMenu()
+        self._source_build_menu = _SourceBuildMenu()
 
     def onEnterMenu(self) -> None:
-        version, inventory, records = self._runSelItem.data
-        patches = sorted({row["version"] for row in inventory.get("installations", [])
-                          if minor_version(row.get("version")) == version})
-        self.title = f"PHP {version}" + (f" ({', '.join(patches)})" if patches else "")
-        binaries = [row for row in inventory.get("installations", [])
-                    if minor_version(row.get("version")) == version]
-        services = [row for row in inventory.get("services", [])
-                    if minor_version(row.get("php_version")) == version]
-        pools = [row for row in inventory.get("pools", [])
-                 if minor_version(row.get("php_version")) == version]
-        fields = field_values(binaries, services, pools)
-        state = inventory.get("ispconfig", {}).get("state")
-        registration = (TXT_PHP_ISPCONFIG_ABSENT if state == "confirmed-absent"
-                        else registration_status(fields, records))
+        usage: InstallationUsage = self._runSelItem.data
+        view = usage.installation
+        version, binaries, services, pools = view.series, view.binaries, view.services, view.pools
+        label = f"PHP {version}" + (f" ({', '.join(view.builds)})" if view.builds else "")
+        self.title = c_menu_block_items([
+            (label, "c"),
+            (TXT_PHP_ISPCONFIG_WEB_COUNT, TXT_PHP_NOT_VERIFIED if usage.ispconfig_webs is None else str(usage.ispconfig_webs)),
+            (TXT_PHP_APACHE_VHOST_COUNT, TXT_PHP_NOT_VERIFIED if usage.apache_vhosts is None else str(usage.apache_vhosts)),
+        ])
+        fields = view.fields
+        registration = self._registration_label(usage)
         self.menu = [c_menu_item(TXT_PHP_ISPCONFIG_FIELDS, "i", self._show_fields,
                                  data=fields, atRight=registration)]
         for sapi, choice in (("cli", "c"), ("cgi", "g"), ("fpm", "f")):
@@ -344,10 +381,23 @@ class _SeriesMenu(c_menu):
                 ))
             else:
                 self.menu.append(c_menu_item(sapi.upper(), atRight=TXT_PHP_NOT_OBSERVED))
-        if any(row.get("provenance") == "managed-verified" for row in binaries):
-            self.menu.append(c_menu_item(TXT_PHP_EXTENSIONS, atRight=TXT_PHP_MANAGED_BY_BUILD))
+        if view.managed:
+            self.menu.append(c_menu_item(TXT_PHP_BUILD_DRAFT, "b", self._source_build_menu, data=view.builds[0]))
         else:
             self.menu.append(c_menu_item(TXT_PHP_PACKAGES_EXT, "b", self._packages_menu, data=version))
+
+    @staticmethod
+    def _registration_label(usage: InstallationUsage) -> str:
+        if usage.ispconfig_state == "confirmed-absent":
+            return TXT_PHP_ISPCONFIG_ABSENT
+        match = usage.registration
+        if match.state == "not_registered":
+            return TXT_PHP_ISPCONFIG_NOT_REGISTERED
+        row = match.observed
+        if match.state == "registered" and row is not None:
+            prefix = TXT_PHP_ISPCONFIG_REGISTERED if row.active else TXT_PHP_ISPCONFIG_DISABLED
+            return f"{prefix} #{row.record_id}"
+        return TXT_PHP_NOT_VERIFIED if row is None else f"{TXT_PHP_NOT_VERIFIED} #{row.record_id}"
 
     def _show_fields(self, item: c_menu_item) -> onSelReturn:
         labels = {
@@ -370,7 +420,7 @@ class _SeriesMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.4.0"
+    _VERSION_: str = "0.5.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -379,23 +429,20 @@ class menu(c_menu):
         self.inventory_error: str = ""
         self._refresh_requested = True
         self._series_menu = _SeriesMenu()
-        self._registrations = None
-        self._managed = ()
+        self._templates_menu = TemplatesMenu()
+        self._source_build_menu = _SourceBuildMenu()
+        self._usage: tuple[InstallationUsage, ...] = ()
 
     def _refresh_inventory(self) -> None:
         print_processing_status(TXT_PHP_SCAN)
         try:
             self.inventory = discover_php()
-            self._registrations = (read_registrations()
-                                   if self.inventory.get("ispconfig", {}).get("state") == "confirmed-present"
-                                   else None)
-            self._managed = read_managed_builds()
+            self._usage = read_installation_usage(self.inventory)
             self.inventory_error = ""
         except Exception as exc:
             # The menu must not leak arbitrary command/configuration output.
             self.inventory = None
-            self._registrations = None
-            self._managed = ()
+            self._usage = ()
             self.inventory_error = f"inventory_failed:{exc.__class__.__name__}"
 
     def _ensure_inventory(self) -> Optional[dict[str, Any]]:
@@ -425,31 +472,18 @@ class menu(c_menu):
             self._refresh_requested = False
             self._refresh_inventory()
         self.title = self._title()
-        inventory = self.inventory or {}
-        versions = {
-            version
-            for key, field in (("installations", "version"), ("services", "php_version"),
-                               ("pools", "php_version"))
-            for row in inventory.get(key, [])
-            if (version := minor_version(row.get(field))) is not None
-        }
-        series_items = [
-            c_menu_item(f"PHP {version}", version, self._series_menu,
-                        data=(version, inventory, self._registrations),
-                        atRight=", ".join(sorted({
-                            row["version"] for row in inventory.get("installations", [])
-                            if minor_version(row.get("version")) == version
-                        })))
-            for version in sorted(versions, key=lambda version: tuple(map(int, version.split("."))))
-        ]
-        series_items.extend(
-            c_menu_item(f"{TXT_PHP_MANAGED} {build.series}", f"m{build.series}", self._series_menu,
-                        data=(build.series, _managed_view(build, inventory.get("ispconfig", {})),
-                              self._registrations), atRight=build.version)
-            for build in self._managed
-        )
+        versions = tuple(sorted({usage.installation.series for usage in self._usage if not usage.installation.managed}))
+        series_items = []
+        for usage in self._usage:
+            view = usage.installation
+            prefix = TXT_PHP_MANAGED if view.managed else "PHP"
+            choice = f"m{view.series}" if view.managed else view.series
+            series_items.append(c_menu_item(f"{prefix} {view.series}", choice, self._series_menu,
+                                            data=usage, atRight=", ".join(view.builds)))
         self.menu = series_items + [
             c_menu_title_label(text_color(TXT_PHP_REVIEW, en_color.BRIGHT_CYAN)),
+            c_menu_item(TXT_PHP_TEMPLATES, "t", self._templates_menu),
+            c_menu_item(TXT_PHP_BUILD_DRAFT, "b", self._source_build_menu),
             c_menu_item(TXT_PHP_JSON, "j", self.show_inventory,
                         processingText=TXT_PHP_OPEN_JSON),
             c_menu_item(TXT_PHP_BUILD_REQ, "p", self.show_plan,
@@ -492,7 +526,7 @@ class menu(c_menu):
         inventory = self._ensure_inventory()
         if inventory is None:
             return onSelReturn().errRet(self.inventory_error)
-        return self._show_text(as_json(inventory))
+        return self._show_text(as_json(usage_inventory(inventory, self._usage)))
 
     def _select_version(self, template: dict[str, Any]) -> Optional[str]:
         options = [
