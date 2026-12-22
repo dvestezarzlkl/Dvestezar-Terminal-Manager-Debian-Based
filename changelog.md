@@ -2,6 +2,7 @@
 
 ## v2.26.17-rc.2
 
+- Build workflow PHP Manageru ověřuje připnutý PHP 8.6.1 CLI/FPM s APCu vedle 8.2.37 pro Ubuntu 20.04 a 24.04 (#3556).
 - Kandidát pro ověření automatického přechodu mezi vývojovými vydáními přes systemd a okamžitého reportu do Hubu 016. Přechod ověří přípravu odděleného Python prostředí se stejnými verzemi závislostí (#3843).
 
 ## v2.26.17-rc.1

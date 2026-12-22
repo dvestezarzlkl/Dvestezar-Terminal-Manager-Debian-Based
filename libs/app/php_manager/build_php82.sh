@@ -1,15 +1,28 @@
 #!/usr/bin/env bash
-# Build the pinned PHP 8.2 CLI/FPM pair into a private staging tree.
+# Build a pinned PHP CLI/FPM pair into a private staging tree.
 set -euo pipefail
 umask 077
 
-if [[ $# != 1 || ! -d "$1" || $EUID == 0 ]]; then
-    echo "Usage (unprivileged): bash build_php82.sh EXISTING_OUTPUT_DIRECTORY" >&2
+if [[ $# -lt 1 || $# -gt 2 || ! -d "$1" || $EUID == 0 ]]; then
+    echo "Usage (unprivileged): bash build_php82.sh EXISTING_OUTPUT_DIRECTORY [8.2.37|8.6.1]" >&2
     exit 2
 fi
 
-version=8.2.37
-digest=aa378de49f461ec66f17e9f6ed6df755452744680fad67275df60e70b40c4263
+version="${2:-8.2.37}"
+opcache=()
+case "$version" in
+    8.2.37)
+        digest=aa378de49f461ec66f17e9f6ed6df755452744680fad67275df60e70b40c4263
+        opcache=(--enable-opcache)
+        ;;
+    8.6.1)
+        digest=0f10e14e6ba8727db99623ec63f71db63f7057bb64553b6da5b6332673cb95dd
+        ;;
+    *)
+        echo "Unsupported pinned PHP source version: $version" >&2
+        exit 2
+        ;;
+esac
 apcu_version=5.1.28
 apcu_digest=ca9c1820810a168786f8048a4c3f8c9e3fd941407ad1553259fb2e30b5f057bf
 prefix="/opt/phpsys/php-${version}"
@@ -35,7 +48,7 @@ cd -- "php-$version"
     --with-config-file-scan-dir="$prefix/etc/conf.d" \
     --enable-cli --enable-fpm --disable-cgi --disable-phpdbg \
     --with-fpm-systemd --with-openssl --with-curl --with-zlib --with-zip \
-    --enable-mbstring --enable-intl --enable-opcache --enable-apcu \
+    --enable-mbstring --enable-intl "${opcache[@]}" --enable-apcu \
     --with-mysqli=mysqlnd --with-pdo-mysql=mysqlnd
 jobs="$(nproc)"
 if (( jobs > 4 )); then
@@ -48,9 +61,9 @@ runtime="$stage$prefix"
 mkdir -p "$runtime/etc/conf.d" "$runtime/etc/php-fpm.d"
 cp -- php.ini-production "$runtime/etc/php.ini"
 
-"$runtime/bin/php" -n -r 'exit(PHP_SAPI === "cli" && PHP_VERSION === "8.2.37" ? 0 : 1);'
+"$runtime/bin/php" -n -r 'exit(PHP_SAPI === "cli" && PHP_VERSION === $argv[1] ? 0 : 1);' -- "$version"
 "$runtime/bin/php" -n -d apc.enable_cli=1 -r 'exit(apcu_store("smoke", 42) && apcu_fetch("smoke") === 42 ? 0 : 1);'
-"$runtime/sbin/php-fpm" -n -v | grep -F 'PHP 8.2.37 (fpm-fcgi)'
+"$runtime/sbin/php-fpm" -n -v | grep -F "PHP $version (fpm-fcgi)"
 "$runtime/sbin/php-fpm" -n -m | grep -ix apcu
 smoke_config="$work_dir/fpm-smoke.conf"
 cat > "$smoke_config" <<EOF
