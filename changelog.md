@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.17-rc.2
+
+- Kandidát pro ověření automatického přechodu mezi vývojovými vydáními přes systemd a okamžitého reportu do Hubu 016. Přechod ověří přípravu odděleného Python prostředí se stejnými verzemi závislostí (#3843).
+
 ## v2.26.17-rc.1
 
 - Automatická změna závislostí připraví venv s interpreterem mimo přepínanou cestu. Verifier umí ještě před aktivací opravit oddělený venv připravený starším updaterem a log rozliší přípravu, ověření instalace a fázi případného selhání (#3843).
