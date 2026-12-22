@@ -5,6 +5,7 @@ on:
     branches: [prerelease]
     paths:
       - libs/app/php_manager/build_php82.sh
+      - libs/app/php_manager/build_profiles.tsv
       - .github/workflows/test-php-source-build.yml
   workflow_dispatch:
 

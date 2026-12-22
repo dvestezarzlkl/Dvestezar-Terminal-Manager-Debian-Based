@@ -9,22 +9,21 @@ if [[ $# -lt 1 || $# -gt 2 || ! -d "$1" || $EUID == 0 ]]; then
 fi
 
 version="${2:-8.2.37}"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+read -r digest apcu_version apcu_digest < <(
+    awk -F '\t' -v version="$version" '$1 == version { print $2, $3, $4 }' "$script_dir/build_profiles.tsv"
+) || {
+    echo "Unsupported pinned PHP source version: $version" >&2
+    exit 2
+}
+if [[ ! "$digest" =~ ^[0-9a-f]{64}$ || ! "$apcu_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$apcu_digest" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Invalid pinned source profile for PHP $version" >&2
+    exit 2
+fi
 opcache=()
-case "$version" in
-    8.2.37)
-        digest=aa378de49f461ec66f17e9f6ed6df755452744680fad67275df60e70b40c4263
-        opcache=(--enable-opcache)
-        ;;
-    8.6.1)
-        digest=0f10e14e6ba8727db99623ec63f71db63f7057bb64553b6da5b6332673cb95dd
-        ;;
-    *)
-        echo "Unsupported pinned PHP source version: $version" >&2
-        exit 2
-        ;;
-esac
-apcu_version=5.1.28
-apcu_digest=ca9c1820810a168786f8048a4c3f8c9e3fd941407ad1553259fb2e30b5f057bf
+if [[ "$version" == 8.2.* ]]; then
+    opcache=(--enable-opcache)
+fi
 prefix="/opt/phpsys/php-${version}"
 base_dir="$(realpath -- "$1")"
 work_dir="$(mktemp -d -- "$base_dir/phpsys-${version}.XXXXXXXX")"
