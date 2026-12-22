@@ -60,10 +60,13 @@ jobs:
           python - <<'PY'
           from unittest.mock import patch
 
-          from libs.JBLibs import __version__
+          from subprocess import check_output
+
           from libs.JBLibs.sftp import mounts
 
-          assert __version__ == "1.2.69"
+          expected = check_output(["git", "rev-parse", "HEAD:libs/JBLibs"], text=True).strip()
+          installed = check_output(["git", "-C", "libs/JBLibs", "rev-parse", "HEAD"], text=True).strip()
+          assert installed == expected
 
           with patch.object(mounts.os.path, "ismount", return_value=True), patch.object(
               mounts.subprocess, "run", side_effect=FileNotFoundError
