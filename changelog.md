@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.18-rc.3
+
+- PHP Manager ověřuje dpkg vlastnictví skutečného spustitelného souboru balíčkové PHP-FPM jednotky. Správa služby se správně zpřístupní pro ověřené jednotky typu php8.2-fpm se souborem php-fpm8.2 (#3557).
+
 ## v2.26.18-rc.2
 
 - PHP Manager odděluje režimy PHP, balíky, šablony, kontrolu dostupnosti aktualizací a potvrzenou aktualizaci řady. Inventuru ukládá jako soubor JSON a podklady pro ISPConfig exportuje pro vybranou instalaci (#3557).

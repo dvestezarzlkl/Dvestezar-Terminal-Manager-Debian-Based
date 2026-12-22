@@ -27,7 +27,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.6.0")
+        self.assertEqual(php_menu.menu._VERSION_, "0.6.1")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -87,6 +87,34 @@ class PHPManagerMenuTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["ispconfig"]["state"], "confirmed-absent")
         finally:
             path.unlink()
+
+    @unittest.skipIf(os.name == "nt", "systemd runtime is POSIX-only")
+    def test_verify_packaged_fpm_uses_binary_name_distinct_from_package_name(self):
+        from libs.app.php_manager import fpm_service
+        from libs.app.php_manager.discovery import PackageEvidence
+        from libs.app.php_manager.installation_usage import InstallationView
+
+        unit = "php8.2-fpm.service"
+        binary = Path("/usr/sbin/php-fpm8.2")
+        unitfile = Path("/usr/lib/systemd/system") / unit
+        cfg = Path("/etc/php/8.2/fpm/php-fpm.conf")
+        view = InstallationView("8.2", ("8.2.30",), [], [{"unit": unit}], [])
+        status = SimpleNamespace(
+            Id=unit, LoadState="loaded", FragmentPath=str(unitfile),
+            ExecStart=f"{{ path={binary} ; argv[]={binary} --nodaemonize --fpm-config {cfg} ; ignore_errors=no }}",
+        )
+        owners = {
+            binary: PackageEvidence("php8.2-fpm", "8.2.30"),
+            unitfile: PackageEvidence("php8.2-fpm", "8.2.30"),
+        }
+        with patch.object(fpm_service, "_installed_dpkg_package", side_effect=owners.get), patch.object(
+            fpm_service, "c_service", return_value=SimpleNamespace(status=lambda: status),
+        ):
+            verified = fpm_service.verify_fpm(view, unit)
+            self.assertIsNotNone(verified)
+            self.assertEqual((verified.origin, verified.binary, verified.config), ("apt", binary, cfg))
+            owners[binary] = PackageEvidence("foreign-fpm", "8.2.30")
+            self.assertIsNone(fpm_service.verify_fpm(view, unit))
 
     @unittest.skipIf(os.name == "nt", "systemd runtime is POSIX-only")
     def test_exact_fpm_command_accepts_dev_unit_shapes_and_rejects_another_configuration(self):

@@ -96,7 +96,7 @@ def verify_fpm(view: InstallationView, unit: str) -> VerifiedFpm | None:
         package = f"php{view.series}-fpm"
         if unit != f"{package}.service":
             return None
-        binary = Path("/usr/sbin") / package
+        binary = Path("/usr/sbin") / f"php-fpm{view.series}"
         config = Path("/etc/php") / view.series / "fpm/php-fpm.conf"
         ini = config.with_name("php.ini")
         unitfiles = tuple(Path(root) / unit for root in ("/lib/systemd/system", "/usr/lib/systemd/system"))

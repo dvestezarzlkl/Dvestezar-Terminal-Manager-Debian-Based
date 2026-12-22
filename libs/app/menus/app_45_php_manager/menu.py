@@ -494,7 +494,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.6.0"
+    _VERSION_: str = "0.6.1"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
