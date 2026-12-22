@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from libs.app import cfg
+from libs.app import cfg, scheduler_outcome
 from libs.app.hub.sync_lock import HubSyncBusy, hub_sync_lock
 from libs.app.hub.sync_policy import effective_sync_mode
 from libs.app.runtime_lock import RuntimeLockError, try_acquire_interactive_lock
@@ -31,11 +31,12 @@ from libs.app.self_updater import (
 APP_ROOT = Path(__file__).resolve().parents[2]
 TICK_LOCK = Path("/run/lock/jb_sys_apps_scheduler.lock")
 _SHA = re.compile(r"[0-9a-f]{40}")
+_HUB_LOCK_BUSY = 75
 _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?")
 log = logging.getLogger(__name__)
 _POLICY_REASONS = {
     "Invalid release SHA.": "invalid-sha",
-    "OS is not in the tested unattended-update policy.": "unsupported-os",
+    "OS is not a supported Debian-family distribution.": "unsupported-os",
     "A working Python 3.10+ virtual environment is required.": "invalid-runtime",
     "Runtime setup or dependency changes require manual Update.": "protected-runtime-change",
     "Cannot verify unattended release compatibility.": "verification-failed",
@@ -133,6 +134,33 @@ def verify_installed(root: Path, sha: str, version: str, *, require_hub: bool = 
         return False
 
 
+def _queue_verified_current(updater: ApplicationUpdater) -> None:
+    if not cfg.HUB_ENABLED:
+        return
+    try:
+        sha, version = updater._head(), updater._read_release_version()
+        if sha and version:
+            scheduler_outcome.queue_verified_request(sha, version)
+    except (OSError, SchedulerStateError):
+        log.warning("scheduler update outcome deferred reason=local-queue")
+
+
+def _queue_failed_outcome(
+    updater: ApplicationUpdater, target: ReleaseTarget, result: str,
+    reason: str, rollback: str,
+) -> None:
+    if not cfg.HUB_ENABLED:
+        return
+    try:
+        sha = updater._head() or ""
+        version = updater._read_release_version() or ""
+        scheduler_outcome.queue(scheduler_outcome.failure(
+            target.version, target.sha, version, sha, result, reason, rollback,
+        ))
+    except (OSError, SchedulerStateError):
+        log.warning("scheduler update outcome deferred reason=local-queue")
+
+
 def _attempt_update(
     root: Path, target: ReleaseTarget, history: History, *, before_sha: str | None = None,
 ) -> bool:
@@ -162,11 +190,23 @@ def _attempt_update(
                     getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", "main")
                 ),
             )
+            _queue_verified_current(updater)
             if before_sha is not None and updater._head() != before_sha:
                 history.update.finish(int(time.time()), "blocked-base")
+                _queue_failed_outcome(updater, target, "blocked-base", "changed-base", "not-needed")
                 log.warning("scheduler update retry discarded reason=changed-base")
                 return False
-            report = updater.run()
+            try:
+                report = updater.run()
+            except Exception:
+                partial = load_pending() is not None
+                result = "repair-required" if partial else "failed"
+                history.update.finish(int(time.time()), result)
+                _queue_failed_outcome(
+                    updater, target, result, "unexpected-error", "repair-required" if partial else "not-needed",
+                )
+                log.warning("scheduler update failed reason=unexpected-error")
+                return False
             if not report.success:
                 history.update.finish(
                     int(time.time()), "repair-required" if load_pending() is not None else report.scheduled_status
@@ -174,7 +214,15 @@ def _attempt_update(
                 log.warning("scheduler update result=%s", history.update.result)
                 if history.update.result == "blocked-policy":
                     log.warning("scheduler update blocked-policy reason=%s", _POLICY_REASONS.get(report.error, "unknown"))
-                if report.error == "Candidate failed; previous runtime was restored and verified.":
+                rollback = getattr(report, "rollback_state", "not-needed")
+                if history.update.result == "repair-required" and rollback == "not-needed":
+                    rollback = "repair-required"
+                reason = getattr(report, "failure_phase", "") or _POLICY_REASONS.get(report.error) or {
+                    "blocked-base": "changed-base", "blocked-hub": "hub-compatibility",
+                    "blocked": "release-verification",
+                }.get(history.update.result, "unknown")
+                _queue_failed_outcome(updater, target, history.update.result, reason, rollback)
+                if rollback == "verified":
                     log.warning("scheduler update rollback verified")
                 return False
             # Only fixed codes are logged; plugin identifiers and exception text
@@ -193,12 +241,20 @@ def _attempt_update(
                 if pending is None or pending.target_sha != target.sha or pending.version != target.version:
                     log.warning("scheduler update blocked reason=pending-marker")
                     history.update.finish(int(time.time()), "repair-required")
+                    _queue_failed_outcome(updater, target, "repair-required", "pending-marker", "repair-required")
                     return False
                 if not verify_installed_subprocess(root, target.sha, target.version):
                     log.warning("scheduler update blocked reason=verification-failed")
                     history.update.finish(int(time.time()), "repair-required")
+                    _queue_failed_outcome(updater, target, "repair-required", "installed-verification", "repair-required")
                     return False
-                finish_install(pending)
+                try:
+                    finish_install(pending)
+                except (OSError, SchedulerStateError):
+                    history.update.finish(int(time.time()), "repair-required")
+                    _queue_failed_outcome(updater, target, "repair-required", "pending-marker", "repair-required")
+                    return False
+            _queue_verified_current(updater)
             history.update.finish(
                 int(time.time()), "warning" if report.warnings else "installed", ok=True,
             )
@@ -364,15 +420,22 @@ def tick(root: Path = APP_ROOT) -> int:
             return scheduler_rc
         now = int(time.time())
         from libs.app.post_update_sync import begin
+        hub_was_busy = history.hub.result == "busy"
         try:
-            request = begin(now=now)
+            outcomes_waiting = scheduler_outcome.has_pending()
+        except (OSError, SchedulerStateError):
+            log.warning("scheduler update outcome deferred reason=local-queue")
+            outcomes_waiting = False
+        try:
+            retry_receipt = hub_was_busy or outcomes_waiting
+            request = begin(now=now, retry_pending=True) if retry_receipt else begin(now=now)
         except (OSError, SchedulerStateError):
             log.warning("scheduler post-update hub request error code=read-or-claim-failed")
             request = None
         if request is not None and ApplicationUpdater(root)._head() != request.sha:
             log.warning("scheduler post-update hub-sync deferred reason=release-changed")
             request = None
-        if request is not None or due(history.hub, now, interval * 60):
+        if request is not None or outcomes_waiting or hub_was_busy or due(history.hub, now, interval * 60):
             log.info("scheduler hub-sync started interval_min=%d", interval)
             history.hub.start(now)
             save_history(history)
@@ -380,9 +443,12 @@ def tick(root: Path = APP_ROOT) -> int:
                 rc = _child(root, ["--hub-sync"], 600)
             else:
                 rc = sync_post_update_hub(root, request)
-            history.hub.finish(int(time.time()), "ok" if rc == 0 else ("warning" if rc == 2 else "failed"), ok=rc == 0)
+            result = {0: "ok", 2: "warning", _HUB_LOCK_BUSY: "busy"}.get(rc, "failed")
+            history.hub.finish(int(time.time()), result, ok=rc == 0)
             log.info("scheduler hub-sync finished result=%s rc=%d", history.hub.result, rc)
             save_history(history)
+            if rc == _HUB_LOCK_BUSY:
+                return scheduler_rc
             if rc:
                 return 2 if rc == 2 else 1
         else:

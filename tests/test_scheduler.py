@@ -58,7 +58,9 @@ class SchedulerStateTests(unittest.TestCase):
             args = dict(path=Path(tmp) / "retry.json", owner_uid=os.getuid())
             selected = retry.BusyRelease("a" * 40, "b" * 40, "2.26.15-rc.3", "prerelease", 4200)
             retry.save_busy_release(selected, **args)
-            self.assertEqual(retry.load_busy_release(**args), selected)
+            self.assertEqual(retry.load_busy_release(**args), retry.BusyRelease(
+                selected.before_sha, selected.target_sha, selected.version, "release", selected.checked_at,
+            ))
             self.assertEqual(retry.load_busy_release(**args).target.tag, "sys-apps-v2.26.15-rc.3")
             self.assertEqual(args["path"].stat().st_mode & 0o777, 0o600)
             retry.save_busy_release(None, **args)
@@ -106,7 +108,7 @@ class SchedulerTickTests(unittest.TestCase):
         ) as updater, patch.object(tick, "_attempt_update", side_effect=install), patch.object(tick, "_child", side_effect=child):
             updater.return_value.check_availability.return_value = available
             self.assertEqual(tick.tick(root), 0)
-            self.assertEqual(queue.selected, retry.BusyRelease(before, target_sha, chosen.version, "prerelease", 8000))
+            self.assertEqual(queue.selected, retry.BusyRelease(before, target_sha, chosen.version, "release", 8000))
             self.assertEqual(events, [("install", root, chosen, None)])
 
             # Both jobs were already due. Another busy result must leave the
@@ -146,7 +148,7 @@ class SchedulerTickTests(unittest.TestCase):
                 history.check.finish(7900, "available", ok=True)
                 history.update.finish(7900, "busy")
                 history.available_version = available
-                selected = retry.BusyRelease("a" * 40, "b" * 40, version, "prerelease", checked_at)
+                selected = retry.BusyRelease("a" * 40, "b" * 40, version, "release", checked_at)
                 with patch.object(cfg, "load"), patch.object(cfg, "HUB_ENABLED", True), patch.object(
                     cfg, "HUB_SYNC_INTERVAL_MINUTES", 60,
                 ), patch.object(tick, "effective_sync_mode", return_value="timer"), patch.object(
@@ -172,7 +174,7 @@ class SchedulerTickTests(unittest.TestCase):
         history.check.finish(7900, "available", ok=True)
         history.update.finish(7900, "busy")
         history.available_version = "2.26.16-rc.1"
-        selected = retry.BusyRelease("a" * 40, "b" * 40, history.available_version, "prerelease", 7900)
+        selected = retry.BusyRelease("a" * 40, "b" * 40, history.available_version, "release", 7900)
         lock = SimpleNamespace(close=lambda: None, operation_scope=lambda name: nullcontext())
         with patch.object(cfg, "load"), patch.object(cfg, "HUB_ENABLED", True), patch.object(
             cfg, "HUB_SYNC_INTERVAL_MINUTES", 60,
@@ -459,12 +461,12 @@ class SchedulerTickTests(unittest.TestCase):
 
 
 class CandidatePolicyTests(unittest.TestCase):
-    def test_ubuntu_2604_is_supported_without_accepting_future_versions(self):
+    def test_supported_distribution_does_not_depend_on_version_number(self):
         before, target = "a" * 40, "b" * 40
         for distro, version, supported in (
             ("ubuntu", "24.04", True),
             ("ubuntu", "26.04", True),
-            ("ubuntu", "26.10", False),
+            ("ubuntu", "26.10", True),
             ("other", "26.04", False),
         ):
             with self.subTest(distro=distro, version=version), patch.object(

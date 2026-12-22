@@ -416,7 +416,7 @@ class SelfUpdaterTests(unittest.TestCase):
         )
 
     def test_release_origin_verification_uses_approved_branch_for_stable_and_rc(self) -> None:
-        for version, branch in (("2.25.0", "main"), ("2.26.0-rc.1", "prerelease")):
+        for version, branch in (("2.25.0", "main"), ("2.26.0-rc.1", "release"), ("2.26.0-rc.1", "prerelease")):
             with self.subTest(version=version, branch=branch):
                 target = ReleaseTarget(
                     version=version,
@@ -457,6 +457,36 @@ class SelfUpdaterTests(unittest.TestCase):
                 self.assertIn(f"refs/heads/{branch}", ls_remote)
                 self.assertIn(f"refs/tags/{target.tag}", ls_remote)
                 self.assertEqual(run_live.call_count, 2)
+
+    def test_release_branch_cannot_fall_back_after_origin_rejection(self) -> None:
+        updater = ApplicationUpdater(self.root, channel="prerelease")
+        target = ReleaseTarget("2.27.0-rc.1", "b" * 40, "sys-apps-v2.27.0-rc.1")
+        self.assertEqual(updater.channel, "release")
+        commands = []
+
+        def capture(cmd, **kwargs):
+            if "ls-remote" in cmd:
+                return 0, (
+                    f"{'c' * 40}\trefs/heads/release\n"
+                    f"{'d' * 40}\trefs/heads/prerelease\n"
+                    f"{target.sha}\trefs/tags/{target.tag}"
+                )
+            if cmd[:3] == ["git", "rev-parse", "--verify"]:
+                return 0, "c" * 40
+            if cmd[:2] == ["git", "rev-parse"]:
+                return 0, target.sha
+            return 1, ""
+
+        def run_live(label, cmd):
+            commands.append(tuple(cmd))
+            return True
+
+        with patch.object(updater, "_capture", side_effect=capture), patch.object(
+            updater, "_run_live", side_effect=run_live,
+        ):
+            self.assertIsNone(updater._verify_remote_release_origin(target, timeout=15))
+        self.assertIn("refs/heads/release", commands[0])
+        self.assertTrue(all("refs/heads/prerelease" not in cmd for cmd in commands))
 
     def test_release_origin_verification_refuses_tag_changed_after_selection(self) -> None:
         target = ReleaseTarget("2.25.0", "b" * 40, "sys-apps-v2.25.0")

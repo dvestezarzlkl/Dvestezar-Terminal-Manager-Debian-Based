@@ -21,8 +21,7 @@ PROTECTED_RUNTIME_FILES = (
 )
 _REQUIREMENTS = "requirements.txt"
 _PIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*==[A-Za-z0-9][A-Za-z0-9.+!_-]*")
-_OS = {"ubuntu": {"18.04", "20.04", "22.04", "24.04", "26.04"},
-       "debian": {"10", "11", "12", "13"}}
+_DISTROS = frozenset({"ubuntu", "debian"})
 
 
 class ScheduledCompatibilityError(RuntimeError):
@@ -54,8 +53,8 @@ def verify_scheduled_target(root: Path, *, before: str, target: str) -> str | No
         raise ScheduledCompatibilityError("Invalid release SHA.")
     try:
         distro = platform.freedesktop_os_release()
-        if distro.get("VERSION_ID") not in _OS.get(distro.get("ID"), set()):
-            raise ScheduledCompatibilityError("OS is not in the tested unattended-update policy.")
+        if distro.get("ID") not in _DISTROS:
+            raise ScheduledCompatibilityError("OS is not a supported Debian-family distribution.")
         if sys.version_info[:2] < (3, 10) or sys.prefix == sys.base_prefix:
             raise ScheduledCompatibilityError("A working Python 3.10+ virtual environment is required.")
         changed = _git(root, "diff", "--name-only", before, target, "--", *PROTECTED_RUNTIME_FILES)

@@ -6,7 +6,10 @@ from datetime import date, datetime, timezone
 from ipaddress import IPv4Address, ip_address, ip_network
 import json
 import re
-from typing import Any, Iterator
+from typing import TYPE_CHECKING, Any, Iterator
+
+if TYPE_CHECKING:
+    from libs.app.scheduler_outcome import UpdateOutcome
 
 from libs.app.break_glass import (
     BreakGlassScope,
@@ -267,6 +270,32 @@ class HubDatabase:
                 _utc_now(),
             ),
         )
+
+    def record_update_outcome(self, machine_id: str, outcome: "UpdateOutcome") -> None:
+        """Write an immutable event and latest result using the schema 016 sources table."""
+        from dataclasses import asdict
+
+        if not outcome.valid():
+            raise ValueError("Invalid scheduler update outcome.")
+        event_key = "scheduler_update_" + outcome.token
+        payload = json.dumps(asdict(outcome), separators=(",", ":"), sort_keys=True)
+        sources = table_identifier(self.settings, "sync_sources")
+        with self.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    host_id = self._host_id(cursor, machine_id)
+                    cursor.execute(
+                        f"INSERT INTO {sources} "
+                        "(host_id,source_key,status,item_count,error_text,synced_at) "
+                        "VALUES (%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE id=id",
+                        (host_id, event_key, outcome.result, 1, payload, _utc_now()),
+                    )
+                    if cursor.rowcount == 1:
+                        self._upsert_source(cursor, host_id, "scheduler_update", outcome.result, 1, payload)
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
 
     def sync_core(self, snapshot: HubHostSnapshot) -> int:
         if not snapshot.machine_id:

@@ -23,10 +23,12 @@ MANDATORY_SUBMODULES: dict[str, str] = {
     "libs/JBLibs": "JBLibs-python",
 }
 UPDATE_CHECK_BRANCH = "main"
+UPDATE_RELEASE_BRANCH = "release"
 UPDATE_PRERELEASE_BRANCH = "prerelease"
 UPDATE_CHANNEL_MAIN = "main"
-UPDATE_CHANNEL_PRERELEASE = "prerelease"
-UPDATE_CHANNELS = (UPDATE_CHANNEL_MAIN, UPDATE_CHANNEL_PRERELEASE)
+UPDATE_CHANNEL_RELEASE = "release"
+UPDATE_CHANNEL_PRERELEASE = "prerelease"  # Legacy local config and deferred state.
+UPDATE_CHANNELS = (UPDATE_CHANNEL_MAIN, UPDATE_CHANNEL_RELEASE)
 UPDATE_CHECK_TIMEOUT_SECONDS = 3
 UPDATE_CHECK_CACHE_TTL_SECONDS = 300
 UPDATE_RELEASE_TIMEOUT_SECONDS = 15
@@ -43,6 +45,8 @@ _VERSION_RE = re.compile(
 def normalize_update_channel(value: object) -> str:
     """Return a safe local update channel, defaulting to stable main."""
     selected = str(value or UPDATE_CHANNEL_MAIN).strip().lower()
+    if selected == UPDATE_CHANNEL_PRERELEASE:
+        return UPDATE_CHANNEL_RELEASE
     return selected if selected in UPDATE_CHANNELS else UPDATE_CHANNEL_MAIN
 
 
@@ -97,6 +101,8 @@ class UpdateReport:
     error: str | None = None
     scheduled_status: str = "blocked"
     scheduled_verified: bool = False
+    failure_phase: str = ""
+    rollback_state: str = "not-needed"
     warning_codes: list[str] = field(default_factory=list)
 
     @property
@@ -309,14 +315,14 @@ class ApplicationUpdater:
     def _version_allowed(self, version: str) -> bool:
         if self._version_key(version) is None:
             return False
-        return self.channel == UPDATE_CHANNEL_PRERELEASE or "-rc." not in version
+        return self.channel == UPDATE_CHANNEL_RELEASE or "-rc." not in version
 
     @staticmethod
     def _approved_release_branch(version: str) -> str:
         """Return the immutable source branch allowed to publish a release."""
 
         return (
-            UPDATE_PRERELEASE_BRANCH
+            UPDATE_RELEASE_BRANCH
             if "-rc." in str(version)
             else UPDATE_CHECK_BRANCH
         )
@@ -343,12 +349,8 @@ class ApplicationUpdater:
     ) -> tuple[str, ReleaseTarget | None]:
         remote_head = ""
         releases: list[tuple[tuple[int, int, int, int, int], ReleaseTarget]] = []
-        branch = (
-            UPDATE_PRERELEASE_BRANCH
-            if self.channel == UPDATE_CHANNEL_PRERELEASE
-            else UPDATE_CHECK_BRANCH
-        )
-        main_ref = f"refs/heads/{branch}"
+        branch_refs = self._channel_branch_refs()
+        branch_heads: dict[str, str] = {}
         tag_ref_prefix = f"refs/tags/{RELEASE_TAG_PREFIX}"
 
         for line in output.splitlines():
@@ -356,8 +358,8 @@ class ApplicationUpdater:
             if len(parts) < 2:
                 continue
             sha, ref = parts[0].strip(), parts[1].strip()
-            if ref == main_ref:
-                remote_head = sha
+            if ref in branch_refs:
+                branch_heads[ref] = sha
                 continue
             if not ref.startswith(tag_ref_prefix):
                 continue
@@ -374,10 +376,16 @@ class ApplicationUpdater:
                 ),
             ))
 
+        remote_head = next((branch_heads[ref] for ref in branch_refs if ref in branch_heads), "")
         if not releases:
             return remote_head, None
         releases.sort(key=lambda item: item[0])
         return remote_head, releases[-1][1]
+
+    def _channel_branch_refs(self) -> tuple[str, ...]:
+        if self.channel == UPDATE_CHANNEL_RELEASE:
+            return (f"refs/heads/{UPDATE_RELEASE_BRANCH}", f"refs/heads/{UPDATE_PRERELEASE_BRANCH}")
+        return (f"refs/heads/{UPDATE_CHECK_BRANCH}",)
 
     def _query_remote_release(
         self,
@@ -390,7 +398,7 @@ class ApplicationUpdater:
                     "ls-remote",
                     "--refs",
                     "origin",
-                    f"refs/heads/{UPDATE_PRERELEASE_BRANCH if self.channel == UPDATE_CHANNEL_PRERELEASE else UPDATE_CHECK_BRANCH}",
+                    *self._channel_branch_refs(),
                     f"refs/tags/{RELEASE_TAG_PREFIX}*",
                 ],
                 timeout=timeout,
@@ -420,6 +428,10 @@ class ApplicationUpdater:
         branch = self._approved_release_branch(target.version)
         branch_ref = f"refs/heads/{branch}"
         tag_ref = f"refs/tags/{target.tag}"
+        lookup = (branch_ref, tag_ref)
+        legacy_ref = f"refs/heads/{UPDATE_PRERELEASE_BRANCH}"
+        if branch == UPDATE_RELEASE_BRANCH:
+            lookup += (legacy_ref,)
 
         try:
             with self._git_prefix((CORE_TOKEN_ID,)) as git_cmd:
@@ -428,8 +440,7 @@ class ApplicationUpdater:
                         "ls-remote",
                         "--refs",
                         "origin",
-                        branch_ref,
-                        tag_ref,
+                        *lookup,
                     ],
                     timeout=timeout,
                 )
@@ -445,7 +456,7 @@ class ApplicationUpdater:
         refs: dict[str, str] = {}
         for line in output.splitlines():
             parts = line.split()
-            if len(parts) < 2 or parts[1] not in {branch_ref, tag_ref}:
+            if len(parts) < 2 or parts[1] not in lookup:
                 continue
             sha, ref = parts[0].strip(), parts[1].strip()
             if ref in refs:
@@ -453,9 +464,13 @@ class ApplicationUpdater:
                 return None
             refs[ref] = sha
 
+        # A development mirror is a compatibility path only while the new
+        # branch is absent. Never retry a failed release ancestry on it.
+        if branch == UPDATE_RELEASE_BRANCH and branch_ref not in refs and legacy_ref in refs:
+            branch, branch_ref = UPDATE_PRERELEASE_BRANCH, legacy_ref
         remote_branch = refs.get(branch_ref)
         remote_tag = refs.get(tag_ref)
-        if not remote_branch or not remote_tag:
+        if not remote_branch or not re.fullmatch(r"[0-9a-f]{40}", remote_branch) or not remote_tag:
             self.report.error = (
                 f"Remote did not return both approved branch {branch} and tag "
                 f"{target.tag}; refusing update."
@@ -1019,6 +1034,7 @@ class ApplicationUpdater:
             phase = "pending-marker"
             finish_install(pending)
         except (OSError, ScheduledRuntimeError, SchedulerStateError):
+            self.report.failure_phase = phase
             log.warning("scheduler runtime update failed phase=%s", phase)
             try:
                 staged.restore()
@@ -1034,8 +1050,10 @@ class ApplicationUpdater:
             except (OSError, ScheduledRuntimeError, SchedulerStateError):
                 self.report.scheduled_status = "repair-required"
                 self.report.error = "Scheduled runtime rollback requires repair."
+                self.report.rollback_state = "failed"
                 return False
             staged.discard()
+            self.report.rollback_state = "verified"
             self.report.core_changed = False
             self.report.scheduled_status = "failed"
             self.report.error = "Candidate failed; previous runtime was restored and verified."
@@ -1272,6 +1290,7 @@ class ApplicationUpdater:
             touch_runtime_operation()
 
         if not self._run_setup():
+            self.report.failure_phase = "setup"
             return self.report
 
         touch_runtime_operation()

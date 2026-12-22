@@ -38,8 +38,11 @@ def main() -> int:
     try:
         with hub_sync_lock():
             return _main_locked()
-    except (HubSyncBusy, OSError):
+    except HubSyncBusy:
         print("SysApps Hub collection deferred: another operation owns the lock.", file=sys.stderr)
+        return 75  # Retry at the next tick, without advancing normal cadence.
+    except OSError:
+        print("SysApps Hub collection failed to acquire its lock.", file=sys.stderr)
         return 1
 
 
@@ -75,6 +78,21 @@ def _main_locked() -> int:
 
         if effective_sync_mode() != "timer":
             log.info("SysApps post-update Hub collection deferred: timer mode is inactive.")
+            return 1
+
+    if post_update:
+        from libs.app.scheduler_outcome import queue_verified_request
+        from libs.app.scheduler_state import SchedulerStateError, load_pending
+        from libs.app.self_updater import ApplicationUpdater
+
+        try:
+            if load_pending() is None:
+                updater = ApplicationUpdater(Path(__file__).resolve().parents[3])
+                sha, version = updater._head(), updater._read_release_version()
+                if sha and version:
+                    queue_verified_request(sha, version)
+        except (OSError, SchedulerStateError):
+            log.warning("scheduler update outcome deferred reason=local-queue")
             return 1
 
     hub_runtime.clear_providers()

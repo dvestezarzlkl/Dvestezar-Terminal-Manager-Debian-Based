@@ -53,7 +53,7 @@ HUB_SYNC_INTERVAL_MINUTES:int = 60                           # local scheduler i
 SCHEDULER_UPDATE_CHECK:bool = True                            # local only, base timer is 5min
 SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES:int = 15              # local only: 15/30/60/120/360/720/1440
 SCHEDULER_AUTO_INSTALL:bool = True                            # local only; candidate must pass compatibility checks
-SCHEDULER_UPDATE_CHANNEL:str = "main"                        # local only: main/prerelease
+SCHEDULER_UPDATE_CHANNEL:str = "main"                        # local only: main/release (legacy prerelease is accepted)
 
 # Centrální distribuce přenositelných nastavení
 SETTINGS_URL:str          = ""                              # HTTPS URL s jedním šifrovaným SYSAPP1E balíkem

@@ -16,7 +16,7 @@ from libs.app.hub.scheduler import set_schedule, timer_status
 from libs.app.hub.sync_policy import effective_sync_mode
 from libs.app.hub.systemd_diagnostics import inspect_timer_sync
 from libs.app.self_updater import (
-    UPDATE_CHANNEL_MAIN, UPDATE_CHANNEL_PRERELEASE, normalize_update_channel,
+    UPDATE_CHANNEL_MAIN, UPDATE_CHANNEL_RELEASE, normalize_update_channel,
 )
 from libs.app.scheduler_state import (
     HUB_INTERVALS, UPDATE_CHECK_INTERVALS, Job, SchedulerStateError,
@@ -255,9 +255,9 @@ class SchedulerMenu(c_menu):
             [
                 select_item(TXT_SCHEDULER_CHANNEL_MAIN, "M", UPDATE_CHANNEL_MAIN),
                 select_item(
-                    TXT_SCHEDULER_CHANNEL_PRERELEASE,
+                    TXT_SCHEDULER_CHANNEL_RELEASE,
                     "P",
-                    UPDATE_CHANNEL_PRERELEASE,
+                    UPDATE_CHANNEL_RELEASE,
                 ),
             ],
             title=TXT_SCHEDULER_UPDATE_CHANNEL,
@@ -266,7 +266,7 @@ class SchedulerMenu(c_menu):
         if result is None or result.item is None:
             return None
         value = normalize_update_channel(result.item.data)
-        if value not in (UPDATE_CHANNEL_MAIN, UPDATE_CHANNEL_PRERELEASE):
+        if value not in (UPDATE_CHANNEL_MAIN, UPDATE_CHANNEL_RELEASE):
             return onSelReturn().errRet(TXT_SCHEDULER_SAVE_FAILED)
         old = getattr(cfg, "SCHEDULER_UPDATE_CHANNEL", UPDATE_CHANNEL_MAIN)
         cfg.SCHEDULER_UPDATE_CHANNEL = value

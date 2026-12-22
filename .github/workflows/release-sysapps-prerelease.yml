@@ -1,9 +1,9 @@
-name: Publish SysApps prerelease tag
+name: Publish SysApps release-channel tag
 
 on:
   push:
     branches:
-      - prerelease
+      - release
     paths:
       - "release.json"
 
@@ -14,7 +14,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout prerelease commit
+      - name: Checkout release-channel commit
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
@@ -66,7 +66,19 @@ jobs:
         shell: bash
         run: python -m unittest -v tests.test_self_updater tests.test_hub_db_routing tests.test_startup_diagnostics
 
-      - name: Publish immutable prerelease lightweight tag
+      - name: Verify the legacy development mirror, when present
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code origin refs/heads/prerelease; then
+            git fetch --no-tags origin refs/heads/prerelease
+            git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
+          else
+            code=$?
+            test "$code" -eq 2
+          fi
+
+      - name: Publish immutable release-channel lightweight tag
         shell: bash
         env:
           TAG: ${{ steps.meta.outputs.tag }}

@@ -5,6 +5,8 @@
 - Automatická změna závislostí připraví venv s interpreterem mimo přepínanou cestu. Verifier umí ještě před aktivací opravit oddělený venv připravený starším updaterem a log rozliší přípravu, ověření instalace a fázi případného selhání (#3843).
 - Pokud vybraná aktualizace čeká na uvolnění zámku, scheduler odloží novou plánovanou synchronizaci Hubu. Při dalším ticku má stejný kandidát přednost (#3843).
 
+- Vývojový kanál používá větev `release` a přijímá dosavadní lokální nastavení. Hub 016 dostává skutečný výsledek aktualizace s verzí a SHA, včetně kódu chyby a rollbacku (#3843).
+
 ## v2.26.16
 
 - Po ověřené aktualizaci se Hub v režimu timer synchronizuje mimo běžný interval. Při chybě se požadavek zachová pro opakování (#3843).

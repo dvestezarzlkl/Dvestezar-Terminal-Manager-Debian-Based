@@ -56,13 +56,20 @@ def mark(sha: str, *, path: Path = PATH, lock: Path = LOCK, owner_uid: int = 0) 
         raise SchedulerStateError('Post-update Hub request is busy.') from exc
 
 
+def current(*, path: Path = PATH, owner_uid: int = 0) -> Request | None:
+    """Read the exact post-install receipt without consuming it."""
+    return _load(path, owner_uid)
+
+
 def begin(*, path: Path = PATH, lock: Path = LOCK, owner_uid: int = 0,
-          now: int | None = None) -> Request | None:
+          now: int | None = None, retry_pending: bool = False) -> Request | None:
     now = int(time.time()) if now is None else now
     try:
         with hub_sync_lock(path=lock):
             current = _load(path, owner_uid)
-            if current is None or (current.attempt and current.attempt <= now < current.attempt + RETRY_SECONDS):
+            if current is None:
+                return None
+            if not retry_pending and current.attempt and current.attempt <= now < current.attempt + RETRY_SECONDS:
                 return None
             updated = Request(current.sha, current.token, now)
             _save(path, owner_uid, updated)

@@ -311,6 +311,18 @@ class HubRuntime:
             )
             return report
 
+        from libs.app.scheduler_outcome import acknowledge, pending as pending_update_outcomes
+
+        try:
+            for outcome in pending_update_outcomes():
+                database.record_update_outcome(host.machine_id, outcome)
+                acknowledge(outcome)
+        except Exception:
+            # Delivery is independent of provider results. Keep the queue on
+            # any transport error and never log connector or payload contents.
+            report.warnings.append("Scheduler update outcome delivery deferred.")
+            log.warning("scheduler update outcome deferred reason=delivery")
+
         for step, (key, registration) in enumerate(providers, start=2):
             emit_progress(step, key.replace("_", " "))
             try:
