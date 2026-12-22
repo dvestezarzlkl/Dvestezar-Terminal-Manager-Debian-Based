@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.26.17
+## v2.26.17-rc.1
 
 - Automatická změna závislostí připraví venv s interpreterem mimo přepínanou cestu. Verifier umí ještě před aktivací opravit oddělený venv připravený starším updaterem a log rozliší přípravu, ověření instalace a fázi případného selhání (#3843).
 - Pokud vybraná aktualizace čeká na uvolnění zámku, scheduler odloží novou plánovanou synchronizaci Hubu. Při dalším ticku má stejný kandidát přednost (#3843).
