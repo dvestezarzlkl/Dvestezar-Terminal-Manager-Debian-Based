@@ -95,7 +95,9 @@ class HubMySqlIntegrationTests(unittest.TestCase):
 
     def test_php_inventory_and_catalog_sync(self) -> None:
         host = self._host("machine-php", "host-php")
+        peer = self._host("machine-php-peer", "host-php-peer")
         self.database.sync_core(host)
+        self.database.sync_core(peer)
         inventory = HubPhpInventory(
             (HubPhpRuntime("8.2.37", "fpm", True),),
             (HubPhpPackage("php8.2-cli", "8.2.22"), HubPhpPackage("php8.3-cli", repository_candidate="8.3.31")),
@@ -113,6 +115,8 @@ class HubMySqlIntegrationTests(unittest.TestCase):
         self.assertEqual(published.revision, 1)
         self.assertEqual(self.database.sync_provider(host.machine_id, catalog_snapshot(0)).remote_updates, (published,))
         self.assertEqual(self.database.sync_provider(host.machine_id, catalog_snapshot(1)).remote_updates, ())
+        peer_before, = self.database.sync_provider(peer.machine_id, catalog_snapshot(0)).remote_updates
+        self.assertEqual(peer_before, published)
         with self.assertRaisesRegex(ValueError, "revision conflict"):
             self.database.publish_php_extension_template(
                 ExtensionTemplate("WebDebug", ("xdebug",)), expected_revision=0, machine_id=host.machine_id,
@@ -138,14 +142,23 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             self.database.publish_php_extension_template(
                 renamed, expected_revision=2, machine_id=host.machine_id, previous_name=template.name,
             )
-        update, = self.database.sync_provider(
-            host.machine_id, catalog_snapshot(2),
-        ).remote_updates
-        self.assertEqual(update, result)
+        kept = self.database.publish_php_extension_template(
+            renamed, expected_revision=3, machine_id=host.machine_id, previous_name=renamed.name,
+        )
+        self.assertEqual(kept, result)
         with TemporaryDirectory() as directory:
             cache = Path(directory) / "templates.json"
+            cache_catalog(peer_before, cache)
+            update, = self.database.sync_provider(
+                peer.machine_id, catalog_snapshot(load_catalog(cache).revision),
+            ).remote_updates
             cache_catalog(update, cache)
-            self.assertEqual(load_catalog(cache), result)
+            synced = load_catalog(cache)
+            self.assertEqual(synced.revision, 3)
+            self.assertEqual(synced.templates, (other, renamed))
+            self.assertNotIn(template.name, {row.name for row in synced.templates})
+            self.assertEqual(synced, result)
+            self.assertEqual(self.database.sync_provider(peer.machine_id, catalog_snapshot(3)).remote_updates, ())
 
     @staticmethod
     def _historical_schema(settings: HubSettings, version: int) -> HubSchemaManager:

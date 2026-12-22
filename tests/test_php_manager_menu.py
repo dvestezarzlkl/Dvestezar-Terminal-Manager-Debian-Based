@@ -2,6 +2,7 @@
 
 import os
 import ast
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -26,7 +27,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.5.0")
+        self.assertEqual(php_menu.menu._VERSION_, "0.6.0")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -44,38 +45,104 @@ class PHPManagerMenuTests(unittest.TestCase):
             instance.refresh_inventory(None)
             self.assertEqual(discover.call_count, 2)
         self.assertEqual(instance.inventory["ispconfig"]["state"], "confirmed-absent")
-        series, heading, *actions = [item for item in instance.menu if item is not None]
+        series, *actions = [item for item in instance.menu if item is not None]
         self.assertEqual(series.label.strip(), "PHP 8.2")
+        self.assertEqual(series.atRight, "8.2.31")
         series.onSelect._runSelItem = series
         series.onSelect.onEnterMenu()
-        registration, cli, cgi, fpm, packages = series.onSelect.menu
-        self.assertEqual(series.atRight, "8.2.31")
-        self.assertEqual(packages.label.strip(), php_menu.TXT_PHP_PACKAGES_EXT)
-        self.assertEqual(registration.atRight, php_menu.TXT_PHP_ISPCONFIG_ABSENT)
+        sections = {item.choice: item for item in series.onSelect.menu if item.choice}
+        self.assertEqual(set(sections), {"c", "f", "b", "u"})
+        absent = next(item for item in series.onSelect.menu if item.label.strip() == "ISPConfig")
+        self.assertEqual(absent.atRight, php_menu.TXT_PHP_ISPCONFIG_ABSENT)
+        cli = sections["c"]
         cli.onSelect._runSelItem = cli
         cli.onSelect.onEnterMenu()
         self.assertEqual(cli.onSelect.menu[0].label.strip(), "/usr/bin/php8.2")
-        self.assertEqual(cgi.atRight, php_menu.TXT_PHP_NOT_OBSERVED)
+        fpm = sections["f"]
         fpm.onSelect._runSelItem = fpm
         fpm.onSelect.onEnterMenu()
         service_item = fpm.onSelect.menu[0]
-        with patch.object(php_menu, "c_service") as service:
-            service.return_value.status.return_value = SimpleNamespace(ActiveState="active", SubState="running")
-            self.assertIn("active / running", service_item.onSelect(service_item).ok)
-            service.assert_called_once_with("php8.2-fpm.service")
-        self.assertIn(php_menu.TXT_PHP_REVIEW, heading.label)
-        self.assertEqual(
-            [(item.choice, item.label.strip()) for item in actions],
-            [
-                ("t", php_menu.TXT_PHP_TEMPLATES),
-                ("b", php_menu.TXT_PHP_BUILD_DRAFT),
-                ("j", php_menu.TXT_PHP_JSON),
-                ("p", php_menu.TXT_PHP_BUILD_REQ),
-                ("u", php_menu.TXT_PHP_CHECK_UPDATE),
-                ("e", php_menu.TXT_PHP_EXPORT),
-                ("r", php_menu.TXT_PHP_REFRESH),
-            ],
+        self.assertEqual(service_item.choice, "mng")
+        self.assertEqual(service_item.data[1], "php8.2-fpm.service")
+        update = sections["u"]
+        update.onSelect._runSelItem = update
+        update.onSelect.onEnterMenu()
+        update.onSelect.onShowMenu()
+        self.assertEqual([item.choice for item in update.onSelect.menu], ["c", "u"])
+        self.assertEqual([(item.choice, item.label.strip()) for item in actions], [
+            ("u", php_menu.TXT_PHP_CHECK_UPDATE),
+            ("t", php_menu.TXT_PHP_TEMPLATES),
+            ("b", php_menu.TXT_PHP_BUILD_DRAFT),
+            ("d", php_menu.TXT_PHP_DIAGNOSTICS),
+        ])
+        diagnostics = actions[-1]
+        diagnostics.onSelect._runSelItem = diagnostics
+        diagnostics.onSelect.onEnterMenu()
+        diagnostics.onSelect.onShowMenu()
+        self.assertEqual([item.choice for item in diagnostics.onSelect.menu], ["j", "p", "r"])
+        result = instance.show_inventory(None)
+        path = Path(result.ok.rsplit(" ", 1)[-1])
+        try:
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["ispconfig"]["state"], "confirmed-absent")
+        finally:
+            path.unlink()
+
+    @unittest.skipIf(os.name == "nt", "systemd runtime is POSIX-only")
+    def test_exact_fpm_command_accepts_dev_unit_shapes_and_rejects_another_configuration(self):
+        from libs.app.php_manager.fpm_service import _execution_config
+
+        for binary, config, ini, args, expected_ini in (
+            ("/usr/sbin/php-fpm8.2", "/etc/php/8.2/fpm/php-fpm.conf", "/etc/php/8.2/fpm/php.ini",
+             "--nodaemonize --fpm-config /etc/php/8.2/fpm/php-fpm.conf", None),
+            ("/opt/phpsys/php-8.2.37/sbin/php-fpm", "/opt/phpsys/php-8.2.37/etc/php-fpm.conf",
+             "/opt/phpsys/php-8.2.37/etc/php.ini",
+             "-c /opt/phpsys/php-8.2.37/etc/php.ini -F -y /opt/phpsys/php-8.2.37/etc/php-fpm.conf",
+             Path("/opt/phpsys/php-8.2.37/etc/php.ini")),
+        ):
+            status = SimpleNamespace(ExecStart=f"{{ path={binary} ; argv[]={binary} {args} ; ignore_errors=no }}")
+            self.assertEqual(_execution_config(status, Path(binary), Path(config), Path(ini)), (True, expected_ini))
+            status.ExecStart = status.ExecStart.replace(config, "/etc/php/8.3/fpm/php-fpm.conf")
+            self.assertEqual(_execution_config(status, Path(binary), Path(config), Path(ini)), (False, None))
+
+    @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
+    def test_fpm_menu_revalidates_before_mutation_and_only_offers_supported_reload(self):
+        from libs.JBLibs.systemdService import ServiceAction
+        from libs.app.menus.app_45_php_manager import fpm_menu
+
+        subject = fpm_menu.FpmServiceMenu()
+        subject.unit = "php8.2-fpm.service"
+        subject.usage = SimpleNamespace(ispconfig_webs=1, apache_vhosts=None)
+        service = SimpleNamespace(
+            fullName=subject.unit,
+            enabled=lambda status: True,
+            running=lambda status: True,
         )
+        target = SimpleNamespace(
+            status=SimpleNamespace(ActiveState="active", CanReload=True),
+            service=service, identity=("apt", subject.unit), origin="apt",
+            validate_config=lambda: False,
+        )
+        with patch.object(fpm_menu.os, "geteuid", return_value=0), patch.object(subject, "_verified", return_value=target):
+            subject.onShowMenu()
+            self.assertIn("rl", [item.choice for item in subject.menu])
+            target.status.CanReload = False
+            subject.onShowMenu()
+            self.assertNotIn("rl", [item.choice for item in subject.menu])
+            with patch.object(fpm_menu, "cls"), patch.object(fpm_menu, "confirm", return_value=True), patch.object(
+                fpm_menu, "run_service_action",
+            ) as apply:
+                result = subject._change(ServiceAction.RESTART)
+                self.assertEqual(result.err, fpm_menu.TXT_PHP_SERVICE_CONFIG_FAILED)
+                apply.assert_not_called()
+        with patch.object(fpm_menu.os, "geteuid", return_value=0), patch.object(
+            subject, "_verified", side_effect=[target, None],
+        ), patch.object(fpm_menu, "cls"), patch.object(fpm_menu, "confirm", return_value=True), patch.object(
+            fpm_menu, "run_service_action",
+        ) as apply:
+            result = subject._change(ServiceAction.STOP)
+            self.assertEqual(result.err, fpm_menu.TXT_PHP_SERVICE_OWNERSHIP)
+            apply.assert_not_called()
 
 
 if __name__ == "__main__":

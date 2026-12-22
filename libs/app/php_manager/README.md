@@ -99,11 +99,32 @@ additions, extensions already in the draft and extensions unavailable
 for that target. Confirming only adds the applicable extensions. APT Apply
 simulates the current plan, shows its dependency effects and requires
 confirmation. A source build draft selects requirements of a pinned source
-profile and shows the build dependencies and available target artifacts.
+profile and shows the build dependencies and supported artifact targets.
 
 The **Source build requirements** item reports runtime capabilities and ABI
 checks for a proposed build. The **Packages and extensions** menu owns the
 APT dependency simulation and package transactions.
+
+## Terminal workflow
+
+Choose a PHP installation to review configured use, CLI/CGI/FPM and
+packages. APT extension edits keep a draft and load templates into the
+same draft. **Updates** separates a read-only candidate check from a
+reviewed APT transaction. The top-level overview compares all observed
+installations. Managed PHP uses the pinned catalog for the host's OS
+and architecture. The managed update action prepares a build draft.
+
+**Manage service** under FPM opens the same controls for both package and
+managed builds. The effective unit, binary and FPM configuration must match
+the installation. The confirmation shows the exact unit, its origin and
+the last observed site counts. Start, restart and supported reload test the
+selected configuration first. The menu reads back the resulting systemd
+state after the operation.
+
+**ISPConfig – setup instructions** shows the fields for the selected
+installation and can save the associated YAML reference. Diagnostics
+can refresh local inventory or save a sanitized owner-only JSON file.
+The configured usage counts describe inventory, not live traffic.
 
 ## Pinned PHP source builds
 

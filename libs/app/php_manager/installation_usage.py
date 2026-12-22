@@ -84,7 +84,9 @@ def _managed_view(build: ManagedPhp, pools: list[dict[str, Any]]) -> Installatio
           "ini": {"Loaded Configuration File": str(build.prefix / "etc/php.ini")}}
          for sapi, binary in (("cli", "bin/php"), ("fpm", "sbin/php-fpm"))],
         [{"unit": build.unit, "php_version": build.series,
-          "state": unit.get("active_state", "unknown"), "managed": True}],
+          "state": unit.get("active_state", "unknown"), "managed": True,
+          "path": f"/etc/systemd/system/{build.unit}", "systemd_observation": unit,
+          "state_source": "systemd_show" if unit else "systemd_probe_unavailable"}],
         [pool for pool in pools if _under(pool, build.prefix / "etc/php-fpm.d")],
         managed=True,
     )

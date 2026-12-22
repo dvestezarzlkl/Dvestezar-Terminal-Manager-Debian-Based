@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.18-rc.2
+
+- PHP Manager odděluje režimy PHP, balíky, šablony, kontrolu dostupnosti aktualizací a potvrzenou aktualizaci řady. Inventuru ukládá jako soubor JSON a podklady pro ISPConfig exportuje pro vybranou instalaci (#3557).
+- Správa ověřených balíčkových i vlastních PHP-FPM jednotek používá stejné systemd ovládání. Zobrazuje stav, logy a dopad podle inventury. Před startem, restartem a podporovaným reloadem ověří FPM konfiguraci (#3556, #3557).
+- CI ověřuje přesný gitlink při checkoutu JBLibs. Vývojový RC používá JBLibs 1.2.71 s jednotnou klávesou F3 pro filtrování.
+
 ## v2.26.18-rc.1
 
 - PHP Manager ukazuje rozdíl před převzetím šablony do APT nebo vlastního buildu. APT Apply znovu ověří závislosti a vyžádá potvrzení (#3557).

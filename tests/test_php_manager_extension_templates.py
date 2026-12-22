@@ -47,7 +47,7 @@ class PHPTemplateDraftTests(unittest.TestCase):
     def test_load_template_shows_review_before_adding_to_package_draft(self):
         from libs.app.menus.app_45_php_manager import menu as php_menu, template_menu
 
-        packages = php_menu._PackagesMenu()
+        packages = php_menu._PackagesMenu(lambda: None)
         packages.snapshot = AptSeries("8.2", {}, {"php8.2-apcu": "5.2"}, frozenset({"php8.2-apcu"}))
         packages.selected = {"php8.2-curl", "php8.2-zip"}
         row = ExtensionTemplate("JBCore", ("apcu", "curl", "imagick"))

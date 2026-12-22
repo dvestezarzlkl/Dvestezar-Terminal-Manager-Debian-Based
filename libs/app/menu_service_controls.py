@@ -1,5 +1,7 @@
 """Shared SysApps service controls backed by JBLibs c_service."""
 
+import os
+import subprocess
 from typing import Callable, Mapping
 
 from libs.JBLibs.c_menu import c_menu_item, onSelReturn
@@ -10,10 +12,41 @@ def service_items(
     service: c_service,
     status: c_service_status,
     entries: Mapping[ServiceAction, tuple[str, str, Callable[[c_menu_item], onSelReturn | None]]],
+    *,
+    reload_entry: c_menu_item | None = None,
 ) -> list[c_menu_item]:
-    """Build the same lifecycle choices with app-provided labels and callbacks."""
-    return [
+    """Build lifecycle choices with app-provided labels and callbacks."""
+    actions = [
         c_menu_item(label, key, callback, data=action)
         for action in available_service_actions(service, status)
         for label, key, callback in (entries[action],)
     ]
+    if reload_entry is not None and status.CanReload is True and service.running(status):
+        actions.append(reload_entry)
+    return actions
+
+
+def reload_service(service: c_service) -> bool:
+    """Reload a running unit when systemd advertises reload support, then read it back."""
+    before = service.status()
+    if before is None or before.CanReload is not True or not service.running(before):
+        return False
+    result = subprocess.run(
+        ["systemctl", "reload", service.fullName], check=False, timeout=30,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env={"PATH": os.defpath, "LC_ALL": "C"},
+    )
+    after = service.status()
+    return (result.returncode == 0 and after is not None
+            and service.running(after) and after.MainPID > 0)
+
+
+def service_journal(service: c_service) -> tuple[str, ...]:
+    """Return a bounded, local journal view of the exact selected unit."""
+    result = subprocess.run(
+        ["journalctl", "--no-pager", "--output=short", "--lines=50", f"--unit={service.fullName}"],
+        check=True, timeout=8, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+        env={"PATH": os.defpath, "LC_ALL": "C.UTF-8"},
+    )
+    return tuple("".join(char for char in line[:500] if char.isprintable())
+                 for line in result.stdout.splitlines())

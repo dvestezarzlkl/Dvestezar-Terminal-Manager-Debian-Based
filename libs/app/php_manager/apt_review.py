@@ -190,8 +190,8 @@ def review_module_changes(snapshot: AptSeries, selected: set[str]) -> AptTransac
     return _review(snapshot, {name: snapshot.candidates[name] for name in add}, remove, upgrade=False)
 
 
-def review_upgrade(snapshot: AptSeries) -> AptTransaction:
-    """Only upgrade installed packages in this PHP series with a higher candidate."""
+def cached_upgrade_pins(snapshot: AptSeries) -> dict[str, str]:
+    """Find higher, repository-backed candidates for the exact installed packages."""
     pins = {}
     for name, current in snapshot.installed.items():
         candidate = snapshot.candidates.get(name)
@@ -203,7 +203,14 @@ def review_upgrade(snapshot: AptSeries) -> AptTransaction:
         )
         if result.returncode == 0:
             pins[name] = candidate
-    return _review(snapshot, pins, set(), upgrade=True)
+        elif result.returncode != 1:
+            raise ValueError("dpkg could not compare installed and cached PHP versions")
+    return pins
+
+
+def review_upgrade(snapshot: AptSeries) -> AptTransaction:
+    """Only upgrade installed packages in this PHP series with a higher candidate."""
+    return _review(snapshot, cached_upgrade_pins(snapshot), set(), upgrade=True)
 
 
 def apply_reviewed_transaction(transaction: AptTransaction, rebuild: Callable[[], AptTransaction]) -> Path:
