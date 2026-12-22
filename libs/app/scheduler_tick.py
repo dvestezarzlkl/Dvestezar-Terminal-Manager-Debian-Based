@@ -239,24 +239,27 @@ def _save_retry(selected: BusyRelease | None) -> None:
         log.warning("scheduler deferred release state could not be saved")
 
 
-def _retry_busy_release(root: Path, history: History, channel: str) -> None:
+def _retry_busy_release(root: Path, history: History, channel: str) -> bool:
+    """Retry the selected release and report whether it still waits on a lock."""
     if history.check.result != "available" or history.update.result != "busy":
-        return
+        return False
     try:
         selected = load_busy_release()
     except (OSError, SchedulerStateError):
         log.warning("scheduler deferred release state could not be read")
-        return
+        return False
     if selected is None or (
         selected.channel != channel
         or selected.version != history.available_version
         or selected.checked_at != history.check.success
     ):
-        return
+        return False
     log.info("scheduler update retry after busy version=%s", selected.version)
     _install_selected(root, selected.target, history, before_sha=selected.before_sha)
-    if history.update.result != "busy":
-        _save_retry(None)
+    if history.update.result == "busy":
+        return True
+    _save_retry(None)
+    return False
 
 
 def tick(root: Path = APP_ROOT) -> int:
@@ -280,6 +283,7 @@ def tick(root: Path = APP_ROOT) -> int:
 
     check_enabled = cfg.SCHEDULER_UPDATE_CHECK is True
     auto_install = cfg.SCHEDULER_AUTO_INSTALL is True
+    update_waiting_for_lock = False
     scheduler_rc = 0
     check_interval = cfg.SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES
     check_interval_valid = (
@@ -315,6 +319,7 @@ def tick(root: Path = APP_ROOT) -> int:
                         _save_retry(BusyRelease(
                             available.local_head, target.sha, target.version, channel, history.check.success,
                         ))
+                        update_waiting_for_lock = True
                 else:
                     log.warning("scheduler update blocked reason=invalid-target")
                     history.update.finish(int(time.time()), "blocked")
@@ -335,7 +340,7 @@ def tick(root: Path = APP_ROOT) -> int:
     else:
         log.debug("scheduler release-check skipped reason=not-due next_epoch=%d", next_due_at(history.check, now, check_interval * 60))
         if auto_install:
-            _retry_busy_release(root, history, channel)
+            update_waiting_for_lock = _retry_busy_release(root, history, channel)
     save_history(history)
 
     if load_pending() is not None:
@@ -352,6 +357,11 @@ def tick(root: Path = APP_ROOT) -> int:
         save_history(history)
         return 1
     if hub_active:
+        if update_waiting_for_lock:
+            # Even if the other process releases its flock moments later, keep
+            # this tick from starting a collector before the queued install.
+            log.info("scheduler hub-sync deferred reason=update-waiting-for-lock")
+            return scheduler_rc
         now = int(time.time())
         from libs.app.post_update_sync import begin
         try:

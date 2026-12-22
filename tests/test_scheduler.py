@@ -68,7 +68,8 @@ class SchedulerStateTests(unittest.TestCase):
 class SchedulerTickTests(unittest.TestCase):
     def test_busy_release_retries_on_next_tick_before_due_hub_sync(self):
         history = state.History()
-        history.hub.success = 4500
+        history.hub.start(4300)
+        history.hub.finish(4300, "ok", ok=True)
         events = []
         clock = SimpleNamespace(now=8000)
         queue = SimpleNamespace(selected=None)
@@ -82,7 +83,7 @@ class SchedulerTickTests(unittest.TestCase):
 
         def install(install_root, target, progress, *, before_sha=None):
             events.append(("install", install_root, target, before_sha))
-            progress.update.finish(clock.now, "busy" if clock.now == 8000 else "installed")
+            progress.update.finish(clock.now, "busy" if clock.now < 8600 else "installed")
 
         def child(*args):
             events.append(("hub", *args))
@@ -108,10 +109,22 @@ class SchedulerTickTests(unittest.TestCase):
             self.assertEqual(queue.selected, retry.BusyRelease(before, target_sha, chosen.version, "prerelease", 8000))
             self.assertEqual(events, [("install", root, chosen, None)])
 
+            # Both jobs were already due. Another busy result must leave the
+            # Hub history untouched so it can run as soon as the update clears.
             clock.now += 300
             self.assertEqual(tick.tick(root), 0)
             self.assertEqual(events, [
                 ("install", root, chosen, None),
+                ("install", root, chosen, before),
+            ])
+            self.assertEqual(history.hub, state.Job(4300, 4300, "ok"))
+            self.assertEqual(queue.selected.target, chosen)
+
+            clock.now += 300
+            self.assertEqual(tick.tick(root), 0)
+            self.assertEqual(events, [
+                ("install", root, chosen, None),
+                ("install", root, chosen, before),
                 ("install", root, chosen, before),
                 ("hub", root, ["--hub-sync"], 600),
             ])
@@ -119,17 +132,71 @@ class SchedulerTickTests(unittest.TestCase):
             self.assertEqual(history.check.success, 8000)
             self.assertIsNone(queue.selected)
 
-    def test_busy_retry_invalidates_candidate_after_channel_change(self):
+    def test_invalid_or_disabled_busy_retry_does_not_hold_due_hub_sync(self):
+        root = Path("/fixture")
+        version = "2.26.15-rc.3"
+        for channel, available, checked_at, auto_install in (
+            ("main", version, 7900, True),
+            ("prerelease", "2.26.15-rc.4", 7900, True),
+            ("prerelease", version, 7800, True),
+            ("prerelease", version, 7900, False),
+        ):
+            with self.subTest(channel=channel, available=available, checked_at=checked_at, auto_install=auto_install):
+                history = state.History()
+                history.check.finish(7900, "available", ok=True)
+                history.update.finish(7900, "busy")
+                history.available_version = available
+                selected = retry.BusyRelease("a" * 40, "b" * 40, version, "prerelease", checked_at)
+                with patch.object(cfg, "load"), patch.object(cfg, "HUB_ENABLED", True), patch.object(
+                    cfg, "HUB_SYNC_INTERVAL_MINUTES", 60,
+                ), patch.object(tick, "effective_sync_mode", return_value="timer"), patch.object(
+                    cfg, "SCHEDULER_UPDATE_CHECK", True,
+                ), patch.object(cfg, "SCHEDULER_AUTO_INSTALL", auto_install), patch.object(
+                    cfg, "SCHEDULER_UPDATE_CHANNEL", channel,
+                ), patch.object(cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 15), patch.object(
+                    tick, "time", SimpleNamespace(time=lambda: 8000),
+                ), patch.object(tick, "load_history", return_value=history), patch.object(
+                    tick, "load_pending", return_value=None,
+                ), patch.object(tick, "save_history"), patch.object(
+                    tick, "load_busy_release", return_value=selected,
+                ), patch.object(tick, "_attempt_update") as attempt, patch.object(
+                    tick, "_child", return_value=0,
+                ) as child:
+                    self.assertEqual(tick.tick(root), 0)
+                attempt.assert_not_called()
+                child.assert_called_once_with(root, ["--hub-sync"], 600)
+
+    def test_busy_retry_with_changed_base_runs_due_hub_sync(self):
+        root = Path("/fixture")
         history = state.History()
-        history.check.finish(2000, "available", ok=True)
-        history.update.finish(2000, "busy")
-        history.available_version = "2.26.15-rc.3"
-        selected = retry.BusyRelease("a" * 40, "b" * 40, history.available_version, "prerelease", 2000)
-        with patch.object(tick, "load_busy_release", return_value=selected), patch.object(
-            tick, "_attempt_update",
-        ) as attempt:
-            tick._retry_busy_release(Path("/fixture"), history, "main")
-        attempt.assert_not_called()
+        history.check.finish(7900, "available", ok=True)
+        history.update.finish(7900, "busy")
+        history.available_version = "2.26.16-rc.1"
+        selected = retry.BusyRelease("a" * 40, "b" * 40, history.available_version, "prerelease", 7900)
+        lock = SimpleNamespace(close=lambda: None, operation_scope=lambda name: nullcontext())
+        with patch.object(cfg, "load"), patch.object(cfg, "HUB_ENABLED", True), patch.object(
+            cfg, "HUB_SYNC_INTERVAL_MINUTES", 60,
+        ), patch.object(tick, "effective_sync_mode", return_value="timer"), patch.object(
+            cfg, "SCHEDULER_UPDATE_CHECK", True,
+        ), patch.object(cfg, "SCHEDULER_AUTO_INSTALL", True), patch.object(
+            cfg, "SCHEDULER_UPDATE_CHANNEL", "prerelease",
+        ), patch.object(cfg, "SCHEDULER_UPDATE_CHECK_INTERVAL_MINUTES", 15), patch.object(
+            tick, "time", SimpleNamespace(time=lambda: 8000),
+        ), patch.object(tick, "load_history", return_value=history), patch.object(
+            tick, "load_pending", return_value=None,
+        ), patch.object(tick, "save_history"), patch.object(
+            tick, "load_busy_release", return_value=selected,
+        ), patch.object(tick, "save_busy_release") as save_retry, patch.object(
+            tick, "try_acquire_interactive_lock", return_value=(lock, None),
+        ), patch.object(tick, "hub_sync_lock", return_value=nullcontext()), patch.object(
+            tick, "ApplicationUpdater",
+        ) as updater, patch.object(tick, "_child", return_value=0) as child:
+            updater.return_value._head.return_value = "c" * 40
+            self.assertEqual(tick.tick(root), 0)
+        self.assertEqual(history.update.result, "blocked-base")
+        updater.return_value.run.assert_not_called()
+        save_retry.assert_called_once_with(None)
+        child.assert_called_once_with(root, ["--hub-sync"], 600)
 
     def setUp(self):
         patcher = patch('libs.app.post_update_sync.begin', return_value=None)
