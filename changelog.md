@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.18-rc.8
+
+- Přehled PHP Manageru používá společný renderer JBLibs 1.2.72 s definicí sloupců, formátováním, callbackem pro barvy a volitelnou maximální šířkou sloupce (#3557).
+
 ## v2.26.18-rc.7
 
 - Přehled PHP ukazuje dvojici registrací a přiřazených webů pro FPM a CGI. Detail uvádí domény a jejich stav v ISPConfigu. CGI počítá přiřazení FastCGI ke konkrétní registraci; CLI uvádí počet registrací (#3552, #3557).

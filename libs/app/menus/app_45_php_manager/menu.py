@@ -21,6 +21,7 @@ from libs.JBLibs.c_menu import (
 )
 from libs.JBLibs.managed_fs import ManagedFsError
 from libs.JBLibs.input import anyKey, confirm, select, select_check, select_item
+from libs.JBLibs.table import TableField, render_table
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
 from libs.app.menu_file_editor import edit_with_backup, terminal_editor
 from libs.app.php_manager.apt_review import (
@@ -604,7 +605,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.6.5"
+    _VERSION_: str = "0.6.6"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -691,9 +692,6 @@ class menu(c_menu):
     def _series_table(self) -> list[c_menu_item | None]:
         if not self._usage:
             return []
-        headings = (TXT_PHP_TABLE_NAME, "FPM (R/W)", "CLI (R)", "CGI (R/W)", TXT_PHP_VERSION,
-                    TXT_PHP_TABLE_STATUS, TXT_PHP_TABLE_TARGET)
-
         def count_text(count: int | None) -> str:
             return "?" if count is None else str(count)
 
@@ -710,33 +708,38 @@ class menu(c_menu):
                 )
             records.append((f"{prefix} {view.series}", *counts, ", ".join(view.builds) or "?",
                             update.status, update.version or "—"))
-        widths = tuple(max(map(len, column)) for column in zip(headings, *records, strict=True))
-
-        def line(cells: tuple[str, ...], styled: tuple[str, ...]) -> str:
-            return " | ".join(
-                display + " " * (width - len(cell))
-                for cell, display, width in zip(cells, styled, widths, strict=True)
-            ).rstrip()
 
         status_colors = {
             TXT_PHP_TABLE_CURRENT: en_color.BRIGHT_GREEN,
             TXT_PHP_TABLE_UPDATE: en_color.BRIGHT_YELLOW,
             TXT_PHP_TABLE_PACKAGE_UPDATE: en_color.BRIGHT_YELLOW,
         }
+
+        def color_count(_raw: object, formatted: str) -> str:
+            return "/".join(text_color(count, en_color.BRIGHT_BLACK) if count == "0" else count
+                            for count in formatted.split("/"))
+
+        def color_status(_raw: object, formatted: str) -> str:
+            color = status_colors.get(formatted)
+            return text_color(formatted, color) if color is not None else formatted
+
+        fields = {
+            "name": TableField(TXT_PHP_TABLE_NAME),
+            "fpm": TableField("FPM (R/W)", on_done=color_count),
+            "cli": TableField("CLI (R)", on_done=color_count),
+            "cgi": TableField("CGI (R/W)", on_done=color_count),
+            "version": TableField(TXT_PHP_VERSION),
+            "status": TableField(TXT_PHP_TABLE_STATUS, on_done=color_status),
+            "target": TableField(TXT_PHP_TABLE_TARGET),
+        }
+        rendered, _ = render_table(records, fields)
+        heading, *rows = rendered.splitlines()
         series_items = []
-        for row, usage in zip(records, self._usage, strict=True):
+        for row, usage in zip(rows, self._usage, strict=True):
             view = usage.installation
             choice = f"m{view.series}" if view.managed else view.series
-            counts = tuple("/".join(
-                text_color(count, en_color.BRIGHT_BLACK) if count == "0" else count
-                for count in cell.split("/")
-            ) for cell in row[1:4])
-            status_color = status_colors.get(row[5])
-            status = text_color(row[5], status_color) if status_color else row[5]
-            styled = (row[0], *counts, row[4], status, row[6])
-            series_items.append(c_menu_item(line(row, styled), choice, self._series_menu, data=usage))
-        heading = text_color(line(headings, headings), en_color.BRIGHT_CYAN)
-        return [c_menu_item(heading), *series_items,
+            series_items.append(c_menu_item(row, choice, self._series_menu, data=usage))
+        return [c_menu_item(text_color(heading, en_color.BRIGHT_CYAN)), *series_items,
                 c_menu_item(TXT_PHP_TABLE_LEGEND), None]
 
     def _check_updates(self, item: c_menu_item) -> onSelReturn:
