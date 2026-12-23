@@ -22,7 +22,7 @@ chybí, doplň ji v její vlastní vrstvě a převeď dotčené spotřebitele.
 | Názvy a data síťových seznamů | `libs/app/network_lists.py` a `menu_network_lists.py` | HOME, SSH, Firewall a Hub |
 | Hláška zpracování volby | `processingText` na `c_menu_item`, `input.select` a `input.confirm` | Obnova inventury; vypnout jen u okamžitého překreslení |
 | Barvy, obrazovka, speciální klávesy | `JBLibs.term`: `text_color`, `en_color`, `cls`, `TerminalKey`; registrace přes `c_menu.keyBind` | Stavové řádky a stránkování SSH/Hub |
-| Potvrzení změny SSH z nové relace | `JBLibs.session_ack.build_ssh_ack_commands()` a společná obrazovka `wait_ssh_ack()` v SSH Manageru | Apply politiky, wizard, root a TOTP vypíšou samostatný příkaz pro cílový účet. |
+| Potvrzení změny SSH z nové relace | `JBLibs.session_ack.build_ssh_ack_commands()` a společná obrazovka `wait_ssh_ack()` v SSH Manageru | Apply politiky, wizard, root a TOTP vypíšou samostatný příkaz pro cílový účet. Před Apply uživatelské politiky může operátor pro PowerShell vybrat soubor s klíčem. |
 | Dynamické překlady | `lng/default.py`, překlad `lng/<locale>.py`, načtení přes `JBLibs.helper.loadLng()` | PHP Manager, Firewall a Node-RED |
 | Evidence delší operace | `libs/app/runtime_lock.py`: `runtime_operation`, `tracked_operation` | APT plán po potvrzení, řízení FPM |
 

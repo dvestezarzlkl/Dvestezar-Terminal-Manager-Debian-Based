@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.18-rc.13
+
+- SSH Manager 1.5.11 dovolí před Apply zadat cestu ke klíči ve Windows. JBLibs 1.2.75 ji přidá do potvrzovacího příkazu pro PowerShell pomocí `-i` a `IdentitiesOnly=yes` (#3557).
+
 ## v2.26.18-rc.12
 
 - SSH Manager 1.5.10 člení detail uživatele do klíčů, přístupu a oprávnění, historie, účtu a Samby. Generování a import patří přímo nad tabulku spravovaných klíčů (#3557).

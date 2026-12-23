@@ -34,14 +34,17 @@ def wait_ssh_ack(
     *,
     path: Path,
     auth_variants: AckAuthVariants = SSH_ACK_DEFAULT,
+    identity_file: str | None = None,
 ) -> bool:
     """Show commands for the target user's fresh connection and wait for its ACK."""
     remote_args = ("sys_apps", "ssh-ack", token)
     commands = build_ssh_ack_commands(
         username, remote_args, auth_variants=auth_variants, session=current_session_info(),
+        identity_file=identity_file,
     )
     if commands:
-        print(TXT_SSH_ACK_COMMANDS.format(user=username))
+        terminal = TXT_SSH_ACK_POWERSHELL if identity_file else TXT_SSH_ACK_TERMINAL
+        print(TXT_SSH_ACK_COMMANDS.format(user=username, terminal=terminal))
         for label, command in commands:
             print(text_color(label, en_color.BRIGHT_CYAN))
             print(command)

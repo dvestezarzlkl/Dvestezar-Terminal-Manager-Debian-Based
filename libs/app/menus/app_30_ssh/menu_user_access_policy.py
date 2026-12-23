@@ -14,9 +14,11 @@ from libs.JBLibs.input import (
     anyKey,
     confirm,
     edit_ip_cidr_list,
+    get_input,
     select,
     select_item,
 )
+from libs.JBLibs.session_ack import SessionAckError, normalize_ssh_ack_identity_file
 from libs.JBLibs.term import (
     cls,
     en_color,
@@ -76,6 +78,7 @@ def wait_user_access_ack(
     *,
     paths: UserAccessPolicyPaths = UserAccessPolicyPaths(),
     policy: UserAccessPolicy | None = None,
+    identity_file: str | None = None,
 ) -> bool:
     """Select the authentication paths known from the policy being applied."""
     variants = SSH_ACK_DEFAULT
@@ -88,6 +91,7 @@ def wait_user_access_ack(
             variants = SSH_ACK_KEY
     return wait_ssh_ack(
         username, token, expires_at, path=paths.pending_ack, auth_variants=variants,
+        identity_file=identity_file,
     )
 
 
@@ -614,6 +618,20 @@ class menu_user_access_policy(ssh_menu):
         username = self._user()
         try:
             policy = validate_desired(username, load_policy(username))
+            identity_file = None
+            if policy.public_key.mode != MODE_OFF:
+                value = get_input(
+                    TXT_USER_ACCESS_ACK_IDENTITY_FILE,
+                    accept_empty=True,
+                    titleNote=TXT_USER_ACCESS_ACK_IDENTITY_NOTE,
+                )
+                if value is None:
+                    return None
+                try:
+                    identity_file = normalize_ssh_ack_identity_file(value)
+                except SessionAckError:
+                    return TXT_USER_ACCESS_ACK_IDENTITY_INVALID
+
             if not confirm(
                 TXT_USER_ACCESS_APPLY_CONFIRM.format(
                     user=username,
@@ -633,6 +651,7 @@ class menu_user_access_policy(ssh_menu):
                     policy,
                     acknowledge=lambda token, expires_at: wait_user_access_ack(
                         username, token, expires_at, policy=policy,
+                        identity_file=identity_file,
                     ),
                 )
 
