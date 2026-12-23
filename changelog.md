@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.18-rc.15
+
+- SFTP Manager 1.3.12 používá tabulky JBLibs pro účty, mountpointy a klíče. Číselné volby předávají původní záznamy (#3557).
+
 ## v2.26.18-rc.14
 
 - SSH Manager 1.5.12 provede výslovné Apply politiky běžného účtu bez dalších dotazů. Ověření sshd a obnova při chybě jsou součástí operace. Změny správcovských účtů a účtů s neověřenými právy vyžadují potvrzení z nové SSH relace (#3557).

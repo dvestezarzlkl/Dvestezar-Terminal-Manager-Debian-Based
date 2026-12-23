@@ -127,7 +127,7 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
             self.assertEqual(menuBoss._get_menu_version(menu_cls), menu_cls._VERSION_)
         self.assertEqual(node_red_menu.menu._VERSION_, "1.1.1")
         self.assertEqual(ssh_menu.menu._VERSION_, "1.5.12")
-        self.assertEqual(sftp_menu.menu._VERSION_, "1.3.11")
+        self.assertEqual(sftp_menu.menu._VERSION_, "1.3.12")
 
     def test_global_host_context_uses_fqdn_and_home_avoids_duplicate(self):
         original = menuBoss.c_menu.globalTitle
@@ -156,11 +156,17 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         keys_menu = sftp_menu.m_user_keys("alice", parent, cfg["users"][0])
         keys_menu.onEnterMenu()
         with patch.object(
-            sftp_menu, "hlp_list_keys", return_value=[("key-comment", "stored-key")]
+            sftp_menu, "hlp_list_keys", return_value=[
+                ("key-comment", "stored-key", True),
+                ("second-comment", "second-stored-key", False),
+            ]
         ):
             keys_menu.onShowMenu()
         listed = self._menu_item(keys_menu.menu, "1")
-        self.assertEqual(listed.atRight, "alice@example.test")
+        self.assertIn("alice@example.test", listed.label)
+        self.assertNotIn("stored-key", listed.label)
+        self.assertEqual(listed.data, "stored-key")
+        self.assertEqual(self._menu_item(keys_menu.menu, "2").data, "second-stored-key")
 
         for private in ("", PRIVATE_KEY):
             action = sftp_menu.m_key_actions("alice", parent, "stored-key", "key-comment")
@@ -175,10 +181,10 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
 
         cfg["users"][0].pop("mail")
         with patch.object(
-            sftp_menu, "hlp_list_keys", return_value=[("key-comment", "stored-key")]
+            sftp_menu, "hlp_list_keys", return_value=[("key-comment", "stored-key", False)]
         ):
             keys_menu.onShowMenu()
-        self.assertEqual(self._menu_item(keys_menu.menu, "1").atRight, "admin@example.test")
+        self.assertIn("admin@example.test", self._menu_item(keys_menu.menu, "1").label)
         action.onShowMenu()
         self.assertEqual(self._menu_item(action.menu, "m").atRight, "admin@example.test")
 
@@ -204,6 +210,44 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         send = self._menu_item(action.menu, "m")
         self.assertTrue(send.enabled)
         self.assertEqual(send.atRight, "backup@example.test, alice@example.test")
+
+    def test_sftp_tables_keep_numbered_users_and_exact_mount_records(self):
+        long_path = "/srv/" + "long-directory-" * 5
+        cfg = {
+            "users": [
+                {"sftpuser": "zeta", "sftpcerts": ["fixture"]},
+                {
+                    "sftpuser": "alpha",
+                    "sftpmounts": {"docs": long_path, "shared": "/srv/shared"},
+                    "sftpcerts": [],
+                },
+            ],
+        }
+        overview = sftp_menu.menu()
+        overview.cfg = cfg
+        overview.users = cfg["users"]
+        with (
+            patch.object(sftp_menu, "get_sftp_backup_stats", return_value=(0, 0)),
+            patch.object(sftp_menu, "cifs_exists", return_value=True),
+            patch.object(sftp_menu, "services_summary", return_value=""),
+        ):
+            overview.onShowMenu()
+
+        self.assertEqual(self._menu_item(overview.menu, "1").onSelect.username, "zeta")
+        user = self._menu_item(overview.menu, "2").onSelect
+        self.assertEqual(user.username, "alpha")
+        self.assertIn("|", self._menu_item(overview.menu, "2").label)
+
+        mounts = sftp_menu.m_user_mountpoints(user.username, overview, cfg["users"][1])
+        mounts.onEnterMenu()
+        mounts.onShowMenu()
+        for index, record in enumerate(mounts.mounts, start=1):
+            row = self._menu_item(mounts.menu, str(index))
+            self.assertIs(row.data, record)
+            if record.label == "docs":
+                self.assertEqual(row.data.path, long_path)
+                self.assertIn("…", row.label)
+        self.assertEqual({record.label for record in mounts.mounts}, {"docs", "shared"})
 
     def test_sftp_mountpoint_add_honors_read_only_selection(self):
         cfg = {

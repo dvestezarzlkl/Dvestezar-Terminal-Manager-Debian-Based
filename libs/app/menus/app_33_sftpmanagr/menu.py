@@ -7,7 +7,7 @@ from libs.JBLibs.helper import getLogger, loadLng
 
 loadLng()
 
-from typing import List, Optional, Tuple, Dict
+from typing import List, Optional, Dict
 
 from libs.JBLibs.c_menu import (
     c_menu,
@@ -19,6 +19,7 @@ from libs.JBLibs.c_menu import (
 from libs.JBLibs.input import anyKey,selectDir,text_color,en_color,get_input,confirm,select,select_item
 from libs.JBLibs.term import cls
 from libs.JBLibs.format import bytesTx
+from libs.JBLibs.table import TableField, render_table_rows
 from libs.app import mail_hlp
 from libs.app.runtime_lock import tracked_operation
 log = getLogger("sftpmng")
@@ -77,7 +78,7 @@ class menu(c_menu):
     # aktuální konfigurace
     cfg:Dict
 
-    _VERSION_: str = "1.3.11"
+    _VERSION_: str = "1.3.12"
     __VERSION__ = _VERSION_
 
     def user_menu(self, username: str) -> "m_user":
@@ -179,22 +180,31 @@ class menu(c_menu):
             ),
             None
         ])
-        # Enumerate users; assign numeric selection keys for ease of use.
-        # FIXME jako u disku zobrazovat ve sloupcích
-        for idx, usr in enumerate(self.users, start=1):
-            name = usr.get("sftpuser") or TXT_SFTP_MENU_USER_FALLBACK.format(index=idx)
+        accounts: list[tuple[str, int, int, str]] = []
+        for idx, user in enumerate(self.users, start=1):
+            name = user.get("sftpuser") or TXT_SFTP_MENU_USER_FALLBACK.format(index=idx)
             mount_records, _ = list_user_mountpoint_records(self.cfg, name)
-            mp_count = len(mount_records)
-            key_count = len(usr.get("sftpcerts", []))
-            mail = usr.get("mail") or TXT_SFTP_MENU_NOT_SET
-            label = text_color(f"{name}",en_color.YELLOW)
-            atR = TXT_SFTP_MENU_USER_SUMMARY.format(mounts=mp_count, keys=key_count, mail=mail)
-            # Create a submenu instance carrying the username.  The
-            # c_menu framework will detect it as a submenu.
-            self.menu.append(
-                c_menu_item(label, str(idx), self.user_menu(name),atRight=atR)
-            )
-            
+            accounts.append((
+                name,
+                len(mount_records),
+                len(user.get("sftpcerts", [])),
+                user.get("mail") or TXT_SFTP_MENU_NOT_SET,
+            ))
+        if accounts:
+            fields = {
+                "user": TableField(
+                    TXT_SFTP_TABLE_USER, max_width=32,
+                    on_done=lambda _, label: text_color(label, en_color.YELLOW),
+                ),
+                "mounts": TableField(TXT_SFTP_TABLE_MOUNTS, "int", align="right"),
+                "keys": TableField(TXT_SFTP_TABLE_KEYS, "int", align="right"),
+                "mail": TableField(TXT_SFTP_TABLE_MAIL, max_width=40),
+            }
+            heading, *rows = render_table_rows(accounts, fields).rows
+            self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+            for idx, (account, row) in enumerate(zip(accounts, rows, strict=True), start=1):
+                self.menu.append(c_menu_item(row, str(idx), self.user_menu(account[0])))
+
         self.menu.append(None)
         if self.changed:
             self.menu.append(c_menu_item(text_color(TXT_SFTP_MENU_SAVE_APPLY, en_color.BRIGHT_RED), "a", self.apply_changes))
@@ -416,13 +426,33 @@ class m_user_mountpoints(c_menu):
         ]
         for error in errors:
             self.menu.append(c_menu_title_label(text_color(TXT_SFTP_MENU_MOUNTPOINT_CONFIG_ERROR.format(error=error), en_color.BRIGHT_RED)))
-        for idx, record in enumerate(self.mounts, start=1):
-            status = TXT_SFTP_MENU_MOUNTPOINT_DISABLED if not record.enabled else (TXT_SFTP_MENU_MOUNTPOINT_RW if record.rw else TXT_SFTP_MENU_MOUNTPOINT_RO)
+        if not self.mounts:
+            return
+
+        data: list[tuple[str, str, str, str]] = []
+        for record in self.mounts:
+            status = TXT_SFTP_MENU_MOUNTPOINT_RW if record.rw else TXT_SFTP_MENU_MOUNTPOINT_RO
+            if not record.enabled:
+                status = TXT_SFTP_MENU_MOUNTPOINT_DISABLED
             source = TXT_SFTP_MENU_MOUNTPOINT_LOCAL if record.source == "local" else record.template
-            atR = TXT_SFTP_MENU_MOUNTPOINT_STATUS_SOURCE.format(status=status, source=source)
-            itm = c_menu_item(text_color(record.label,en_color.YELLOW) + " → " + text_color(record.path,en_color.MAGENTA), str(idx), self.modify_mountpoint, atRight=atR)
-            itm.data = record
-            self.menu.append(itm)
+            data.append((record.label, record.path, status, source))
+
+        fields = {
+            "alias": TableField(
+                TXT_SFTP_TABLE_ALIAS, max_width=22,
+                on_done=lambda _, label: text_color(label, en_color.YELLOW),
+            ),
+            "path": TableField(
+                TXT_SFTP_TABLE_PATH, max_width=40,
+                on_done=lambda _, label: text_color(label, en_color.MAGENTA),
+            ),
+            "status": TableField(TXT_SFTP_TABLE_ACCESS),
+            "source": TableField(TXT_SFTP_TABLE_SOURCE, max_width=18),
+        }
+        heading, *rows = render_table_rows(data, fields).rows
+        self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+        for idx, (record, row) in enumerate(zip(self.mounts, rows, strict=True), start=1):
+            self.menu.append(c_menu_item(row, str(idx), self.modify_mountpoint, data=record))
 
     def add_mountpoint(self, selItem: c_menu_item) -> Optional[onSelReturn]:
         from .sftp_manager_hlp import checkMountpointExists, checkMountPointPathExists
@@ -728,7 +758,7 @@ class m_user_keys(c_menu):
     def onShowMenu(self) -> None:
         self.title = self.mainMenu.basicTitle(add=TXT_SFTP_MENU_SECTION_KEYS, username=self.username)
         
-        self.keys: List[Tuple[str,str]] = hlp_list_keys(self.cfg, self.username)
+        self.keys: list[tuple[str, str, bool]] = hlp_list_keys(self.cfg, self.username)
         recipients = get_key_mail_recipients(self.cfg, self.username)
         # Long key names need room: show the user's target here, both in the send action.
         display_mail = recipients[-1] if recipients else TXT_SFTP_MENU_ADMIN_MAIL_NOT_SET
@@ -739,19 +769,26 @@ class m_user_keys(c_menu):
             c_menu_item(TXT_SFTP_MENU_GENERATE_PAIR, "g", self.generate),
             None
         ]
-        for idx, itm in enumerate(self.keys, start=1):
-            # Truncate long keys for display but carry the full string in data
-            name = itm[0]
-            keystr = itm[1]
-            self.menu.append(
-                c_menu_item(
-                    text_color(name, en_color.YELLOW),
-                    str(idx),
-                    m_key_actions(self.username, self.mainMenu, keystr, name),
-                    data=keystr,
-                    atRight=display_mail,
-                )
-            )
+        if not self.keys:
+            return
+
+        fields = {
+            "key": TableField(
+                TXT_SFTP_TABLE_KEY, max_width=42,
+                on_done=lambda _, label: text_color(label, en_color.YELLOW),
+            ),
+            "recipient": TableField(TXT_SFTP_TABLE_RECIPIENT, max_width=42),
+        }
+        data = [(name, display_mail) for name, _, _ in self.keys]
+        heading, *rows = render_table_rows(data, fields).rows
+        self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+        for idx, ((name, keystr, _), row) in enumerate(zip(self.keys, rows, strict=True), start=1):
+            self.menu.append(c_menu_item(
+                row,
+                str(idx),
+                m_key_actions(self.username, self.mainMenu, keystr, name),
+                data=keystr,
+            ))
 
     def add_key(self, selItem: c_menu_item) -> Optional[onSelReturn]:
         ret = onSelReturn()

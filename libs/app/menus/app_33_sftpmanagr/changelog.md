@@ -1,5 +1,9 @@
 # SFTP Manager Changelog
 
+## 1.3.12
+
+- Seznam účtů, mountpointů a klíčů používá tabulky JBLibs. Číselné volby předávají původní objekty a akce.
+
 ## 1.3.11
 
 - ADD přejmenování šablony bez změny stabilních mountpoint ID, cest nebo per-user Enabled/RO/RW.
