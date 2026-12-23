@@ -54,9 +54,11 @@ class InstallationUsage:
 
     @property
     def fpm_ispconfig_webs(self) -> int | None:
-        """Count sites only when the registration was checked against the selected FPM unit."""
-        return (self.ispconfig_webs
-                if self.registration.for_field("php_fpm_init_script").state == "registered" else None)
+        """Count ISPConfig sites explicitly assigned to this registration in FPM mode."""
+        fpm = self.registration.for_field(SAPI_REGISTRATION_FIELDS["fpm"])
+        if self.ispconfig_state == "confirmed-absent" or fpm.state == "not_registered":
+            return 0
+        return fpm.observed.fpm_web_count if fpm.state == "registered" and fpm.observed is not None else None
 
     def summary(self) -> dict[str, Any]:
         row = self.registration.observed

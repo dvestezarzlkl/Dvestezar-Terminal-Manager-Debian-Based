@@ -24,10 +24,11 @@ class PHPManagerMenuTests(unittest.TestCase):
             if isinstance(target, ast.Name):
                 module_names.add(target.id)
         self.assertIn("_MENU_NAME_", module_names)
+        from libs.JBLibs.term import text_remove_terminal_ASCII_ESC
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.6.3")
+        self.assertEqual(php_menu.menu._VERSION_, "0.6.4")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -48,8 +49,8 @@ class PHPManagerMenuTests(unittest.TestCase):
             self.assertEqual(discover.call_count, 2)
         self.assertEqual(instance.inventory["ispconfig"]["state"], "confirmed-absent")
         series, *actions = [item for item in instance.menu if item is not None and item.choice]
-        self.assertEqual([cell.strip() for cell in series.label.split("|")], [
-            "PHP 8.2", "0", "0", "0", "8.2.31", php_menu.TXT_PHP_NOT_VERIFIED, "—",
+        self.assertEqual([cell.strip() for cell in text_remove_terminal_ASCII_ESC(series.label).split("|")], [
+            "PHP 8.2", "0", "0", "0", "8.2.31", php_menu.TXT_PHP_NOT_VERIFIED, "—", "0",
         ])
         series.onSelect._runSelItem = series
         series.onSelect.onEnterMenu()
@@ -92,17 +93,22 @@ class PHPManagerMenuTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
     def test_root_table_separates_apt_and_managed_and_shows_repository_candidate(self):
+        from libs.JBLibs.term import en_color, text_color, text_remove_terminal_ASCII_ESC
         from libs.app.menus.app_45_php_manager import menu as pm
         from libs.app.php_manager.apt_review import AptSeries
         from libs.app.php_manager.installation_usage import InstallationUsage, InstallationView
-        from libs.app.php_manager.ispconfig_registration import RegistrationMatch
+        from libs.app.php_manager.ispconfig_registration import Registration, RegistrationMatch
 
         apt_view = InstallationView("8.2", ("8.2.30",), [], [], [])
         managed_view = InstallationView("8.2", ("8.2.37",), [], [], [], managed=True)
-        registration = RegistrationMatch("unverified")
+        managed_registration = RegistrationMatch(
+            "registered", Registration(13, True, {}, web_count=7, fpm_web_count=1),
+            checked_fields=frozenset({"php_fpm_init_script"}),
+        )
         usages = (
-            InstallationUsage(apt_view, "confirmed-present", registration, None, {"fpm": 2, "cli": 0}),
-            InstallationUsage(managed_view, "confirmed-present", registration, None,
+            InstallationUsage(apt_view, "confirmed-present", RegistrationMatch("unverified"), None,
+                              {"fpm": 2, "cli": 0}),
+            InstallationUsage(managed_view, "confirmed-present", managed_registration, None,
                               {"fpm": 1, "cli": 1, "cgi": 0}),
         )
         snapshot = AptSeries("8.2", {"php8.2-fpm": "8.2.30-1"}, {"php8.2-fpm": "1:8.2.36-1"},
@@ -120,12 +126,35 @@ class PHPManagerMenuTests(unittest.TestCase):
         header, apt, managed = instance.menu[:3]
         self.assertEqual([cell.strip() for cell in header.label.split("|")[1:4]], ["FPM", "CLI", "CGI"])
         self.assertEqual((apt.choice, managed.choice), ("8.2", "m8.2"))
-        self.assertEqual([cell.strip() for cell in apt.label.split("|")[1:]], [
-            "2", "0", "?", "8.2.30", pm.TXT_PHP_TABLE_UPDATE, "8.2.36",
+        self.assertEqual([cell.strip() for cell in text_remove_terminal_ASCII_ESC(apt.label).split("|")[1:]], [
+            "2", "0", "?", "8.2.30", pm.TXT_PHP_TABLE_UPDATE, "8.2.36", "?",
         ])
-        self.assertEqual([cell.strip() for cell in managed.label.split("|")[1:]], [
-            "1", "1", "0", "8.2.37", pm.TXT_PHP_TABLE_CURRENT, "—",
+        self.assertEqual([cell.strip() for cell in text_remove_terminal_ASCII_ESC(managed.label).split("|")[1:]], [
+            "1", "1", "0", "8.2.37", pm.TXT_PHP_TABLE_CURRENT, "—", "1",
         ])
+        self.assertIn(text_color(pm.TXT_PHP_TABLE_UPDATE, en_color.BRIGHT_YELLOW), apt.label)
+        self.assertIn(text_color(pm.TXT_PHP_TABLE_CURRENT, en_color.BRIGHT_GREEN), managed.label)
+        self.assertIn(text_color("0", en_color.BRIGHT_BLACK), managed.label)
+
+    @unittest.skipIf(os.name == "nt", "APT comparisons and c_menu require POSIX")
+    def test_apt_package_updates_keep_php_target_empty_when_version_does_not_change(self):
+        from libs.app.menus.app_45_php_manager import menu as pm
+        from libs.app.php_manager.apt_review import AptSeries
+        from libs.app.php_manager.installation_usage import InstallationUsage, InstallationView
+        from libs.app.php_manager.ispconfig_registration import RegistrationMatch
+
+        view = InstallationView("7.4", ("7.4.33",), [], [], [])
+        usage = InstallationUsage(view, "confirmed-present", RegistrationMatch("unverified"), None)
+        for package, installed, candidate in (
+            ("php7.4-cli", "1:7.4.33-26+ubuntu24.04.1", "1:7.4.33-37+ubuntu24.04.1"),
+            ("php7.4-xdebug", "3.1.0", "3.1.1"),
+        ):
+            with self.subTest(package=package):
+                snapshot = AptSeries("7.4", {package: installed}, {package: candidate}, frozenset({package}))
+                review = pm._cached_update(usage, snapshot)
+                self.assertEqual(review.status, pm.TXT_PHP_TABLE_PACKAGE_UPDATE)
+                self.assertIsNone(review.version)
+                self.assertEqual(review.details, (f"{package}  {installed} → {candidate}",))
 
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
     def test_sapi_usage_distinguishes_same_series_and_requires_matching_fields(self):
@@ -141,7 +170,7 @@ class PHPManagerMenuTests(unittest.TestCase):
                  {"sapi": "fpm", "binary": "/usr/sbin/php-fpm8.2", "version": version}],
                 [], [], managed=managed,
             )
-            registration = Registration(record, True, {}, server_id=1, web_count=webs)
+            registration = Registration(record, True, {}, server_id=1, web_count=webs + 2, fpm_web_count=webs)
             usage = InstallationUsage(view, "confirmed-present",
                                       RegistrationMatch("registered", registration, checked_fields=frozenset(fields)), apache)
             series = pm._SeriesMenu(lambda: None)

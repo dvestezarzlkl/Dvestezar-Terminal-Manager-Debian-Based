@@ -81,6 +81,9 @@ class _UpdateReview:
     details: tuple[str, ...]
 
 
+_PHP_PACKAGE_VERSION = re.compile(r"(?:\d+:)?(\d+\.\d+\.\d+)(?:[+~\-]|$)")
+
+
 def _cached_update(view: InstallationUsage, snapshot: AptSeries | None = None) -> _UpdateReview:
     installation = view.installation
     if installation.managed:
@@ -113,12 +116,18 @@ def _cached_update(view: InstallationUsage, snapshot: AptSeries | None = None) -
         details = (TXT_PHP_NO_NEWER_APT,)
     if not pins:
         return _UpdateReview(TXT_PHP_TABLE_NO_TARGET if missing else TXT_PHP_TABLE_CURRENT, None, details)
-    versions = {
-        version[1] for sapi in SAPI_REGISTRATION_FIELDS
-        if (version := re.match(r"(?:\d+:)?(\d+\.\d+\.\d+)(?:[+~\-]|$)",
-                                pins.get(snapshot.package(sapi), ""))) is not None
-    }
-    return _UpdateReview(TXT_PHP_TABLE_UPDATE, ", ".join(sorted(versions)) or None, details)
+    versions: set[str] = set()
+    for sapi in SAPI_REGISTRATION_FIELDS:
+        package = snapshot.package(sapi)
+        if package not in pins:
+            continue
+        current = _PHP_PACKAGE_VERSION.match(snapshot.installed[package])
+        target = _PHP_PACKAGE_VERSION.match(pins[package])
+        if current and target and current[1] != target[1]:
+            versions.add(target[1])
+    if not versions:
+        return _UpdateReview(TXT_PHP_TABLE_PACKAGE_UPDATE, None, details)
+    return _UpdateReview(TXT_PHP_TABLE_UPDATE, ", ".join(sorted(versions)), details)
 
 
 def _apply_apt_plan(
@@ -580,7 +589,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.6.3"
+    _VERSION_: str = "0.6.4"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -668,27 +677,41 @@ class menu(c_menu):
         if not self._usage:
             return []
         headings = (TXT_PHP_TABLE_NAME, "FPM", "CLI", "CGI", TXT_PHP_VERSION,
-                    TXT_PHP_TABLE_STATUS, TXT_PHP_TABLE_TARGET)
+                    TXT_PHP_TABLE_STATUS, TXT_PHP_TABLE_TARGET, TXT_PHP_TABLE_FPM_WEBS)
         records = []
         for usage, update in zip(self._usage, self._updates, strict=True):
             view = usage.installation
             prefix = TXT_PHP_MANAGED if view.managed else "PHP"
             counts = (usage.registration_counts.get(sapi) for sapi in SAPI_REGISTRATION_FIELDS)
+            webs = usage.fpm_ispconfig_webs
             records.append((
                 f"{prefix} {view.series}", *("?" if count is None else str(count) for count in counts),
                 ", ".join(view.builds) or "?", update.status, update.version or "—",
+                "?" if webs is None else str(webs),
             ))
         widths = tuple(max(map(len, column)) for column in zip(headings, *records, strict=True))
 
-        def line(cells: tuple[str, ...]) -> str:
-            return " | ".join(cell.ljust(width) for cell, width in zip(cells, widths, strict=True)).rstrip()
+        def line(cells: tuple[str, ...], colors: tuple[en_color | None, ...]) -> str:
+            return " | ".join(
+                (text_color(cell, color) if color else cell) + " " * (width - len(cell))
+                for cell, width, color in zip(cells, widths, colors, strict=True)
+            ).rstrip()
 
+        status_colors = {
+            TXT_PHP_TABLE_CURRENT: en_color.BRIGHT_GREEN,
+            TXT_PHP_TABLE_UPDATE: en_color.BRIGHT_YELLOW,
+            TXT_PHP_TABLE_PACKAGE_UPDATE: en_color.BRIGHT_YELLOW,
+        }
         series_items = []
         for row, usage in zip(records, self._usage, strict=True):
             view = usage.installation
             choice = f"m{view.series}" if view.managed else view.series
-            series_items.append(c_menu_item(line(row), choice, self._series_menu, data=usage))
-        return [c_menu_item(text_color(line(headings), en_color.BRIGHT_CYAN)), *series_items,
+            zero_colors = tuple(en_color.BRIGHT_BLACK if count == "0" else None for count in row[1:4])
+            colors = (None, *zero_colors, None, status_colors.get(row[5]), None,
+                      en_color.BRIGHT_BLACK if row[-1] == "0" else None)
+            series_items.append(c_menu_item(line(row, colors), choice, self._series_menu, data=usage))
+        heading = text_color(line(headings, (None,) * len(headings)), en_color.BRIGHT_CYAN)
+        return [c_menu_item(heading), *series_items,
                 c_menu_item(TXT_PHP_TABLE_LEGEND), None]
 
     def _check_updates(self, item: c_menu_item) -> onSelReturn:

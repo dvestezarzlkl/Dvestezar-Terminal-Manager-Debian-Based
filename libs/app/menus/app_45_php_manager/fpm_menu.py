@@ -139,7 +139,7 @@ class FpmServiceMenu(c_menu):
         notes = [f"{TXT_PHP_FPM_SERVICE}  {self.unit}", f"{TXT_PHP_ORIGIN}  {self._origin(target)}"]
         if action in (None, ServiceAction.START, ServiceAction.STOP, ServiceAction.RESTART):
             notes.extend((
-                f"{TXT_PHP_ISPCONFIG_WEB_COUNT}  {self._count(self.usage.fpm_ispconfig_webs)}",
+                f"{TXT_PHP_SAPI_ISPCONFIG_WEBS}  {self._count(self.usage.fpm_ispconfig_webs)}",
                 f"{TXT_PHP_APACHE_VHOST_COUNT}  {self._count(self.usage.apache_vhosts)}",
                 TXT_PHP_SERVICE_IMPACT,
             ))

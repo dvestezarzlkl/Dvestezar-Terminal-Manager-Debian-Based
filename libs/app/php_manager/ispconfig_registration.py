@@ -30,6 +30,7 @@ class Registration:
     values: dict[str, str]
     server_id: int | None = None
     web_count: int | None = None
+    fpm_web_count: int | None = None
 
 
 def read_registrations() -> tuple[Registration, ...] | None:
@@ -42,12 +43,14 @@ def read_registrations() -> tuple[Registration, ...] | None:
             return None
         client = next(path for path in ("/usr/bin/mariadb", "/usr/bin/mysql") if Path(path).is_file())
         server_id = int(matches[0])
-        usage_columns = (
-            ", (SELECT COUNT(DISTINCT web_domain.domain_id) FROM web_domain "
+        web_count_query = (
+            "(SELECT COUNT(DISTINCT web_domain.domain_id) FROM web_domain "
             "WHERE web_domain.server_id = server_php.server_id "
             "AND web_domain.server_php_id = server_php.server_php_id "
-            "AND web_domain.type IN ('vhost', 'vhostsubdomain', 'vhostalias'))"
+            "AND web_domain.type IN ('vhost', 'vhostsubdomain', 'vhostalias')"
         )
+        usage_columns = f", {web_count_query})"
+        fpm_usage_columns = f"{usage_columns}, {web_count_query} AND web_domain.php = 'php-fpm')"
 
         def fetch(extra: str) -> list[list[str]]:
             query = (
@@ -63,24 +66,30 @@ def read_registrations() -> tuple[Registration, ...] | None:
             )
             return list(csv.reader(io.StringIO(result.stdout), delimiter="\t", quoting=csv.QUOTE_NONE))
 
-        try:
-            rows = fetch(usage_columns)
-        except subprocess.CalledProcessError:
-            # Older schemas or narrower read grants may still expose registrations.
-            rows = fetch("")
+        for extra in (fpm_usage_columns, usage_columns, ""):
+            try:
+                rows = fetch(extra)
+                break
+            except subprocess.CalledProcessError:
+                # Older schemas or narrower grants may expose fewer usage fields.
+                continue
+        else:
+            return None
         if len(rows) > 1000:
             return None
         records = []
         end = 2 + len(_FIELDS)
         for row in rows:
-            if len(row) not in (end, end + 1) or row[1] not in ("y", "n"):
+            if len(row) not in (end, end + 1, end + 2) or row[1] not in ("y", "n"):
                 return None
             record_id = int(row[0])
             count = int(row[end]) if len(row) > end else None
-            if record_id <= 0 or (count is not None and count < 0):
+            fpm_count = int(row[end + 1]) if len(row) > end + 1 else None
+            if (record_id <= 0 or (count is not None and count < 0)
+                    or (fpm_count is not None and (count is None or not 0 <= fpm_count <= count))):
                 return None
             records.append(Registration(record_id, row[1] == "y", dict(zip(_FIELDS, row[2:end])),
-                                        server_id, count))
+                                        server_id, count, fpm_count))
         return tuple(records)
     except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
         return None

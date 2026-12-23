@@ -42,17 +42,33 @@ class ISPConfigRegistrationTests(unittest.TestCase):
 
     def test_select_is_read_only_scoped_and_uses_no_config_credentials(self):
         config = "$conf['server_id'] = '7';\n$conf['db_password'] = 'unused';\n"
-        row = "12\ty\t/usr/bin/php8.2\t\t\t/etc/init.d/php8.2-fpm\t/etc/php/8.2/fpm\t/etc/php/8.2/fpm/pool.d\t/run/php\n"
+        row = "12\ty\t/usr/bin/php8.2\t\t\t/etc/init.d/php8.2-fpm\t/etc/php/8.2/fpm\t/etc/php/8.2/fpm/pool.d\t/run/php\t3\t1\n"
         with patch.object(registration.Path, "open", unittest.mock.mock_open(read_data=config)), \
                 patch.object(registration.Path, "is_file", return_value=True), \
                 patch.object(registration.subprocess, "run",
                              return_value=subprocess.CompletedProcess([], 0, row, "")) as run:
             records = registration.read_registrations()
         self.assertEqual(records[0].record_id, 12)
+        self.assertEqual(records[0].web_count, 3)
+        self.assertEqual(records[0].fpm_web_count, 1)
         query = run.call_args.args[0][-1]
         self.assertIn("START TRANSACTION READ ONLY", query)
         self.assertIn("WHERE server_id = 7", query)
+        self.assertIn("AND web_domain.php = 'php-fpm'", query)
         self.assertNotIn("unused", str(run.call_args))
+
+    def test_older_schema_keeps_total_web_count_but_fpm_usage_is_unknown(self):
+        config = "$conf['server_id'] = '7';\n"
+        row = "12\ty\t/usr/bin/php8.2\t\t\t/etc/init.d/php8.2-fpm\t/etc/php/8.2/fpm\t/etc/php/8.2/fpm/pool.d\t/run/php\t3\n"
+        with patch.object(registration.Path, "open", unittest.mock.mock_open(read_data=config)), \
+                patch.object(registration.Path, "is_file", return_value=True), \
+                patch.object(registration.subprocess, "run", side_effect=[
+                    subprocess.CalledProcessError(1, ["mariadb"]),
+                    subprocess.CompletedProcess([], 0, row, ""),
+                ]):
+            records = registration.read_registrations()
+        self.assertEqual(records[0].web_count, 3)
+        self.assertIsNone(records[0].fpm_web_count)
 
     def test_fpm_match_requires_all_fields_and_distinguishes_drift(self):
         fields = {

@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.18-rc.6
+
+- Počty registrací zůstávají ve sloupcích FPM, CLI a CGI. Samostatný sloupec Weby FPM počítá weby přiřazené k registraci s režimem PHP-FPM v ISPConfigu (#3552, #3557).
+- Tabulka PHP Manageru rozlišuje vyšší verzi PHP od aktualizace balíků při stejné verzi. Aktuální stav je zelený, dostupné aktualizace žluté a nulové počty registrací šedé (#3557).
+
 ## v2.26.18-rc.5
 
 - Hlavní tabulka PHP Manageru uvádí počty registrací ISPConfigu pro FPM, CLI a CGI, přesnou nainstalovanou verzi a stav aktualizace s dostupným cílem z místní mezipaměti APT nebo profilu vlastního buildu. Balíčkové a vlastní instalace mají samostatné řádky (#3552, #3557).
