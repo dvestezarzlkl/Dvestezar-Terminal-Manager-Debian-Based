@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from libs.app import user_access_profiles as store
+from libs.app.menus.app_30_ssh import menu as overview
 from libs.app.menus.app_30_ssh import user_smb_profile as core
 from libs.app.menus.app_30_ssh.menu_user_base import menu_user_base
 from libs.app.menus.app_30_ssh.menu_user_edit import menu_user_edit
@@ -20,6 +21,43 @@ from libs.app.managed_user_profile_control import (
 
 
 class SmbOnlyProfileTests(unittest.TestCase):
+    def test_user_table_preserves_numeric_choices_and_profile_routes(self):
+        users = [
+            SimpleNamespace(userName="root", hasSudo=True, keyCount=1),
+            SimpleNamespace(userName="alice", hasSudo=False, keyCount=0),
+            SimpleNamespace(userName="bob", hasSudo=False, keyCount=2),
+        ]
+        marked = {"alice": store.LocalAccessProfile("alice", 1001, "active")}
+        for unavailable in (False, True):
+            with self.subTest(unavailable=unavailable):
+                screen = overview.menu()
+                error = store.LocalProfileError("profile store unavailable") if unavailable else None
+                with (
+                    patch.object(screen, "_setAppHeader"),
+                    patch.object(overview, "getSshManager", return_value=users),
+                    patch.object(overview, "network_lists_menu_item", return_value=overview.c_menu_item("Networks")),
+                    patch.object(overview, "load_profiles", return_value=marked, side_effect=error),
+                    patch.object(overview.samba, "list_account_uids", return_value=(
+                        SimpleNamespace(state=overview.samba.AVAILABLE), {"alice": 1001},
+                    )),
+                    patch.object(overview, "group_summary_or_none", return_value=SimpleNamespace(
+                        uid=1001, primary_name="users", supplementary=(),
+                    )),
+                    patch.object(core, "health", return_value=()),
+                    patch.object(overview, "authorized_key_count", return_value=3),
+                ):
+                    screen.onShowMenu()
+
+                rows = [item for item in screen.menu if item is not None and item.choice and item.choice.isdecimal()]
+                self.assertEqual([item.choice for item in rows], ["0", "1", "2"])
+                for item, user in zip(rows, users, strict=True):
+                    self.assertIs(item.data.selectedUser, user)
+                self.assertIsInstance(rows[0].onSelect, menu_user_edit)
+                self.assertIsInstance(rows[1].onSelect, menu_user_smb_only)
+                self.assertIsInstance(rows[2].onSelect, menu_user_smb_only if unavailable else menu_user_edit)
+                self.assertIn("PROFILE ?" if unavailable else "SMB ONLY", rows[1].label)
+                self.assertEqual(rows[1].label.split("|")[-1].strip(), "3")
+
     def test_root_managed_intent_roundtrip_and_stale_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "profiles.json"

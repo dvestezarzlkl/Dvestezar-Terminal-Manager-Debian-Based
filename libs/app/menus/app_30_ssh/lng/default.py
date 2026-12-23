@@ -165,7 +165,10 @@ TXT_USER_TABLE_GROUPS = "Grp+"
 TXT_USER_TABLE_SUDO = "Sudo"
 TXT_USER_TABLE_MANAGED = "Mgd"
 TXT_USER_TABLE_AUTH = "Auth"
-TXT_USER_TABLE_LEGEND = "Grp+ = supplementary groups; Mgd = managed keys; Auth = active authorized keys; ? = unknown."
+TXT_USER_TABLE_LEGEND = (
+    "Grp+ = supplementary groups, Mgd = managed keys.",
+    "Auth = active authorized keys, ? = unknown.",
+)
 TXT_GROUPS_MENU = "Unix groups"
 TXT_GROUPS_PRIMARY = "Primary group"
 TXT_GROUPS_SUPPLEMENTARY = "Supplementary groups"
@@ -548,14 +551,44 @@ TXT_ADMIN_FILTER_PROMPT = "Filter administrator audit (substring; empty = all)"
 TXT_ADMIN_FILTER_NOTE = "Matches user, role, Pwd/TOTP state, effective AUTH, Risk and risk reason."
 TXT_ADMIN_PAGE = "Page"
 TXT_ADMIN_NAV = "Navigation"
-TXT_ADMIN_LEGEND_PWD = "PWD"
-TXT_ADMIN_LEGEND_PWD_VALUE = "LOCK=Unix password locked (SSH key may still work), SET=password set, NONE=no password, N/A=unknown"
-TXT_ADMIN_LEGEND_TOTP = "TOTP"
-TXT_ADMIN_LEGEND_TOTP_VALUE = "OFF=module absent, NONE=no secret, PAMOFF=SSH PAM inactive, READY=prepared but not required, ON=required for this account"
-TXT_ADMIN_LEGEND_AUTH = "AUTH"
-TXT_ADMIN_LEGEND_AUTH_VALUE = "K=PubKey, P=Password, I=KeyboardInteractive, M=AuthenticationMethods, R=PermitRootLogin"
-TXT_ADMIN_LEGEND_RISK = "Risk"
-TXT_ADMIN_LEGEND_RISK_VALUE = "CRIT=unsafe login path, WARN=drift/unclear/operational warning, OK=secure profile or no active SSH credentials, OK+=secure profile + CIDR restriction, UNK=not verified"
+TXT_ADMIN_NAV_VALUE = "PgUp/PgDn, Home/End, F3/F = filter"
+TXT_ADMIN_TABLE_ROLE = "Role"
+TXT_ADMIN_TABLE_KEYS = "Keys"
+TXT_ADMIN_TABLE_PASSWORD = "Password"
+TXT_ADMIN_TABLE_RISK = "Risk"
+TXT_ADMIN_LEGEND_TITLE = "Audit legend"
+TXT_ADMIN_LEGEND_COLUMN = "Column"
+TXT_ADMIN_LEGEND_CODE = "Code"
+TXT_ADMIN_LEGEND_DESCRIPTION = "Meaning"
+TXT_ADMIN_LEGEND_PWD = (
+    ("LOCK", "Unix password locked. SSH key login may still work."),
+    ("SET", "Unix password is set."),
+    ("NONE", "No Unix password."),
+    ("N/A", "Unix password state is unknown."),
+)
+TXT_ADMIN_LEGEND_TOTP = (
+    ("OFF", "TOTP module is unavailable."),
+    ("NONE", "The account has no TOTP secret."),
+    ("UNSAFE", "The TOTP secret fails the safety checks."),
+    ("PAMOFF", "SSH PAM is inactive."),
+    ("READY", "TOTP is configured and optional for this account."),
+    ("ON", "TOTP is required for this account."),
+)
+TXT_ADMIN_LEGEND_AUTH = (
+    ("K", "PubkeyAuthentication"),
+    ("P", "PasswordAuthentication"),
+    ("I", "KeyboardInteractiveAuthentication"),
+    ("M", "AuthenticationMethods"),
+    ("R", "PermitRootLogin"),
+    ("Y / N / ?", "Allowed, denied or unknown."),
+)
+TXT_ADMIN_LEGEND_RISK = (
+    ("CRIT", "An unsafe login path was found."),
+    ("WARN", "Policy drift, unclear state or operational warning."),
+    ("OK", "Secure profile or no active SSH credentials."),
+    ("OK+", "Secure profile with a source CIDR restriction."),
+    ("UNK", "Risk could not be verified."),
+)
 TXT_ADMIN_PROBE = "Effective sshd probe"
 
 TXT_USER_PWD_STATE = "Unix password"

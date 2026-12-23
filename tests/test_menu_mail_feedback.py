@@ -46,7 +46,7 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
             if item is not None and getattr(item, "choice", None) == choice
         )
 
-    def test_centrally_managed_app_settings_are_hidden_without_override(self):
+    def test_centrally_managed_app_settings_are_locked_without_override(self):
         previous_applied = menuBoss.cfg.SETTINGS_LAST_APPLIED
         runtime_flags._set_local_settings_override_for_tests(False)
         try:
@@ -67,8 +67,12 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
             ):
                 hub_settings = HubSettingsMenu()
                 hub_settings.onShowMenu()
-            for choice in ("e", "h", "p", "u", "w", "d", "x", "o"):
-                self.assertTrue(self._menu_item(hub_settings.menu, choice).hidden)
+            self.assertTrue(self._menu_item(hub_settings.menu, "e").hidden)
+            for choice in ("h", "p", "u", "w", "d", "x", "o"):
+                item = self._menu_item(hub_settings.menu, choice)
+                self.assertFalse(item.hidden)
+                self.assertFalse(item.enabled)
+                self.assertIn(hub_menu.TXT_HUB_CENTRAL_MANAGED, item.atRight)
             # The new scheduler mode is local and is never centrally managed.
             self.assertFalse(self._menu_item(hub_settings.menu, "a").hidden)
             for choice in ("t", "i", "s"):
@@ -121,8 +125,8 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         self.assertEqual(menuBoss._format_menu_version(""), "?")
         for menu_cls in (node_red_menu.menu, ssh_menu.menu, sftp_menu.menu):
             self.assertEqual(menuBoss._get_menu_version(menu_cls), menu_cls._VERSION_)
-        self.assertEqual(node_red_menu.menu._VERSION_, "1.1.0")
-        self.assertEqual(ssh_menu.menu._VERSION_, "1.5.8")
+        self.assertEqual(node_red_menu.menu._VERSION_, "1.1.1")
+        self.assertEqual(ssh_menu.menu._VERSION_, "1.5.9")
         self.assertEqual(sftp_menu.menu._VERSION_, "1.3.11")
 
     def test_global_host_context_uses_fqdn_and_home_avoids_duplicate(self):

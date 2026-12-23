@@ -72,13 +72,16 @@ TXT_SSH_KEY_SHOW_PRIVATE = "Zobrazit soukromý klíč"
 TXT_SSH_KEY_PRIVATE_UNAVAILABLE = "Tato spravovaná položka neobsahuje soukromý klíč."
 TXT_SSH_KEY_MAIL_PRIVATE_ONLY = "Odeslání mailem je dostupné jen pro spravovaný pár PUB+PRIVATE."
 TXT_SSH_USER_KEY_SUMMARY = "{role}, managed: {managed}, authorized: {authorized}"
-TXT_USER_TABLE_USER = "User"
-TXT_USER_TABLE_PRIMARY = "Primary group"
+TXT_USER_TABLE_USER = "Uživatel"
+TXT_USER_TABLE_PRIMARY = "Primární skupina"
 TXT_USER_TABLE_GROUPS = "Grp+"
 TXT_USER_TABLE_SUDO = "Sudo"
 TXT_USER_TABLE_MANAGED = "Mgd"
 TXT_USER_TABLE_AUTH = "Auth"
-TXT_USER_TABLE_LEGEND = "Grp+ = doplňkové skupiny; Mgd = spravované klíče; Auth = aktivní authorized_keys; ? = neznámé."
+TXT_USER_TABLE_LEGEND = (
+    "Grp+ = doplňkové skupiny, Mgd = spravované klíče.",
+    "Auth = aktivní klíče z authorized_keys, ? = neznámé.",
+)
 TXT_GROUPS_MENU = "Unix skupiny"
 TXT_GROUPS_PRIMARY = "Primární skupina"
 TXT_GROUPS_SUPPLEMENTARY = "Doplňkové skupiny"
@@ -482,14 +485,44 @@ TXT_ADMIN_FILTER_PROMPT = "Filtrovat administrátorský audit (část textu; pr�
 TXT_ADMIN_FILTER_NOTE = "Hledá v user, role, Pwd/TOTP stavu, efektivním AUTH, Risk a důvodu rizika."
 TXT_ADMIN_PAGE = "Stránka"
 TXT_ADMIN_NAV = "Navigace"
-TXT_ADMIN_LEGEND_PWD = "PWD"
-TXT_ADMIN_LEGEND_PWD_VALUE = "LOCK=Unix heslo zamčené (SSH klíč může dál fungovat), SET=heslo nastavené, NONE=bez hesla, N/A=neznámé"
-TXT_ADMIN_LEGEND_TOTP = "TOTP"
-TXT_ADMIN_LEGEND_TOTP_VALUE = "OFF=modul není, NONE=bez secretu, PAMOFF=SSH PAM není aktivní, READY=připraveno ale nevyžadováno, ON=pro účet vyžadováno"
-TXT_ADMIN_LEGEND_AUTH = "AUTH"
-TXT_ADMIN_LEGEND_AUTH_VALUE = "K=PubKey, P=Password, I=KeyboardInteractive, M=AuthenticationMethods, R=PermitRootLogin"
-TXT_ADMIN_LEGEND_RISK = "Risk"
-TXT_ADMIN_LEGEND_RISK_VALUE = "CRIT=nebezpečná login cesta, WARN=drift/nejasnost/provozní varování, OK=bezpečný profil nebo bez aktivních SSH credentials, OK+=bezpečný profil + CIDR omezení, UNK=neověřeno"
+TXT_ADMIN_NAV_VALUE = "PgUp/PgDn, Home/End, F3/F = filtr"
+TXT_ADMIN_TABLE_ROLE = "Role"
+TXT_ADMIN_TABLE_KEYS = "Klíče"
+TXT_ADMIN_TABLE_PASSWORD = "Heslo"
+TXT_ADMIN_TABLE_RISK = "Riziko"
+TXT_ADMIN_LEGEND_TITLE = "Legenda auditu"
+TXT_ADMIN_LEGEND_COLUMN = "Sloupec"
+TXT_ADMIN_LEGEND_CODE = "Kód"
+TXT_ADMIN_LEGEND_DESCRIPTION = "Význam"
+TXT_ADMIN_LEGEND_PWD = (
+    ("LOCK", "Unixové heslo zamčeno. Přihlášení klíčem může fungovat."),
+    ("SET", "Unixové heslo je nastavené."),
+    ("NONE", "Účet nemá Unixové heslo."),
+    ("N/A", "Stav Unixového hesla je neznámý."),
+)
+TXT_ADMIN_LEGEND_TOTP = (
+    ("OFF", "Modul TOTP chybí."),
+    ("NONE", "Účet nemá tajný klíč TOTP."),
+    ("UNSAFE", "Tajný klíč TOTP nesplňuje bezpečnostní kontroly."),
+    ("PAMOFF", "SSH nemá aktivní PAM."),
+    ("READY", "TOTP je nastavené a pro tento účet volitelné."),
+    ("ON", "Přihlášení tohoto účtu vyžaduje TOTP."),
+)
+TXT_ADMIN_LEGEND_AUTH = (
+    ("K", "PubkeyAuthentication"),
+    ("P", "PasswordAuthentication"),
+    ("I", "KeyboardInteractiveAuthentication"),
+    ("M", "AuthenticationMethods"),
+    ("R", "PermitRootLogin"),
+    ("Y / N / ?", "Povoleno, zakázáno nebo neověřeno."),
+)
+TXT_ADMIN_LEGEND_RISK = (
+    ("CRIT", "Zjištěna nebezpečná cesta přihlášení."),
+    ("WARN", "Odchylka politiky, nejasný stav nebo provozní upozornění."),
+    ("OK", "Bezpečný profil nebo žádné použitelné SSH údaje."),
+    ("OK+", "Bezpečný profil s omezením zdrojové sítě."),
+    ("UNK", "Riziko se nepodařilo ověřit."),
+)
 TXT_ADMIN_PROBE = "Efektivní sshd probe"
 
 TXT_USER_PWD_STATE = "Unix heslo"

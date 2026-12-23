@@ -478,6 +478,44 @@ class SshSecurityDatabaseTests(unittest.TestCase):
 
 
 class SshSecurityMenuTests(unittest.TestCase):
+    def test_local_audit_keeps_paged_choice_and_opens_bounded_legend(self):
+        screen = admin_menu.menu_admin_security()
+        screen.pageItemsCount = 1
+        screen.page = 1
+        long_name = "long-administrator-account"
+        summary = SimpleNamespace(
+            username=long_name, role="SUDO", authorized_keys=2, password_state="SET",
+            totp_state="UNSAFE", auth_compact="K:Y P:N I:N M:publickey,keyboard-interactive", risk="WARN",
+        )
+        states = [(SimpleNamespace(username="root"), summary), (SimpleNamespace(username=long_name), summary)]
+        selected = SimpleNamespace(userName=long_name)
+        with (
+            patch.object(screen, "_setAppHeader"),
+            patch.object(screen, "_collect", return_value=states),
+            patch.object(admin_menu, "sshUser", return_value=selected) as build_user,
+        ):
+            screen.onShowMenu()
+
+        build_user.assert_called_once_with(long_name)
+        item = next(item for item in screen.menu if item and item.choice == "0")
+        self.assertIs(item.data.selectedUser, selected)
+        cells = [cell.strip() for cell in item.label.split("|")]
+        self.assertEqual(len(cells[0]), 20)
+        self.assertEqual(len(cells[5]), 32)
+        self.assertTrue(cells[0].endswith("…") and cells[5].endswith("…"))
+        self.assertIn((admin_menu.TXT_ADMIN_PAGE, "2 / 2"), screen.afterMenu)
+        self.assertEqual(len(screen.afterMenu), 3)
+        width = screen._c_menu__print(toOut=[])
+        self.assertLessEqual(width, 110)
+
+        legend = next(item.onSelect for item in screen.menu if item and item.choice == "l")
+        legend.onShowMenu()
+        self.assertTrue(any("UNSAFE" in item.label for item in legend.menu))
+        self.assertTrue(any("OK+" in item.label for item in legend.menu))
+        self.assertTrue(any("LOCK" in item.label for item in legend.menu))
+        self.assertFalse(any(item.choice for item in legend.menu))
+        self.assertLessEqual(legend._c_menu__print(toOut=[]), 100)
+
     def test_local_admin_table_pages_by_25(self):
         screen = admin_menu.menu_admin_security()
         self.assertEqual(screen._max_page(0), 0)

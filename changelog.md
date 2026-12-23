@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.18-rc.11
+
+- SSH Manager 1.5.9 používá tabulky JBLibs v seznamu uživatelů a auditu administrátorů.
+- Audit má stručnou patičku. Úplná legenda kódů je v samostatné volbě pod tabulkou (#3557).
+
 ## v2.26.18-rc.10
 
 - Disk Manager 3.6.9 používá tabulky JBLibs pro seznam disků a oddílů.

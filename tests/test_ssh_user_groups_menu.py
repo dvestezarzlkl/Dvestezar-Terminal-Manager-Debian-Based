@@ -93,7 +93,7 @@ class UserGroupsMenuTests(unittest.TestCase):
             self.assertIsInstance(row.onSelect, ssh_main.menu_user_edit)
             self.assertFalse(row.atRight)
         header = next(item for item in screen.menu
-                      if "Primary group" in getattr(item, "label", ""))
+                      if ssh_main.TXT_USER_TABLE_PRIMARY in getattr(item, "label", ""))
         self.assertFalse(header.choice)
         header_positions = [i for i, char in enumerate(header.label) if char == "|"]
         self.assertEqual(
