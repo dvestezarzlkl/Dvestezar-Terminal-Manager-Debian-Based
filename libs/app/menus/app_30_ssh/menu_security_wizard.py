@@ -1,8 +1,6 @@
 """Interactive idempotent SSH administrator security wizard."""
 from __future__ import annotations
 
-from math import ceil
-from time import time
 
 from .lng.default import *
 from libs.JBLibs.c_menu import onSelReturn
@@ -16,10 +14,6 @@ from libs.JBLibs.input import (
     select,
     select_item,
 )
-from libs.JBLibs.session_ack import (
-    build_ssh_ack_commands, current_session_info, is_pending_acknowledged,
-    ssh_ack_remote_command,
-)
 from libs.JBLibs.ssh_security import (
     authorized_key_count,
     inspect_admin_accounts,
@@ -27,7 +21,7 @@ from libs.JBLibs.ssh_security import (
     totp_state,
 )
 from libs.JBLibs.systemUserManager import sshMng, sshUser
-from libs.JBLibs.term import clearRow, cls, savePos, sleep_ms
+from libs.JBLibs.term import cls
 from libs.app.network_lists import load as load_network_lists
 from libs.app.runtime_lock import runtime_operation
 
@@ -51,6 +45,9 @@ from .security_profiles import (
     effective_totp_required,
 )
 from .security_summary import summarize_account
+from .ssh_menu import (
+    AckAuthVariants, SSH_ACK_DEFAULT, SSH_ACK_KEY, SSH_ACK_PASSWORD_TOTP, wait_ssh_ack,
+)
 from .security_wizard import (
     build_user_policy,
     profile_is_cidr_hardened,
@@ -429,55 +426,12 @@ def _prepare_key_only(username: str) -> None:
         disable_password_user(username)
 
 
-def _ack_remote_command(username: str, token: str) -> str:
-    return ssh_ack_remote_command(username, ("sys_apps", "ssh-ack", token))
-
-
-def _ack_auth_variants(profile: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    if profile == PROFILE_PASSWORD_TOTP:
-        return ((
-            "PWD+TOTP",
-            (
-                "-o", "PubkeyAuthentication=no",
-                "-o", "PreferredAuthentications=keyboard-interactive",
-            ),
-        ),)
-    if profile == PROFILE_KEY_ONLY:
-        return ((
-            "KEY",
-            (
-                "-o", "PreferredAuthentications=publickey",
-            ),
-        ),)
-    if profile == PROFILE_PASSWORD_TOTP_OR_KEY:
-        return (
-            (
-                "PWD+TOTP",
-                (
-                    "-o", "PubkeyAuthentication=no",
-                    "-o", "PreferredAuthentications=keyboard-interactive",
-                ),
-            ),
-            (
-                "KEY",
-                (
-                    "-o", "PreferredAuthentications=publickey",
-                ),
-            ),
-        )
-    return (("SSH", ()),)
-
-
-def _ssh_ack_commands(
-    username: str,
-    token: str,
-    profile: str,
-) -> tuple[tuple[str, str], ...]:
-    return build_ssh_ack_commands(
-        username, ("sys_apps", "ssh-ack", token),
-        auth_variants=_ack_auth_variants(profile),
-        session=current_session_info(),
-    )
+def _ack_auth_variants(profile: str) -> AckAuthVariants:
+    return {
+        PROFILE_PASSWORD_TOTP: SSH_ACK_PASSWORD_TOTP,
+        PROFILE_KEY_ONLY: SSH_ACK_KEY,
+        PROFILE_PASSWORD_TOTP_OR_KEY: SSH_ACK_PASSWORD_TOTP + SSH_ACK_KEY,
+    }.get(profile, SSH_ACK_DEFAULT)
 
 
 def _wait_ack(
@@ -488,39 +442,9 @@ def _wait_ack(
     profile: str,
     path,
 ) -> bool:
-    initial = max(0, ceil(expires_at - time()))
-    print(TXT_SECURITY_WIZARD_ACK.format(
-        user=username,
-        ack_command=_ack_remote_command(username, token),
-        seconds=initial,
-    ))
-    commands = _ssh_ack_commands(username, token, profile)
-    if commands:
-        print(TXT_SECURITY_WIZARD_ACK_COMMANDS)
-        for label, command in commands:
-            print(f"    {label}: {command}")
-        print()
-    savePos()
-    last = None
-    while True:
-        if is_pending_acknowledged(token, path=path):
-            clearRow(1)
-            print(TXT_SECURITY_WIZARD_ACK_RECEIVED)
-            return True
-        remaining = max(0, ceil(expires_at - time()))
-        if remaining <= 0:
-            clearRow(1)
-            print(TXT_SECURITY_WIZARD_ACK_TIMEOUT)
-            return False
-        if remaining != last:
-            clearRow(1)
-            print(
-                TXT_SECURITY_WIZARD_ACK_WAIT.format(seconds=remaining),
-                end="",
-                flush=True,
-            )
-            last = remaining
-        sleep_ms(100)
+    return wait_ssh_ack(
+        username, token, expires_at, path=path, auth_variants=_ack_auth_variants(profile),
+    )
 
 
 def _print_user_plan(username: str, plan) -> None:

@@ -10,6 +10,10 @@ from libs.JBLibs.ssh_security import PasswordState
 
 from libs.app.menus.app_30_ssh import menu_user_edit as user_menu
 from libs.app.menus.app_30_ssh import menu_user_login_history as history_menu
+from libs.app.menus.app_30_ssh.menu_user_groups import menu_user_groups
+from libs.app.managed_user_profile_control import (
+    FIELD_AUTHORIZED_KEYS, FIELD_DIALOUT, FIELD_PRIVILEGE,
+)
 
 
 class UserLoginHistoryMenuTests(unittest.TestCase):
@@ -20,6 +24,72 @@ class UserLoginHistoryMenuTests(unittest.TestCase):
                 userName=username,
             )
         )
+
+    def test_key_section_places_actions_first_and_preserves_managed_key_identity(self):
+        screen = user_menu.menu_user_edit()
+        key = SimpleNamespace(fileName="laptop", included=True)
+        user = SimpleNamespace(userName="alice", keys=[key], refresh=Mock())
+        screen._mData = SimpleNamespace(selectedUser=user)
+        control = SimpleNamespace(field_locked=lambda field: field == FIELD_AUTHORIZED_KEYS)
+        with (
+            patch.object(screen, "_managed_control", return_value=control),
+            patch.object(user_menu, "authorized_key_count", return_value=2),
+            patch.object(
+                user_menu.ssh_key_bundle, "read_managed_key_pair",
+                return_value=(True, (b"public", None), ""),
+            ),
+        ):
+            items = screen._key_items()
+
+        choices = [item for item in items if getattr(item, "choice", "")]
+        self.assertEqual([item.choice for item in choices], ["a", "i", "authkeys", "0", "u"])
+        self.assertFalse(choices[0].enabled)
+        self.assertFalse(choices[1].enabled)
+        self.assertTrue(choices[2].enabled)
+        self.assertIs(choices[3].data.selectedUser, user)
+        self.assertIs(choices[3].data.selectedKey, key)
+        self.assertIn("laptop", choices[3].label)
+
+    def test_access_section_keeps_template_and_root_restrictions(self):
+        screen = user_menu.menu_user_edit()
+        user = SimpleNamespace(userName="alice", isSudoer=True, hasSudoNoPasswd=True)
+        screen._mData = SimpleNamespace(selectedUser=user)
+        control = SimpleNamespace(
+            field_locked=lambda field: field in {FIELD_PRIVILEGE, FIELD_DIALOUT},
+        )
+        with (
+            patch.object(screen, "_managed_control", return_value=control),
+            patch.object(screen, "_access_summary", return_value="PWD:OFF KEY:CIDR"),
+            patch.object(screen, "checkUserTty", return_value=True),
+            patch.object(user_menu.sshMng, "userUsesBash", return_value=True),
+            patch.object(user_menu, "password_state", return_value=PasswordState("L", True, True)),
+            patch.object(user_menu, "group_summary_or_none", return_value=None),
+        ):
+            items = {item.choice: item for item in screen._access_items() if getattr(item, "choice", "")}
+            self.assertTrue(items["plg"].enabled)
+            self.assertTrue(items["groups"].enabled)
+            for choice in ("srm", "tty", "spwd"):
+                self.assertFalse(items[choice].enabled)
+
+            user.userName = "root"
+            root_choices = {item.choice for item in screen._access_items() if getattr(item, "choice", "")}
+            self.assertEqual(root_choices, {"totp", "p", "punlock", "groups"})
+            self.assertEqual([item.choice for item in screen._account_items()], ["mail"])
+
+    def test_account_section_closes_user_detail_after_profile_change_and_delete(self):
+        screen = user_menu.menu_user_edit()
+        screen._mData = self._data()
+        for transitioned, exists, should_close in (
+            (False, True, False), (True, True, True), (False, False, True),
+        ):
+            with (
+                self.subTest(transitioned=transitioned, exists=exists),
+                patch.object(user_menu, "userExists", return_value=exists),
+            ):
+                screen._profile_changed = transitioned
+                result = user_menu.onSelReturn()
+                screen._after_account(result, None)
+                self.assertEqual(bool(result.endMenu), should_close)
 
     def test_history_menu_renders_normalized_events_only(self):
         screen = history_menu.menu_user_login_history()
@@ -126,10 +196,6 @@ class UserLoginHistoryMenuTests(unittest.TestCase):
         )
         screen = user_menu.menu_user_edit()
         screen._mData = SimpleNamespace(selectedUser=selected)
-        access = SimpleNamespace(
-            password=SimpleNamespace(mode=user_menu.MODE_OFF),
-            public_key=SimpleNamespace(mode=user_menu.MODE_OFF),
-        )
         with (
             patch.object(user_menu, "authorized_key_count", return_value=0),
             patch.object(
@@ -152,16 +218,20 @@ class UserLoginHistoryMenuTests(unittest.TestCase):
                 "password_state",
                 return_value=PasswordState("L", True, True),
             ),
-            patch.object(
-                user_menu,
-                "load_user_access_policy",
-                return_value=access,
-            ),
             patch.object(screen, "_setAppHeader"),
         ):
             screen.onShowMenu()
+            access_item = next(item for item in screen.menu if item.choice == "access")
+            access_menu = access_item.onSelect
+            access_menu._mData = access_item.data
+            with patch.object(access_menu, "_setAppHeader"):
+                access_menu.onShowMenu()
 
         selected.refresh.assert_called_once_with()
+        self.assertEqual(
+            [item.choice for item in screen.menu if getattr(item, "choice", "")],
+            ["keys", "access", "logins", "account", "smb"],
+        )
         item = next(
             item
             for item in screen.menu
@@ -173,10 +243,10 @@ class UserLoginHistoryMenuTests(unittest.TestCase):
         )
         self.assertEqual(item.data, screen._mData)
         group_item = next(
-            item for item in screen.menu
+            item for item in access_menu.menu
             if getattr(item, "choice", "") == "groups"
         )
-        self.assertIsInstance(group_item.onSelect, user_menu.menu_user_groups)
+        self.assertIsInstance(group_item.onSelect, menu_user_groups)
         self.assertEqual(group_item.data, screen._mData)
 
 

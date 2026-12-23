@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.18-rc.12
+
+- SSH Manager 1.5.10 člení detail uživatele do klíčů, přístupu a oprávnění, historie, účtu a Samby. Generování a import patří přímo nad tabulku spravovaných klíčů (#3557).
+- Potvrzení změny SSH vypisuje zkopírovatelný příkaz s cílovým účtem, adresou, portem a jednorázovým ACK. Apply uživatelské politiky, wizard, root a TOTP používají stejný výpis nad JBLibs (#3557).
+
 ## v2.26.18-rc.11
 
 - SSH Manager 1.5.9 používá tabulky JBLibs v seznamu uživatelů a auditu administrátorů.

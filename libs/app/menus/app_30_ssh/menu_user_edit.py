@@ -1,60 +1,66 @@
-from .lng.default import * 
-from libs.JBLibs.helper import loadLng
+from collections.abc import Callable
+
+from .lng.default import *
+from libs.JBLibs.helper import loadLng, userExists
 loadLng()
 
-from libs.JBLibs.c_menu import c_menu_item,c_menu_block_items,c_menu_title_label,onSelReturn
-from .ssh_menu import sshMenu_data
-from .menu_user_base import menu_user_base
-from libs.app.user_access_profiles import terminal_restricted
-from .menu_user_key_edit import menu_user_key_edit
-from .menu_user_authorized_keys import menu_user_authorized_keys
-from .menu_user_login_history import (
-    LOGIN_HISTORY_LIMIT,
-    menu_user_login_history,
-)
-from .menu_user_template_preview import menu_user_template_preview
-from .menu_user_groups import (
-    menu_user_groups, group_summary_or_none, primary_group_label,
-    supplementary_count_label,
-)
-from .menu_user_totp import menu_user_totp
-from .menu_user_samba import (
-    menu_user_samba, samba_status_label, change_system_password, delete_system_user,
-)
-from .menu_user_access_policy import menu_user_access_policy
-from libs.JBLibs.input import confirm,anyKey,get_input
-from libs.app import mail_hlp,user_contact,ssh_key_bundle
+from libs.JBLibs.c_menu import c_menu_item, c_menu_block_items, c_menu_title_label, onSelReturn
+from libs.JBLibs.input import anyKey, confirm
+from libs.JBLibs.ssh_security import PasswordState, authorized_key_count, password_state
+from libs.JBLibs.systemUserManager import sshMng
+from libs.JBLibs.table import TableField, render_table_rows
+from libs.JBLibs.term import cls, en_color, text_color
+from libs.app import ssh_key_bundle, user_contact
 from libs.app.managed_user_profile_control import (
     FIELD_AUTHORIZED_KEYS,
     FIELD_DIALOUT,
     FIELD_PASSWORD_STATE,
     FIELD_PRIVILEGE,
     FIELD_SHELL,
+    ManagedProfileControl,
     managed_profile_control,
 )
-from libs.JBLibs.term import cls
-from libs.JBLibs.term import text_color,en_color
-from libs.JBLibs.systemUserManager import sshMng
-from libs.JBLibs.ssh_security import authorized_key_count,password_state
-from .user_access_policy import (
-    MODE_ANY,
-    MODE_CIDR,
-    MODE_INHERIT,
-    MODE_OFF,
-    UserAccessPolicyError,
-    load_policy as load_user_access_policy,
-)
+from libs.app.user_access_profiles import terminal_restricted
+from .menu_user_access_policy import access_mode_label, menu_user_access_policy
+from .menu_user_authorized_keys import menu_user_authorized_keys
+from .menu_user_base import menu_user_base
+from .menu_user_groups import group_summary_or_none, primary_group_label, supplementary_count_label
+from .menu_user_key_edit import menu_user_key_edit
+from .menu_user_login_history import LOGIN_HISTORY_LIMIT, menu_user_login_history
+from .menu_user_samba import change_system_password
+from .menu_user_template_preview import menu_user_template_preview
+from .menu_user_totp import menu_user_totp
+from .ssh_menu import sshMenu_data, ssh_menu
+from .user_access_policy import UserAccessPolicyError, load_policy as load_user_access_policy
 
-from libs.JBLibs.helper import getLogger,loadLng
-log = getLogger(__name__)
+_MENU_NAME_: str = TXT_MAIN_NAME
 
-_MENU_NAME_:str = TXT_MAIN_NAME
 
-# cspell:ignore dialout,usermod,tty,uart
+class _UserSection(ssh_menu):
+    """A detail page whose items reuse the selected account's callbacks."""
 
-# ******* SSH    MANAGER   MENU    *******
-class menu_user_edit (menu_user_base):
-    def _managed_control(self):
+    choiceBack = None
+    choiceQuit = None
+    ESC_is_quit = True
+
+    def __init__(
+        self, title: str, items: Callable[[], list[c_menu_item | None]],
+    ) -> None:
+        super().__init__()
+        self._section_title = title
+        self._items = items
+
+    def onShowMenu(self) -> None:
+        username = self._mData.selectedUser.userName
+        self._setAppHeader(self._section_title, "", systemUser=username)
+        if terminal_restricted(username):
+            self.menu = [c_menu_item(TXT_SMB_PROFILE_CHANGED)]
+        else:
+            self.menu = self._items()
+
+
+class menu_user_edit(menu_user_base):
+    def _managed_control(self) -> ManagedProfileControl:
         return managed_profile_control(self._mData.selectedUser.userName)
 
     def _managed_guard(self, field: str):
@@ -69,289 +75,267 @@ class menu_user_edit (menu_user_base):
             revision=control.revision,
         )
 
-    choiceBack=None
-    choiceQuit=None
-    ESC_is_quit=True      
-        
-    
-        
-    def onShowMenu(self):
-        
-        self._mData.selectedUser.refresh()
-        username=self._mData.selectedUser.userName
+    @staticmethod
+    def _password_label(state: PasswordState) -> str:
+        if state.locked is True:
+            return text_color(TXT_USER_PWD_LOCK, en_color.BRIGHT_GREEN)
+        if state.has_password is True:
+            return text_color(TXT_USER_PWD_SET, en_color.BRIGHT_YELLOW)
+        if state.has_password is False:
+            return text_color(TXT_USER_PWD_NONE, en_color.BRIGHT_GREEN)
+        return text_color(TXT_USER_PWD_NA, en_color.BRIGHT_BLACK)
+
+    @staticmethod
+    def _access_summary(username: str) -> str:
+        if username == "root":
+            return ""
+        try:
+            policy = load_user_access_policy(username)
+        except UserAccessPolicyError:
+            return text_color(TXT_ADMIN_UNKNOWN, en_color.BRIGHT_BLACK)
+        return TXT_USER_ACCESS_SHORT_SUMMARY.format(
+            password=access_mode_label(policy.password.mode, colored=True),
+            key=access_mode_label(policy.public_key.mode, colored=True),
+        )
+
+    def onShowMenu(self) -> None:
+        user = self._mData.selectedUser
+        username = user.userName
         if terminal_restricted(username):
             self._profile_changed = True
             self.menu = [c_menu_item(TXT_SMB_PROFILE_CHANGED)]
             return
-        managed_key_count=self._mData.selectedUser.keyCount
-        active_key_count=authorized_key_count(username)
-        managed_control=self._managed_control()
-        groups=group_summary_or_none(username)
 
-        t=TXT_MENU2_TITLE_01 + " (" + ( TXT_MENU_01 if self._mData.selectedUser.hasSudo else TXT_MENU_00 ) + ")"
-        managed_cl=en_color.GREEN if managed_key_count>0 else en_color.BRIGHT_BLACK
-        active_cl=en_color.GREEN if active_key_count>0 else en_color.BRIGHT_BLACK
-        recipient=user_contact.get_user_email(username)
-        shell=sshMng.getUserShell(self._mData.selectedUser.userName)
-        shell_is_bash=sshMng.userUsesBash(self._mData.selectedUser.userName)
-        shell_color=en_color.GREEN if shell_is_bash else en_color.BRIGHT_RED
-        unix_pwd_state=password_state(self._mData.selectedUser.userName)
-        try:
-            ssh_access_policy=load_user_access_policy(
-                self._mData.selectedUser.userName
-            )
-            mode_labels={
-                MODE_INHERIT: TXT_USER_ACCESS_MODE_INHERIT,
-                MODE_OFF: TXT_USER_ACCESS_MODE_OFF,
-                MODE_ANY: TXT_USER_ACCESS_MODE_ANY,
-                MODE_CIDR: TXT_USER_ACCESS_MODE_CIDR,
-            }
-            ssh_access_policy_label=TXT_USER_ACCESS_SHORT_SUMMARY.format(
-                password=mode_labels.get(
-                    ssh_access_policy.password.mode,
-                    ssh_access_policy.password.mode,
-                ),
-                key=mode_labels.get(
-                    ssh_access_policy.public_key.mode,
-                    ssh_access_policy.public_key.mode,
-                ),
-            )
-        except UserAccessPolicyError:
-            ssh_access_policy_label=TXT_ADMIN_UNKNOWN
-        if unix_pwd_state.locked is True:
-            unix_pwd_label=TXT_USER_PWD_LOCK
-            unix_pwd_color=en_color.GREEN
-        elif unix_pwd_state.has_password is True:
-            unix_pwd_label=TXT_USER_PWD_SET
-            unix_pwd_color=en_color.YELLOW
-        elif unix_pwd_state.has_password is False:
-            unix_pwd_label=TXT_USER_PWD_NONE
-            unix_pwd_color=en_color.GREEN
-        else:
-            unix_pwd_label=TXT_USER_PWD_NA
-            unix_pwd_color=en_color.BRIGHT_BLACK
-        self._setAppHeader(t,"",
-            c_menu_block_items([
-                ( text_color(TXT_SSH_KEY_MANAGED,color=managed_cl), text_color(str(managed_key_count),color=managed_cl) ),
-                ( text_color(TXT_SSH_KEY_AUTHORIZED,color=active_cl), text_color(str(active_key_count),color=active_cl) ),
-                ( TXT_MENU2_TITLE_40, recipient or TXT_MENU2_TITLE_41 ),
-                ( TXT_MENU2_TITLE_48, text_color(shell or TXT_MENU2_TITLE_49, color=shell_color) ),
-                ( TXT_USER_PWD_STATE, text_color(unix_pwd_label, color=unix_pwd_color) ),
-                ( TXT_GROUPS_PRIMARY, primary_group_label(groups) ),
-                ( TXT_GROUPS_SUPPLEMENTARY, supplementary_count_label(groups) ),
-            ]),
-            self._mData.selectedUser.userName
+        user.refresh()
+        active_count = authorized_key_count(username)
+        groups = group_summary_or_none(username)
+        managed_control = self._managed_control()
+        shell = sshMng.getUserShell(username)
+        shell_color = en_color.BRIGHT_GREEN if sshMng.userUsesBash(username) else en_color.BRIGHT_YELLOW
+        managed_keys = text_color(
+            str(user.keyCount), en_color.BRIGHT_GREEN if user.keyCount else en_color.BRIGHT_BLACK,
         )
-        
-        self.menu=[
-            c_menu_title_label(TXT_TITLE_055),
-        ]
+        active_keys = text_color(
+            str(active_count), en_color.BRIGHT_GREEN if active_count else en_color.BRIGHT_BLACK,
+        )
+        title = f"{TXT_MENU2_TITLE_01} ({TXT_MENU_01 if user.hasSudo else TXT_MENU_00})"
+        self._setAppHeader(
+            title, "",
+            c_menu_block_items([
+                (TXT_SSH_KEY_MANAGED, managed_keys),
+                (TXT_SSH_KEY_AUTHORIZED, active_keys),
+                (TXT_MENU2_TITLE_40, user_contact.get_user_email(username) or TXT_MENU2_TITLE_41),
+                (TXT_MENU2_TITLE_48, text_color(shell or TXT_MENU2_TITLE_49, shell_color)),
+                (TXT_USER_PWD_STATE, self._password_label(password_state(username))),
+                (TXT_GROUPS_PRIMARY, primary_group_label(groups)),
+                (TXT_GROUPS_SUPPLEMENTARY, supplementary_count_label(groups)),
+            ]),
+            username,
+        )
+
+        self.menu = [c_menu_title_label(TXT_SSH_USER_DETAIL_ACTIONS)]
         if managed_control.authoritative:
             self.menu.append(c_menu_item(
                 text_color(
                     TXT_IDENTITY_TEMPLATE_MANAGED_LOCK_NOTICE.format(
                         mode=managed_control.mode,
-                        profile=(
-                            managed_control.profile_key
-                            or TXT_IDENTITY_TEMPLATE_HUB_NONE
-                        ),
+                        profile=managed_control.profile_key or TXT_IDENTITY_TEMPLATE_HUB_NONE,
                         revision=managed_control.revision,
                     ),
-                    color=en_color.YELLOW,
+                    en_color.BRIGHT_YELLOW,
                 ),
                 enabled=False,
             ))
-        
-        c=0
-        for k in self._mData.selectedUser.keys:
-            key_ok,key_pair,_=ssh_key_bundle.read_managed_key_pair(username,k.fileName)
-            if key_ok and key_pair is not None:
-                key_kind=TXT_SSH_KEY_TYPE_PAIR if key_pair[1] else TXT_SSH_KEY_TYPE_PUBLIC
-            else:
-                key_kind=TXT_SSH_KEY_TYPE_UNKNOWN
-            key_status=text_color(
-                TXT_INCLUDED if k.included else TXT_NOT_INCLUDED,
-                color=en_color.GREEN if k.included else en_color.BRIGHT_RED,
-            )
-            self.menu.append(c_menu_item(
-                k.fileName,
-                str(c),
-                menu_user_key_edit(),
-                None,
-                sshMenu_data(
-                    self._mData.selectedUser,
-                    k
-                ),
-                atRight=f"{key_kind}, {key_status}"
-            ))
-            c+=1
 
-        self.menu.append(c_menu_item(
-            TXT_AUTH_KEYS_MENU,
-            "authkeys",
-            menu_user_authorized_keys(),
-            data=self._mData,
-            atRight=TXT_AUTH_KEYS_COUNT_SHORT.format(count=active_key_count),
-        ))
-
-        self.menu.append(c_menu_title_label(TXT_TITLE_05))
-        self.menu.append(c_menu_item(
-            TXT_LOGIN_HISTORY_MENU,
-            "logins",
-            menu_user_login_history(),
-            data=self._mData,
-            atRight=TXT_LOGIN_HISTORY_LAST.format(
-                count=LOGIN_HISTORY_LIMIT,
-            ),
-        ))
-        self.menu.append(self._group_item(groups))
-        if username != "root":
-            self.menu.append(c_menu_item(
-                TXT_IDENTITY_TEMPLATE_MENU,
-                "template",
-                menu_user_template_preview(),
-                data=self._mData,
-                atRight=TXT_IDENTITY_TEMPLATE_READ_ONLY,
-            ))
-        self.menu.append(c_menu_item(
-            TXT_TOTP_MENU,
-            "totp",
-            menu_user_totp(),
-            data=self._mData,
-        ))
-        is_root = self._mData.selectedUser.userName == "root"
-        if is_root:
-            self.menu.append(c_menu_item(
-                text_color(TXT_ROOT_PROTECTED, color=en_color.YELLOW)
-            ))
-            self.menu.append(c_menu_item(
-                text_color(TXT_ROOT_SSH_POLICY, color=en_color.CYAN)
-            ))
-        else:
-            if self._mData.selectedUser.isSudoer:
-                self.menu.append(c_menu_item(
-                    text_color(TXT_MENU2_TITLE_12, color=en_color.RED),
-                    "srm",
-                    self.removeSudo,
-                    enabled=not managed_control.field_locked(FIELD_PRIVILEGE),
-                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PRIVILEGE) else ""),
-                ))
-            else:
-                self.menu.append(c_menu_item(
-                    text_color(TXT_MENU2_TITLE_13, color=en_color.GREEN),
-                    "sudo",
-                    self.addSudo,
-                    enabled=not managed_control.field_locked(FIELD_PRIVILEGE),
-                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PRIVILEGE) else ""),
-                ))
-
-            if self.checkUserTty():
-                self.menu.append(c_menu_item(
-                    text_color(TXT_MENU2_TITLE_19, color=en_color.RED),
-                    "tty",
-                    self.removeUserDialout,
-                    enabled=not managed_control.field_locked(FIELD_DIALOUT),
-                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_DIALOUT) else ""),
-                ))
-            else:
-                self.menu.append(c_menu_item(
-                    text_color(TXT_MENU2_TITLE_22, color=en_color.GREEN),
-                    "tty",
-                    self.addUserDialout,
-                    enabled=not managed_control.field_locked(FIELD_DIALOUT),
-                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_DIALOUT) else ""),
-                ))
-
-            if self._mData.selectedUser.hasSudoNoPasswd:
-                self.menu.append(c_menu_item(
-                    text_color(TXT_MENU2_TITLE_28, color=en_color.YELLOW),
-                    "spwd",
-                    self.removeSudoNoPasswd,
-                    enabled=not managed_control.field_locked(FIELD_PRIVILEGE),
-                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PRIVILEGE) else ""),
-                ))
-            elif self._mData.selectedUser.isSudoer:
-                self.menu.append(c_menu_item(
-                    text_color(TXT_MENU2_TITLE_29, color=en_color.GREEN),
-                    "spwd",
-                    self.addSudoNoPasswd,
-                    enabled=not managed_control.field_locked(FIELD_PRIVILEGE),
-                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PRIVILEGE) else ""),
-                ))
-            else:
-                self.menu.append(c_menu_item(
-                    text_color(
-                        TXT_MENU2_TITLE_29_not_available,
-                        color=en_color.BRIGHT_BLACK
-                    )
-                ))
-
-            self.menu.append(c_menu_item(
-                TXT_USER_ACCESS_MENU,
-                "plg",
-                menu_user_access_policy(),
-                data=self._mData,
-                atRight=ssh_access_policy_label,
-            ))
-        
-        if shell_is_bash:
-            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_55,color=en_color.BRIGHT_BLACK)))
-        else:
-            self.menu.append(c_menu_item(text_color(TXT_MENU2_TITLE_50,color=en_color.YELLOW),"bash",self.setBashShell,enabled=not managed_control.field_locked(FIELD_SHELL),atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_SHELL) else "")))
-
-        self.menu.append(None)
-        self.menu.append(c_menu_item(
-            text_color(TXT_MENU2_TITLE_03, color=en_color.GREEN),
-            "a",
-            self.createKey,
-            enabled=not managed_control.field_locked(FIELD_AUTHORIZED_KEYS),
-            atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_AUTHORIZED_KEYS) else ""),
-        ))
-        self.menu.append(c_menu_item(
-            text_color(TXT_SSH_KEY_IMPORT, color=en_color.GREEN),
-            "i",
-            self.importPublicKey,
-            enabled=not managed_control.field_locked(FIELD_AUTHORIZED_KEYS),
-            atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_AUTHORIZED_KEYS) else ""),
-        ))
-        if not is_root:
-            self.menu.append(self._delete_item())
-            self.menu.append(self._profile_item())
-        self.menu.append(c_menu_item(TXT_MENU2_TITLE_09, "p", self.pwdUser))
-        self.menu.append(self._samba_item())
-        if unix_pwd_state.locked is True:
-            self.menu.append(c_menu_item(
-                text_color(TXT_USER_PWD_UNLOCK, color=en_color.YELLOW),
-                "punlock",
-                self.unlockUserPassword,
-                enabled=not managed_control.field_locked(FIELD_PASSWORD_STATE),
-                atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PASSWORD_STATE) else ""),
-            ))
-        elif unix_pwd_state.has_password is True:
-            if active_key_count > 0:
-                self.menu.append(c_menu_item(
-                    text_color(TXT_USER_PWD_LOCK_ACTION, color=en_color.GREEN),
-                    "plock",
-                    self.lockUserPassword,
-                    enabled=not managed_control.field_locked(FIELD_PASSWORD_STATE),
-                    atRight=(TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if managed_control.field_locked(FIELD_PASSWORD_STATE) else ""),
-                ))
-            else:
-                self.menu.append(c_menu_item(
-                    text_color(TXT_USER_PWD_LOCK_NO_KEY, color=en_color.BRIGHT_BLACK)
-                ))
-        elif unix_pwd_state.has_password is False:
-            self.menu.append(c_menu_item(
-                text_color(TXT_USER_PWD_NO_HASH, color=en_color.BRIGHT_BLACK)
-            ))
         self.menu.extend([
-            self._mail_item(),
             c_menu_item(
-                text_color(TXT_MENU2_TITLE_10, color=en_color.YELLOW),
-                "u",
-                self.updateUserSSH
+                TXT_SSH_USER_KEYS_MENU, "keys",
+                _UserSection(TXT_SSH_USER_KEYS_MENU, self._key_items), data=self._mData,
+                atRight=TXT_SSH_USER_KEYS_SUMMARY.format(managed=managed_keys, active=active_keys),
             ),
+            c_menu_item(
+                TXT_SSH_USER_ACCESS_MENU, "access",
+                _UserSection(TXT_SSH_USER_ACCESS_MENU, self._access_items), data=self._mData,
+                atRight=self._access_summary(username),
+            ),
+            c_menu_item(
+                TXT_LOGIN_HISTORY_MENU, "logins", menu_user_login_history(),
+                data=self._mData, atRight=TXT_LOGIN_HISTORY_LAST.format(count=LOGIN_HISTORY_LIMIT),
+            ),
+            c_menu_item(
+                TXT_SSH_USER_ACCOUNT_MENU, "account",
+                _UserSection(TXT_SSH_USER_ACCOUNT_MENU, self._account_items),
+                onAfterSelect=self._after_account, data=self._mData,
+            ),
+            self._samba_item(),
         ])
+
+    def _key_items(self) -> list[c_menu_item | None]:
+        user = self._mData.selectedUser
+        user.refresh()
+        locked = self._managed_control().field_locked(FIELD_AUTHORIZED_KEYS)
+        hint = TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if locked else ""
+        items: list[c_menu_item | None] = [
+            c_menu_item(
+                text_color(TXT_MENU2_TITLE_03, en_color.BRIGHT_GREEN),
+                "a", self.createKey, enabled=not locked, atRight=hint,
+            ),
+            c_menu_item(
+                text_color(TXT_SSH_KEY_IMPORT, en_color.BRIGHT_GREEN),
+                "i", self.importPublicKey, enabled=not locked, atRight=hint,
+            ),
+            c_menu_item(
+                TXT_AUTH_KEYS_MENU, "authkeys", menu_user_authorized_keys(),
+                data=self._mData,
+                atRight=TXT_AUTH_KEYS_COUNT_SHORT.format(count=authorized_key_count(user.userName)),
+            ),
+            c_menu_title_label(TXT_SSH_KEY_MANAGED),
+        ]
+        if not user.keys:
+            items.append(c_menu_item(TXT_SSH_USER_NO_KEYS))
+        else:
+            fields = {
+                "name": TableField(TXT_SSH_USER_KEY_COLUMN, max_width=48),
+                "type": TableField(TXT_SSH_KEY_TYPE),
+                "state": TableField(
+                    TXT_SSH_USER_KEY_STATE_COLUMN,
+                    on_done=lambda value, formatted: text_color(
+                        formatted,
+                        en_color.BRIGHT_GREEN if value == TXT_INCLUDED else en_color.BRIGHT_BLACK,
+                    ),
+                ),
+            }
+            key_rows: list[tuple[str, str, str]] = []
+            for key in user.keys:
+                key_ok, pair, _ = ssh_key_bundle.read_managed_key_pair(user.userName, key.fileName)
+                key_type = TXT_SSH_KEY_TYPE_UNKNOWN
+                if key_ok and pair is not None:
+                    key_type = TXT_SSH_KEY_TYPE_PAIR if pair[1] else TXT_SSH_KEY_TYPE_PUBLIC
+                key_rows.append((
+                    key.fileName, key_type, TXT_INCLUDED if key.included else TXT_NOT_INCLUDED,
+                ))
+            heading, *rows = render_table_rows(key_rows, fields).rows
+            items.append(c_menu_item(text_color(heading, en_color.BRIGHT_CYAN)))
+            for index, (key, row) in enumerate(zip(user.keys, rows, strict=True)):
+                items.append(c_menu_item(
+                    row, str(index), menu_user_key_edit(), data=sshMenu_data(user, key),
+                ))
+
+        items.extend([
+            None,
+            c_menu_item(text_color(TXT_MENU2_TITLE_10, en_color.BRIGHT_YELLOW), "u", self.updateUserSSH),
+        ])
+        return items
+
+    def _access_items(self) -> list[c_menu_item | None]:
+        user = self._mData.selectedUser
+        username = user.userName
+        control = self._managed_control()
+        is_root = username == "root"
+        items: list[c_menu_item | None] = [c_menu_title_label(TXT_SSH_USER_LOGIN_SECTION)]
+        if is_root:
+            items.extend([
+                c_menu_item(text_color(TXT_ROOT_PROTECTED, en_color.BRIGHT_YELLOW)),
+                c_menu_item(text_color(TXT_ROOT_SSH_POLICY, en_color.CYAN)),
+            ])
+        else:
+            items.append(c_menu_item(
+                TXT_USER_ACCESS_MENU, "plg", menu_user_access_policy(),
+                data=self._mData, atRight=self._access_summary(username),
+            ))
+        items.append(c_menu_item(TXT_TOTP_MENU, "totp", menu_user_totp(), data=self._mData))
+
+        state = password_state(username)
+        password_locked = control.field_locked(FIELD_PASSWORD_STATE)
+        password_hint = TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if password_locked else ""
+        items.append(c_menu_item(TXT_MENU2_TITLE_09, "p", self.pwdUser, atRight=self._password_label(state)))
+        if state.locked is True:
+            items.append(c_menu_item(
+                text_color(TXT_USER_PWD_UNLOCK, en_color.BRIGHT_YELLOW), "punlock",
+                self.unlockUserPassword, enabled=not password_locked, atRight=password_hint,
+            ))
+        elif state.has_password is True:
+            if authorized_key_count(username) > 0:
+                items.append(c_menu_item(
+                    text_color(TXT_USER_PWD_LOCK_ACTION, en_color.BRIGHT_GREEN), "plock",
+                    self.lockUserPassword, enabled=not password_locked, atRight=password_hint,
+                ))
+            else:
+                items.append(c_menu_item(text_color(TXT_USER_PWD_LOCK_NO_KEY, en_color.BRIGHT_BLACK)))
+        elif state.has_password is False:
+            items.append(c_menu_item(text_color(TXT_USER_PWD_NO_HASH, en_color.BRIGHT_BLACK)))
+
+        if sshMng.userUsesBash(username):
+            items.append(c_menu_item(text_color(TXT_MENU2_TITLE_55, en_color.BRIGHT_BLACK)))
+        elif not is_root:
+            shell_locked = control.field_locked(FIELD_SHELL)
+            items.append(c_menu_item(
+                text_color(TXT_MENU2_TITLE_50, en_color.BRIGHT_YELLOW), "bash",
+                self.setBashShell, enabled=not shell_locked,
+                atRight=TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if shell_locked else "",
+            ))
+
+        items.extend([
+            c_menu_title_label(TXT_SSH_USER_PERMISSIONS_SECTION),
+            self._group_item(group_summary_or_none(username)),
+        ])
+        if is_root:
+            return items
+
+        is_sudoer = user.isSudoer
+        privilege_locked = control.field_locked(FIELD_PRIVILEGE)
+        privilege_hint = TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if privilege_locked else ""
+        items.append(c_menu_item(
+            text_color(
+                TXT_MENU2_TITLE_12 if is_sudoer else TXT_MENU2_TITLE_13,
+                en_color.BRIGHT_RED if is_sudoer else en_color.BRIGHT_GREEN,
+            ),
+            "srm" if is_sudoer else "sudo",
+            self.removeSudo if is_sudoer else self.addSudo,
+            enabled=not privilege_locked, atRight=privilege_hint,
+        ))
+
+        dialout = self.checkUserTty()
+        dialout_locked = control.field_locked(FIELD_DIALOUT)
+        items.append(c_menu_item(
+            text_color(
+                TXT_MENU2_TITLE_19 if dialout else TXT_MENU2_TITLE_22,
+                en_color.BRIGHT_RED if dialout else en_color.BRIGHT_GREEN,
+            ),
+            "tty", self.removeUserDialout if dialout else self.addUserDialout,
+            enabled=not dialout_locked,
+            atRight=TXT_IDENTITY_TEMPLATE_MANAGED_SHORT if dialout_locked else "",
+        ))
+
+        no_password = user.hasSudoNoPasswd
+        if no_password or is_sudoer:
+            items.append(c_menu_item(
+                text_color(TXT_MENU2_TITLE_28 if no_password else TXT_MENU2_TITLE_29, en_color.BRIGHT_YELLOW),
+                "spwd", self.removeSudoNoPasswd if no_password else self.addSudoNoPasswd,
+                enabled=not privilege_locked, atRight=privilege_hint,
+            ))
+        else:
+            items.append(c_menu_item(text_color(TXT_MENU2_TITLE_29_not_available, en_color.BRIGHT_BLACK)))
+        return items
+
+    def _account_items(self) -> list[c_menu_item | None]:
+        if self._mData.selectedUser.userName == "root":
+            return [self._mail_item()]
+        return [
+            c_menu_item(
+                TXT_IDENTITY_TEMPLATE_MENU, "template", menu_user_template_preview(),
+                data=self._mData, atRight=TXT_IDENTITY_TEMPLATE_READ_ONLY,
+            ),
+            self._profile_item(),
+            self._mail_item(),
+            None,
+            self._delete_item(),
+        ]
+
+    def _after_account(self, result: onSelReturn, _item: c_menu_item) -> None:
+        # Keep the existing parent transition after profile changes and deletion.
+        if self._profile_changed or not userExists(self._mData.selectedUser.userName):
+            result.endMenu = True
 
     def setBashShell(self,selItem:c_menu_item) -> onSelReturn:
         if (blocked:=self._managed_guard(FIELD_SHELL)):

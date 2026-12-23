@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 from ipaddress import ip_address, ip_network
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
+from time import time
 import unittest
 from unittest.mock import patch
 
+from libs.JBLibs.term import text_remove_terminal_ASCII_ESC
 from libs.app import network_lists
 from libs.app.menus.app_30_ssh import user_access_policy as uap
 from libs.app.menus.app_30_ssh import menu_user_access_policy as uap_menu
+from libs.app.menus.app_30_ssh import ssh_menu as ssh_ui
 
 
 class UserAccessPolicyTests(unittest.TestCase):
@@ -669,6 +674,47 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
         )
         return screen
 
+    def test_apply_shows_complete_fresh_ssh_command_for_selected_user(self):
+        screen = self._screen()
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(uap.MODE_OFF),
+            public_key=uap.AccessAxisPolicy(uap.MODE_CIDR, sources=("192.0.2.0/24",)),
+        )
+        transport = SimpleNamespace(ssh_connection="192.0.2.5 41000 203.0.113.20 64623")
+        interfaces = [SimpleNamespace(name="tun0", ipv4="10.8.88.1")]
+        out = StringIO()
+
+        def guarded_apply(username, desired, *, acknowledge):
+            self.assertEqual(username, "alice")
+            self.assertEqual(desired, policy)
+            self.assertTrue(acknowledge("A1B2C3D4", time() + 90))
+            return uap.ApplyResult("APPLIED", backend="dropin")
+
+        with (
+            patch.object(screen, "_managed_guard", return_value=None),
+            patch.object(uap_menu, "load_policy", return_value=policy),
+            patch.object(uap_menu, "validate_desired", return_value=policy),
+            patch.object(uap_menu, "totp_user_enabled", return_value=False),
+            patch.object(uap_menu, "confirm", return_value=True),
+            patch.object(uap_menu, "apply_policy", side_effect=guarded_apply),
+            patch.object(ssh_ui, "current_session_info", return_value=transport),
+            patch.object(ssh_ui, "is_pending_acknowledged", return_value=True),
+            patch("libs.JBLibs.ssh_security.get_ssh_ports", return_value=(64623,)),
+            patch("libs.JBLibs.helper.getInterfaces", return_value=interfaces),
+            redirect_stdout(out),
+        ):
+            result = screen.apply(None)
+
+        self.assertIsNotNone(result.ok)
+        lines = out.getvalue().splitlines()
+        commands = [line for line in lines if line.startswith("ssh ")]
+        prefix = "ssh -t -o ControlMaster=no -o ControlPath=none -o PreferredAuthentications=publickey"
+        self.assertEqual(commands, [
+            f'{prefix} -p 64623 alice@203.0.113.20 "sudo sys_apps ssh-ack A1B2C3D4"',
+            f'{prefix} -p 64623 alice@10.8.88.1 "sudo sys_apps ssh-ack A1B2C3D4"',
+        ])
+        self.assertIn("sudo sys_apps ssh-ack A1B2C3D4", lines)
+
     def test_parent_rows_show_modes_and_counts_without_addresses(self):
         screen = self._screen()
         policy = uap.UserAccessPolicy(
@@ -707,11 +753,11 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
             if getattr(item, "choice", "")
         }
         self.assertEqual(
-            by_choice["pmode"].atRight,
+            text_remove_terminal_ASCII_ESC(by_choice["pmode"].atRight),
             uap_menu.TXT_USER_ACCESS_MODE_CIDR,
         )
         self.assertEqual(
-            by_choice["kmode"].atRight,
+            text_remove_terminal_ASCII_ESC(by_choice["kmode"].atRight),
             uap_menu.TXT_USER_ACCESS_MODE_ANY,
         )
         self.assertEqual(

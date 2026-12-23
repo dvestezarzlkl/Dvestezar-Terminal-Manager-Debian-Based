@@ -1,6 +1,3 @@
-from math import ceil
-from time import time
-
 from .lng.default import *
 from libs.JBLibs.helper import loadLng
 loadLng()
@@ -9,8 +6,7 @@ from libs.JBLibs.c_menu import c_menu_item, c_menu_block_items, c_menu_title_lab
 from libs.JBLibs.input import (
     anyKey, confirm, edit_ip_cidr_list, select, select_item,
 )
-from libs.JBLibs.session_ack import is_pending_acknowledged
-from libs.JBLibs.term import clearRow, cls, en_color, savePos, sleep_ms, text_color
+from libs.JBLibs.term import cls, en_color, text_color
 from libs.app.network_lists import (
     NetworkListError, NetworkLists, load as load_network_lists,
 )
@@ -21,7 +17,7 @@ from .security_policy import (
     fallback_admins, load_policy, preflight, render_root_sshd, resolve_sources,
     save_policy, validate_effective,
 )
-from .ssh_menu import ssh_menu
+from .ssh_menu import SSH_ACK_KEY, ssh_menu, wait_ssh_ack
 
 
 class menu_root_security(ssh_menu):
@@ -277,26 +273,10 @@ class menu_root_security(ssh_menu):
         anyKey()
 
     def _acknowledge(self, token: str, expires_at: float) -> bool:
-        initial = max(0, ceil(expires_at - time()))
-        print(TXT_ROOT_ACK.format(token=token, seconds=initial))
-        savePos()
-        last = None
-        path = SshSecurityPaths().pending_ack
-        while True:
-            if is_pending_acknowledged(token, path=path):
-                clearRow(1)
-                print(TXT_ROOT_ACK_RECEIVED)
-                return True
-            remaining = max(0, ceil(expires_at - time()))
-            if remaining <= 0:
-                clearRow(1)
-                print(TXT_ROOT_ACK_TIMEOUT)
-                return False
-            if remaining != last:
-                clearRow(1)
-                print(TXT_ROOT_ACK_WAIT.format(seconds=remaining), end="", flush=True)
-                last = remaining
-            sleep_ms(100)
+        return wait_ssh_ack(
+            "root", token, expires_at, path=SshSecurityPaths().pending_ack,
+            auth_variants=SSH_ACK_KEY,
+        )
 
     def apply(self, selItem: c_menu_item) -> None | onSelReturn:
         try:

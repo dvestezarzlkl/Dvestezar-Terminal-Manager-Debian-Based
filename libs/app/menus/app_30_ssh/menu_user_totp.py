@@ -1,16 +1,12 @@
-from math import ceil
-from time import time
-
 from .lng.default import *
 from libs.JBLibs.helper import loadLng
 loadLng()
 
 from libs.JBLibs.c_menu import c_menu_item, c_menu_block_items, c_menu_title_label, onSelReturn
 from libs.JBLibs.input import anyKey, confirm
-from libs.JBLibs.session_ack import is_pending_acknowledged
 from libs.JBLibs.ssh_security import totp_state
-from libs.JBLibs.term import clearRow, cls, en_color, savePos, sleep_ms, text_color
-from .ssh_menu import ssh_menu
+from libs.JBLibs.term import cls, en_color, text_color
+from .ssh_menu import ssh_menu, wait_ssh_ack
 from libs.app.managed_user_profile_control import (
     FIELD_TOTP_POLICY,
     managed_profile_control,
@@ -161,29 +157,7 @@ class menu_user_totp(ssh_menu):
             return str(exc)
 
     def _acknowledge(self, token: str, expires_at: float) -> bool:
-        username = self._user()
-        initial = max(0, ceil(expires_at - time()))
-        print(TXT_TOTP_ACK.format(
-            user=username, token=token, seconds=initial
-        ))
-        savePos()
-        last = None
-        path = TotpPaths().pending_ack
-        while True:
-            if is_pending_acknowledged(token, path=path):
-                clearRow(1)
-                print(TXT_TOTP_ACK_RECEIVED)
-                return True
-            remaining = max(0, ceil(expires_at - time()))
-            if remaining <= 0:
-                clearRow(1)
-                print(TXT_TOTP_ACK_TIMEOUT)
-                return False
-            if remaining != last:
-                clearRow(1)
-                print(TXT_TOTP_ACK_WAIT.format(seconds=remaining), end="", flush=True)
-                last = remaining
-            sleep_ms(100)
+        return wait_ssh_ack(self._user(), token, expires_at, path=TotpPaths().pending_ack)
 
     def enable_password(self, selItem: c_menu_item) -> None | onSelReturn:
         if (blocked:=self._managed_guard()):

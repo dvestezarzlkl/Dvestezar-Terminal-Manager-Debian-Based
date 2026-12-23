@@ -1,3 +1,7 @@
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from time import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -381,58 +385,50 @@ class SecurityWizardAckCommandTests(unittest.TestCase):
         ):
             self.assertEqual(ssh_menu_module.ssh_port_label(), "22, 2222")
 
+    def _render_ack(self, username, profile, interfaces):
+        out = StringIO()
+        with (
+            patch("libs.JBLibs.ssh_security.get_ssh_ports", return_value=(22,)),
+            patch("libs.JBLibs.helper.getInterfaces", return_value=interfaces),
+            patch.object(ssh_menu_module, "current_session_info", return_value=SimpleNamespace(ssh_connection="")),
+            patch.object(ssh_menu_module, "is_pending_acknowledged", return_value=True),
+            redirect_stdout(out),
+        ):
+            self.assertTrue(ui._wait_ack(
+                username, "53823FD8", time() + 90, profile=profile, path=Path("unused.json"),
+            ))
+        return out.getvalue()
+
     def test_password_totp_ack_commands_are_copy_paste_ready(self):
-        interfaces = [
+        output = self._render_ack("alice", PROFILE_PASSWORD_TOTP, [
             SimpleNamespace(name="enp0s3", ipv4="192.168.88.11"),
             SimpleNamespace(name="tun0", ipv4="10.8.88.1"),
             SimpleNamespace(name="lo", ipv4="127.0.0.1"),
-        ]
-        with (
-            patch("libs.JBLibs.ssh_security.get_ssh_ports", return_value=(22,)),
-            patch("libs.JBLibs.helper.getInterfaces", return_value=interfaces),
-            patch.object(ui, "current_session_info", return_value=SimpleNamespace(ssh_connection="")),
-        ):
-            rows = ui._ssh_ack_commands(
-                "dvestezar",
-                "53823FD8",
-                PROFILE_PASSWORD_TOTP,
-            )
-
-        self.assertEqual(len(rows), 2)
-        self.assertEqual(rows[0][0], "enp0s3")
-        self.assertIn("-p 22 dvestezar@192.168.88.11", rows[0][1])
-        self.assertIn("PreferredAuthentications=keyboard-interactive", rows[0][1])
-        self.assertIn('"sudo sys_apps ssh-ack 53823FD8"', rows[0][1])
-        self.assertEqual(rows[1][0], "tun0")
-        self.assertIn("dvestezar@10.8.88.1", rows[1][1])
+        ])
+        commands = [line for line in output.splitlines() if line.startswith("ssh ")]
+        self.assertEqual(len(commands), 2)
+        self.assertIn("-p 22 alice@192.168.88.11", commands[0])
+        self.assertIn("PreferredAuthentications=keyboard-interactive", commands[0])
+        self.assertIn('"sudo sys_apps ssh-ack 53823FD8"', commands[0])
+        self.assertIn("alice@10.8.88.1", commands[1])
 
     def test_combined_profile_prints_both_authentication_paths(self):
-        interfaces = [
+        output = self._render_ack("alice", PROFILE_PASSWORD_TOTP_OR_KEY, [
             SimpleNamespace(name="enp0s3", ipv4="192.168.88.11"),
-        ]
-        with (
-            patch("libs.JBLibs.ssh_security.get_ssh_ports", return_value=(22,)),
-            patch("libs.JBLibs.helper.getInterfaces", return_value=interfaces),
-            patch.object(ui, "current_session_info", return_value=SimpleNamespace(ssh_connection="")),
-        ):
-            rows = ui._ssh_ack_commands(
-                "alice",
-                "ABC123",
-                PROFILE_PASSWORD_TOTP_OR_KEY,
-            )
-
-        self.assertEqual(
-            [label for label, _command in rows],
-            ["enp0s3 / PWD+TOTP", "enp0s3 / KEY"],
-        )
-        self.assertIn("keyboard-interactive", rows[0][1])
-        self.assertIn("PreferredAuthentications=publickey", rows[1][1])
+        ])
+        commands = [line for line in output.splitlines() if line.startswith("ssh ")]
+        self.assertEqual(len(commands), 2)
+        self.assertIn("enp0s3 / PWD+TOTP", output)
+        self.assertIn("enp0s3 / KEY", output)
+        self.assertIn("PreferredAuthentications=keyboard-interactive", commands[0])
+        self.assertIn("PreferredAuthentications=publickey", commands[1])
 
     def test_root_ack_command_does_not_add_sudo(self):
-        self.assertEqual(
-            ui._ack_remote_command("root", "ABC123"),
-            "sys_apps ssh-ack ABC123",
-        )
+        output = self._render_ack("root", PROFILE_KEY_ONLY, [
+            SimpleNamespace(name="enp0s3", ipv4="192.168.88.11"),
+        ])
+        self.assertIn('-p 22 root@192.168.88.11 "sys_apps ssh-ack 53823FD8"', output)
+        self.assertNotIn("sudo sys_apps ssh-ack", output)
 
 
 class SecurityWizardMenuTests(unittest.TestCase):

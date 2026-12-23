@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr
+from io import StringIO
 import json
 import tempfile
 import unittest
@@ -14,10 +16,41 @@ from libs.app.menus.app_30_ssh import menu_user_edit as user_menu
 from libs.app.menus.app_30_ssh import menu_user_authorized_keys as auth_keys_menu
 from libs.app import menu_network_lists as network_menu
 from libs.app.menus.app_30_ssh import menu_root_security as root_menu
-from libs.JBLibs.session_ack import SessionInfo, create_pending_ack
+from libs.JBLibs.session_ack import SessionInfo, create_pending_ack, is_pending_acknowledged
 
 
 class HeadlessSshAckTests(unittest.TestCase):
+    def test_other_admin_ack_rejects_original_transport_and_direct_root(self):
+        origin = "192.0.2.5 41000 203.0.113.20 64623"
+        fresh = "192.0.2.5 41001 203.0.113.20 64623"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pending.json"
+            token = create_pending_ack(
+                path, expires_at=1090.0, rollback_unit="jb-test", expected_user="alice",
+                env={"SSH_CONNECTION": origin, "SSH_TTY": "/dev/pts/1"}, now=1000.0,
+            )
+            with (
+                patch.object(ssh_headless, "_PENDING", path),
+                patch("libs.JBLibs.session_ack.time.time", return_value=1001.0),
+                patch("libs.JBLibs.session_ack.os.geteuid", return_value=0),
+                patch("libs.JBLibs.session_ack.pwd.getpwuid", return_value=SimpleNamespace(pw_name="root")),
+                redirect_stderr(StringIO()) as errors,
+            ):
+                with patch.dict("os.environ", {"SSH_CONNECTION": origin, "SSH_TTY": "/dev/pts/1"}, clear=True):
+                    self.assertEqual(ssh_headless.main([token]), 1)
+                self.assertIn("original SSH transport", errors.getvalue())
+                with patch.dict("os.environ", {"SSH_CONNECTION": fresh, "SSH_TTY": "/dev/pts/2"}, clear=True):
+                    self.assertEqual(ssh_headless.main([token]), 1)
+                self.assertIn("different user", errors.getvalue())
+                self.assertFalse(is_pending_acknowledged(token, path=path))
+
+                with patch.dict(
+                    "os.environ", {"SSH_CONNECTION": fresh, "SSH_TTY": "/dev/pts/2", "SUDO_USER": "alice"},
+                    clear=True,
+                ):
+                    self.assertEqual(ssh_headless.main([token]), 0)
+                self.assertTrue(is_pending_acknowledged(token, path=path))
+
     def test_sudo_ack_accepts_recovered_fresh_ssh_transport(self):
         with tempfile.TemporaryDirectory() as tmp:
             pending = Path(tmp) / "pending.json"

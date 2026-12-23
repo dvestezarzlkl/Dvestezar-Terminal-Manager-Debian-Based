@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-from math import ceil
-from time import time
-
 from .lng.default import *
 from libs.JBLibs.helper import loadLng
 loadLng()
@@ -20,13 +17,9 @@ from libs.JBLibs.input import (
     select,
     select_item,
 )
-from libs.JBLibs.session_ack import is_pending_acknowledged
 from libs.JBLibs.term import (
-    clearRow,
     cls,
     en_color,
-    savePos,
-    sleep_ms,
     text_color,
 )
 from libs.app.managed_user_profile_control import (
@@ -40,7 +33,9 @@ from libs.app.network_lists import (
 )
 from libs.app.runtime_lock import runtime_operation
 from libs.app.menu_network_lists import menu_network_lists, TXT_NETLIST_MENU, TXT_NETLIST_OK
-from .ssh_menu import ssh_menu
+from .ssh_menu import (
+    SSH_ACK_DEFAULT, SSH_ACK_KEY, SSH_ACK_PASSWORD_TOTP, ssh_menu, wait_ssh_ack,
+)
 from .totp_manager import user_enabled as totp_user_enabled
 from .user_access_policy import (
     AXIS_PASSWORD,
@@ -64,41 +59,36 @@ from .user_access_policy import (
 )
 
 
+def access_mode_label(mode: str, *, colored: bool = False) -> str:
+    label, color = {
+        MODE_INHERIT: (TXT_USER_ACCESS_MODE_INHERIT, en_color.BRIGHT_BLACK),
+        MODE_OFF: (TXT_USER_ACCESS_MODE_OFF, en_color.BRIGHT_BLACK),
+        MODE_ANY: (TXT_USER_ACCESS_MODE_ANY, en_color.BRIGHT_YELLOW),
+        MODE_CIDR: (TXT_USER_ACCESS_MODE_CIDR, en_color.BRIGHT_CYAN),
+    }.get(mode, (mode, en_color.BRIGHT_BLACK))
+    return text_color(label, color) if colored else label
+
+
 def wait_user_access_ack(
     username: str,
     token: str,
     expires_at: float,
     *,
     paths: UserAccessPolicyPaths = UserAccessPolicyPaths(),
+    policy: UserAccessPolicy | None = None,
 ) -> bool:
-    """Wait for the existing fresh-session SSH acknowledgement workflow."""
-    initial = max(0, ceil(expires_at - time()))
-    print(TXT_USER_ACCESS_ACK.format(
-        user=username,
-        token=token,
-        seconds=initial,
-    ))
-    savePos()
-    last = None
-    while True:
-        if is_pending_acknowledged(token, path=paths.pending_ack):
-            clearRow(1)
-            print(TXT_USER_ACCESS_ACK_RECEIVED)
-            return True
-        remaining = max(0, ceil(expires_at - time()))
-        if remaining <= 0:
-            clearRow(1)
-            print(TXT_USER_ACCESS_ACK_TIMEOUT)
-            return False
-        if remaining != last:
-            clearRow(1)
-            print(
-                TXT_USER_ACCESS_ACK_WAIT.format(seconds=remaining),
-                end="",
-                flush=True,
-            )
-            last = remaining
-        sleep_ms(100)
+    """Select the authentication paths known from the policy being applied."""
+    variants = SSH_ACK_DEFAULT
+    if policy is not None:
+        if policy.password_totp:
+            variants = SSH_ACK_PASSWORD_TOTP
+            if policy.public_key.mode != MODE_OFF:
+                variants += SSH_ACK_KEY
+        elif policy.password.mode == MODE_OFF and not totp_user_enabled(username):
+            variants = SSH_ACK_KEY
+    return wait_ssh_ack(
+        username, token, expires_at, path=paths.pending_ack, auth_variants=variants,
+    )
 
 
 class menu_user_access_policy(ssh_menu):
@@ -123,21 +113,13 @@ class menu_user_access_policy(ssh_menu):
         return self._mData.selectedUser.userName
 
     @staticmethod
-    def _mode_label(mode: str) -> str:
-        return {
-            MODE_INHERIT: TXT_USER_ACCESS_MODE_INHERIT,
-            MODE_OFF: TXT_USER_ACCESS_MODE_OFF,
-            MODE_ANY: TXT_USER_ACCESS_MODE_ANY,
-            MODE_CIDR: TXT_USER_ACCESS_MODE_CIDR,
-        }.get(mode, mode)
-
-    @staticmethod
     def _live_label(status: str) -> str:
-        return {
-            "effective": TXT_USER_ACCESS_LIVE_EFFECTIVE,
-            "pending": TXT_USER_ACCESS_LIVE_PENDING,
-            "error": TXT_USER_ACCESS_LIVE_ERROR,
-        }.get(status, TXT_ADMIN_UNKNOWN)
+        label, color = {
+            "effective": (TXT_USER_ACCESS_LIVE_EFFECTIVE, en_color.BRIGHT_GREEN),
+            "pending": (TXT_USER_ACCESS_LIVE_PENDING, en_color.BRIGHT_YELLOW),
+            "error": (TXT_USER_ACCESS_LIVE_ERROR, en_color.BRIGHT_RED),
+        }.get(status, (TXT_ADMIN_UNKNOWN, en_color.BRIGHT_BLACK))
+        return text_color(label, color)
 
     @staticmethod
     def _backend_label(value: str) -> str:
@@ -192,9 +174,9 @@ class menu_user_access_policy(ssh_menu):
     def _axis_summary(self, axis: AccessAxisPolicy) -> str:
         resolved = self._resolved_count(axis)
         if axis.mode != MODE_CIDR:
-            return self._mode_label(axis.mode)
+            return access_mode_label(axis.mode, colored=True)
         return TXT_USER_ACCESS_AXIS_CIDR_SUMMARY.format(
-            mode=self._mode_label(axis.mode),
+            mode=access_mode_label(axis.mode, colored=True),
             lists=len(axis.source_lists),
             direct=len(axis.sources),
             resolved="?" if resolved is None else resolved,
@@ -235,6 +217,7 @@ class menu_user_access_policy(ssh_menu):
             backend = ""
             error = error or str(exc)
 
+        totp_active = totp_user_enabled(username)
         self._setAppHeader(
             TXT_USER_ACCESS_TITLE,
             "",
@@ -250,9 +233,10 @@ class menu_user_access_policy(ssh_menu):
                 ),
                 (
                     TXT_TOTP_ACTIVE,
-                    TXT_ADMIN_YES
-                    if totp_user_enabled(username)
-                    else TXT_ADMIN_NO,
+                    text_color(
+                        TXT_ADMIN_YES if totp_active else TXT_ADMIN_NO,
+                        en_color.BRIGHT_GREEN if totp_active else en_color.BRIGHT_BLACK,
+                    ),
                 ),
                 (
                     TXT_USER_ACCESS_BACKEND,
@@ -264,7 +248,10 @@ class menu_user_access_policy(ssh_menu):
                 ),
                 (
                     TXT_ROOT_STATUS,
-                    error or TXT_NETLIST_OK,
+                    text_color(
+                        error or TXT_NETLIST_OK,
+                        en_color.BRIGHT_RED if error else en_color.BRIGHT_GREEN,
+                    ),
                 ),
             ]),
             username,
@@ -302,7 +289,7 @@ class menu_user_access_policy(ssh_menu):
                 "pmode",
                 self.set_mode,
                 data=AXIS_PASSWORD,
-                atRight=self._mode_label(policy.password.mode),
+                atRight=access_mode_label(policy.password.mode, colored=True),
                 enabled=not access_locked,
             ),
             c_menu_item(
@@ -332,7 +319,7 @@ class menu_user_access_policy(ssh_menu):
                 "kmode",
                 self.set_mode,
                 data=AXIS_PUBLIC_KEY,
-                atRight=self._mode_label(policy.public_key.mode),
+                atRight=access_mode_label(policy.public_key.mode, colored=True),
                 enabled=not access_locked,
             ),
             c_menu_item(
@@ -620,28 +607,20 @@ class menu_user_access_policy(ssh_menu):
             )
         anyKey()
 
-    def _acknowledge(self, token: str, expires_at: float) -> bool:
-        return wait_user_access_ack(
-            self._user(),
-            token,
-            expires_at,
-        )
-
     def apply(self, selItem: c_menu_item) -> None | onSelReturn:
         if (blocked:=self._managed_guard()):
             return blocked
         del selItem
         username = self._user()
         try:
-            policy = load_policy(username)
-            validate_desired(username, policy)
+            policy = validate_desired(username, load_policy(username))
             if not confirm(
                 TXT_USER_ACCESS_APPLY_CONFIRM.format(
                     user=username,
-                    password=self._mode_label(
+                    password=access_mode_label(
                         policy.password.mode
                     ),
-                    key=self._mode_label(
+                    key=access_mode_label(
                         policy.public_key.mode
                     ),
                 )
@@ -652,7 +631,9 @@ class menu_user_access_policy(ssh_menu):
                 result = apply_policy(
                     username,
                     policy,
-                    acknowledge=self._acknowledge,
+                    acknowledge=lambda token, expires_at: wait_user_access_ack(
+                        username, token, expires_at, policy=policy,
+                    ),
                 )
 
             if result.status == "NO_CHANGE":
