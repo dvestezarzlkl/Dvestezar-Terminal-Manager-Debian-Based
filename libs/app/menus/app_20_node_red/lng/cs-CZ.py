@@ -24,6 +24,9 @@ TXT_MENU0_inst_count_err = "Stále byly nalezeny instance systémových uživate
 
 TXT_MENUSEL_TIT = "UPRAVIT INSTANCI NODE-RED"
 TXT_MENUSEL_AFTERMN = "Vyberte systémového uživatele s instancí Node-Red pro úpravy"
+TXT_MENUSEL_COL_NAME = "Název instance"
+TXT_MENUSEL_COL_USER = "Systémový uživatel"
+TXT_MENUSEL_COL_STATUS = "Stav služby"
 
 TXT_MENU_INSTN_afterMenu = " Rada:\n  - 'Vynucené uložení' také obnoví nastavení HTTPS\n "
 TXT_MENU_INSTN_editNodeInst = "Upravit instanci Node-Red"

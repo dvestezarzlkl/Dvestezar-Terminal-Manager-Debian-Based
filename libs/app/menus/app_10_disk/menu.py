@@ -7,12 +7,16 @@ from libs.JBLibs.disk_shrink import shrink_disk,extend_disk_part_max as expand_d
 from libs.JBLibs.format import bytesTx
 from libs.JBLibs.fs_utils import *
 from libs.JBLibs.fs_helper import c_fs_itm
-from libs.JBLibs.helper import run,sanitizeFileName
+from libs.JBLibs.helper import loadLng,run,sanitizeFileName
 from libs.JBLibs.input import anyKey,selectDir,selectFile,text_color,en_color,get_input,confirm
+from libs.JBLibs.table import TableField,render_table_rows
 from libs.app.disk_hlp import disk_settings,c_other
 from libs.app.menus.app_10_disk.device_policy import is_manageable_storage_device
 from libs.app.menus.app_10_disk import ptuuid_repair
 from libs.JBLibs.helper import getLogger
+from .lng.default import *
+
+loadLng()
 log = getLogger("disk_mng")
 
 _MENU_NAME_:str = "Disk manager"
@@ -51,22 +55,9 @@ def _collect_mountpoints(device:lsblkDiskInfo) -> list[str]:
     collect(device)
     return result
 
-def _format_mountpoints(device:lsblkDiskInfo, width:int=_MOUNTPOINT_WIDTH) -> str:
-    """Převede skutečné mountpointy na krátký text pro tabulku."""
-    text = ", ".join(_collect_mountpoints(device)) or "-"
-    if width > 3 and len(text) > width:
-        return text[:width - 3] + "..."
-    return text
-
-def _format_disk_display_name(
-    disk:lsblkDiskInfo,
-    width:int=_DISK_NAME_WIDTH,
-) -> str:
-    """Doplní ANSI barevný název podle jeho skutečné viditelné délky."""
-    user_name = disk_settings.find_disk_name(disk.ptuuid)
-    visible = f"{disk.name} {user_name if user_name else '-unnamed-'}"
-    colored = c_other.getDiskDisplayName(disk)
-    return colored + (" " * max(0, width - len(visible)))
+def _format_mountpoints(device:lsblkDiskInfo) -> str:
+    """Return all mountpoints of the device and its children."""
+    return ", ".join(_collect_mountpoints(device)) or "-"
 
 def _can_write_whole_disk(disk:lsblkDiskInfo|None) -> bool:
     """Celodiskové zapisující operace jsou zakázané na živém systému."""
@@ -217,7 +208,7 @@ class menu(c_menu):
     """Menu pro utilitiy disku.
     """
     
-    _VERSION_:str="3.6.8"
+    _VERSION_:str="3.6.9"
     
     # choiceBack=None
     # ESC_is_quit=False
@@ -248,41 +239,32 @@ class menu(c_menu):
             
             # Systémový disk zobrazujeme kompletní, ale zapisující operace
             # na něm zůstávají zakázané v menu i v samotných callback funkcích.
-            ls={
-                name: device
-                for name, device in (lsblk_list_disks(False) or {}).items()
-                if is_manageable_storage_device(device)
-            }
-            if ls:
-                choice=0
+            disks = [
+                disk for disk in (lsblk_list_disks(False) or {}).values()
+                if is_manageable_storage_device(disk)
+                and (disk.type != "disk" or disk.children or disk.size != 0)
+            ]
+            if disks:
                 self.menu.append( c_menu_title_label( text_color("Select Disk", color=en_color.BRIGHT_CYAN)) )
-                tit=(
-                    f"{'Name':<{_DISK_NAME_WIDTH}} | {'Size':>10} | {'Type':>8} | "
-                    f"{'Partitions':>12} | {'Mountpoints':>{_MOUNTPOINT_WIDTH}}"
+                fields = {
+                    "name": TableField(TXT_DISK_TABLE_NAME, str, max_width=_DISK_NAME_WIDTH),
+                    "size": TableField(TXT_DISK_TABLE_SIZE, align="right"),
+                    "type": TableField(TXT_DISK_TABLE_TYPE),
+                    "partitions": TableField(TXT_DISK_TABLE_PARTITIONS, max_width=_MOUNTPOINT_WIDTH, align="right"),
+                    "mountpoints": TableField(TXT_DISK_TABLE_MOUNTPOINTS, max_width=_MOUNTPOINT_WIDTH),
+                }
+                data = (
+                    (
+                        c_other.getDiskDisplayName(disk), bytesTx(disk.size), disk.type,
+                        f"<img:>{disk.mountpoints[0]}" if disk.type == "loop" and disk.mountpoints else len(disk.children),
+                        _format_mountpoints(disk),
+                    )
+                    for disk in disks
                 )
-                self.menu.append( c_menu_item(text_color(tit, color=en_color.BRIGHT_BLACK)) )
-                self.menu.append( c_menu_item(text_color("-" * len(tit), color=en_color.BRIGHT_BLACK)) )
-                for d in ls:
-                    di=ls[d]
-                    if di.type=="disk" and not di.children:
-                        if di.size==0: # pokud je to nový disk tak nemá partition, pokud je to jen prázdná čtečka tak má size 0
-                            continue
-                    
-                    disk_name_display = _format_disk_display_name(di)
-                    part=len(di.children)
-                    if di.type=="loop" and di.mountpoints:
-                        # pokud je loop device a má mountpointy, tak se jedná o připojený image jako partition
-                        part="<img:>" + di.mountpoints[0] # stačí jen první mountpoint
-                    
-                    mountpoints = _format_mountpoints(di)
-                    self.menu.append( c_menu_item(
-                        f"{disk_name_display} | {bytesTx(di.size):>10} | {di.type:>8} | "
-                        f"{part:>12} | {mountpoints:>{_MOUNTPOINT_WIDTH}}",
-                        f"{choice:02}",
-                        m_disk_oper(),
-                        data=di
-                    ))
-                    choice+=1
+                heading, *rows = render_table_rows(data, fields).rows
+                self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+                for choice, (disk, row) in enumerate(zip(disks, rows, strict=True)):
+                    self.menu.append(c_menu_item(row, f"{choice:02}", m_disk_oper(), data=disk))
             else:
                 self.menu.append( c_menu_item() )
                 self.menu.append( c_menu_item(text_color("Žádné použitelné disky k manažování.", color=en_color.BRIGHT_YELLOW)) )                
@@ -452,21 +434,23 @@ class m_disk_oper(c_menu):
         
         if disk.children:
             self.menu.append( c_menu_title_label(text_color("Partitions", color=en_color.BRIGHT_CYAN)) )
-            tit = (
-                f"{'Name':<15} | {'Size':>10} | {'Type':>8} | {'Filesystem':>12} | "
-                f"{'Mountpoint':>{_MOUNTPOINT_WIDTH}}"
+            fields = {
+                "name": TableField(TXT_DISK_TABLE_NAME),
+                "size": TableField(TXT_DISK_TABLE_SIZE, align="right"),
+                "type": TableField(TXT_DISK_TABLE_TYPE),
+                "filesystem": TableField(TXT_DISK_TABLE_FILESYSTEM),
+                "mountpoints": TableField(TXT_DISK_TABLE_MOUNTPOINTS, max_width=_MOUNTPOINT_WIDTH),
+            }
+            data = (
+                (part.name, bytesTx(part.size), part.type, part.fstype or "-", _format_mountpoints(part))
+                for part in disk.children
             )
-            self.menu.append( c_menu_item(text_color(tit, color=en_color.BRIGHT_BLACK)))
-            self.menu.append( c_menu_item(text_color("-" * len(tit), color=en_color.BRIGHT_BLACK)))
-            
+            heading, *rows = render_table_rows(data, fields).rows
+            self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+
             choice=0
-            for part in disk.children:
-                mp = _format_mountpoints(part)
-                fs_type=part.fstype if part.fstype else "-"
-                imn=c_menu_item(
-                    f"{part.name:<15} | {bytesTx(part.size):>10} | {part.type:>8} | "
-                    f"{fs_type:>12} | {mp:>{_MOUNTPOINT_WIDTH}}"
-                )
+            for part, row in zip(disk.children, rows, strict=True):
+                imn = c_menu_item(row)
                 if part.type=="part" and part.fstype in ["ext4","ext3","ext2"] and not part.isSystemDisk:
                     imn.choice=f"{choice:02}"
                     imn.onSelect=m_disk_part()
@@ -1198,4 +1182,3 @@ class m_disk_part(c_menu):
         except Exception as e:
             ret.err=f"Chyba při přípravě Machine ID pro první boot: {e}"
         return ret
-                         

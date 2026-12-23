@@ -8,6 +8,7 @@ from libs.JBLibs.c_menu import (
     onSelReturn,
 )
 from libs.app.disk_hlp import c_other,disk_settings
+from libs.JBLibs.helper import loadLng
 from libs.JBLibs.input import (
     get_input,
     confirm,
@@ -17,6 +18,10 @@ from libs.JBLibs.input import (
     text_color,
     en_color
 )
+from libs.JBLibs.table import TableField, render_table_rows
+from .lng.default import *
+
+loadLng()
 
 def basicTitle(add:str|list=None, dir:str|Path|None=None) -> c_menu_block_items:
     return c_other.basicTitle(
@@ -32,7 +37,7 @@ class menu(c_menu):
     """Menu pro správu SWAP souborů
     """
     
-    _VERSION_:str="2.5.2"
+    _VERSION_:str="2.5.3"
     
     minMenuWidth=80
     
@@ -59,32 +64,40 @@ class menu(c_menu):
         self.menu.append( c_menu_item("Ukaž procesy využívající SWAP", "p", self.show_swap_processes) )
 
         self.menu.append( c_menu_title_label(text_color("Aktivní SWAP", color=en_color.BRIGHT_CYAN) ) )
-        lst=swp.getListOfActiveSwaps(False)
-        if not lst:
+        swaps = swp.getListOfActiveSwaps(False)
+        if not swaps:
             self.menu.append( c_menu_item( text_color("Žádný aktivní SWAP.",color=en_color.BRIGHT_RED) ) )
         else:
-            tit=f"{'Device':<26} | {'Type':>10} | {'Size':>8} | {'Used':>8} | {'Priority':>8}"
-            self.menu.append( c_menu_item( text_color(tit, color=en_color.BRIGHT_BLACK) ) )
-            self.menu.append( c_menu_item( text_color("-" * len(tit), color=en_color.BRIGHT_BLACK) ) )
-            choice:int=0
-            for s in lst:
-                used=f"{s.used:>8}"
-                s:swp.swap_info
-                uset_proc= round( int(s.used) / int(s.size) * 100 , 2) 
-                if uset_proc > 80:
-                    used=text_color(used, color=en_color.BRIGHT_RED)
-                elif uset_proc > 50:
-                    used=text_color(used, color=en_color.BRIGHT_YELLOW)
-                else:
-                    used=text_color(used, color=en_color.BRIGHT_GREEN)
-                
-                itm= c_menu_item(
-                    f"{str(s.file):<26} | {s.type:>10} | {s.size:>8} | {used} | {s.priority:>8}"
-                )
-                if s.type == "file":
+            fields = {
+                "device": TableField(TXT_SWAP_TABLE_DEVICE),
+                "type": TableField(TXT_SWAP_TABLE_TYPE),
+                "size": TableField(TXT_SWAP_TABLE_SIZE, align="right"),
+                "used": TableField(TXT_SWAP_TABLE_USED, str, align="right"),
+                "priority": TableField(TXT_SWAP_TABLE_PRIORITY, align="right"),
+            }
+            data = []
+            for swap in swaps:
+                used = str(swap.used)
+                size = int(swap.size)
+                if size > 0:
+                    percent = round(int(swap.used) / size * 100, 2)
+                    color = en_color.BRIGHT_GREEN
+                    if percent > 80:
+                        color = en_color.BRIGHT_RED
+                    elif percent > 50:
+                        color = en_color.BRIGHT_YELLOW
+                    used = text_color(used, color)
+                data.append((swap.file, swap.type, swap.size, used, swap.priority))
+
+            heading, *rows = render_table_rows(data, fields).rows
+            self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+            choice = 0
+            for swap, row in zip(swaps, rows, strict=True):
+                itm = c_menu_item(row)
+                if swap.type == "file":
                     itm.choice=f"{choice:02}"
                     itm.onSelect=m_swap_img_mngr()
-                    itm.data=s
+                    itm.data=swap
                     itm.atRight="menu"
                     choice+=1
                 else:

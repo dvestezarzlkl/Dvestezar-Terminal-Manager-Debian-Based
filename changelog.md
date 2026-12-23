@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.26.18-rc.10
+
+- Disk Manager 3.6.9 používá tabulky JBLibs pro seznam disků a oddílů.
+- Swap Manager 2.5.3 používá stejný renderer pro aktivní swap i výpis procesů.
+- Node-RED Manager 1.1.1 zobrazuje název instance, systémového uživatele, stav služby a port ve společné tabulce.
+- JBLibs 1.2.74 podporuje zarovnání sloupců vpravo (#3557).
+
 ## v2.26.18-rc.9
 
 - PHP Manager předává výběrovému menu přímo vykreslené řádky z JBLibs 1.2.73. Textový výstup pro výpis používá stejný renderer (#3557).

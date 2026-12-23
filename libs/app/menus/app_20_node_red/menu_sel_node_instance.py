@@ -3,10 +3,10 @@ from libs.JBLibs.helper import loadLng
 loadLng()
 
 from libs.JBLibs.c_menu import c_menu_item,c_menu_title_label
+from libs.JBLibs.table import TableField,render_table_rows
 from libs.JBLibs.term import text_color,en_color
 from libs.app.appHelper import getSysUsers
 from .menu_edit_node_instance import menuEdit_edit_nodeInstance
-from libs.app.c_service_node import c_service_node
 from libs.app.install_instance import install_node_instance
 from .nd_menu import nd_menu
 from libs.app.c_cfg import cfg_data
@@ -15,69 +15,42 @@ from libs.JBLibs.input import anyKey,confirm
 from libs.JBLibs.c_menu import onSelReturn
 
 class menuEdit_select_nodeInstance(nd_menu):
-    # own
-    sysUsers:list[int,str]=[]
-    
-    # protected c_menu
-    afterMenu=TXT_MENUSEL_AFTERMN
-    choiceQuit=False
-    
-    def __init__(self):
-        super().__init__()
-        self.sysUsers=self.sysUsers
-                    
-    def onShowMenu(self):
-        self._setAppHeader(TXT_MENUSEL_TIT)
-        
-        self.menu=[]
-        p=[]
+    afterMenu = TXT_MENUSEL_AFTERMN
+    choiceQuit = False
 
-        i=[]
-        lst_json=[] # obsahuje pole polí [ [<int_port>,<name_instance>],... ]
-        
-        
-        # tabulka oddělená |, 8 nzaků mezera | nazev max 50 znaků doplněno na 500 - zeleně | system user 30 znakový
-        i.append(
-            c_menu_item(
-                text_color(f"| {'Name':<40} | {'System User':<25} |", en_color.BRIGHT_BLACK),
-                atRight=text_color("  -- Status --  ", en_color.BRIGHT_BLACK)
-            )
-        )
-        for item in getSysUsers():
-            # service = c_service_node(item[1])
-            d=cfg_data(item[1])
-            p.append(int(d.port))
-            lst_json.append([
-                int(d.port),
-                item[1],
-                d.service.fullStatus()
-            ])
-            t:str=str(d.title)
-            if len(t) > 40:
-                t = t[:36] + " ..."
-            ss:str=str(d.system_user)
-            if len(ss) > 25:
-                ss=ss[:22] + " ..."
-            line = f"{t:<40}"
-            line = text_color(line, en_color.BRIGHT_GREEN if d.service.running() else en_color.BRIGHT_BLACK)
-            line = f"| {line} | {ss:<25} |"
-            status=f"{d.service.fullStatus():<20}"
-            i.append(
-                c_menu_item(
-                    line,
-                    item[0],
-                    menuEdit_edit_nodeInstance(),
-                    None,
-                    item[1], # data systemUserName/service-instance-template
-                    atRight=f"{status} | {TXT_PORT}: {str(d.port):>5}"
-                )
-            )
-        ports(p)
-        createPortInUseJson(lst_json,self.sslStatus)
-        if i:
-            self.menu.append(c_menu_title_label(TXT_TITLE_INSTANCE))
-            self.menu.extend(i)
-            
+    def onShowMenu(self) -> None:
+        self._setAppHeader(TXT_MENUSEL_TIT)
+
+        self.menu = []
+        users = getSysUsers()
+        port_numbers: list[int] = []
+        port_report: list[list[int | str]] = []
+        data: list[tuple[str, str, str, int]] = []
+        for _, username in users:
+            instance = cfg_data(username)
+            port = int(instance.port)
+            state = instance.service.status()
+            status = str(instance.service.fullStatus(status=state))
+            color = en_color.BRIGHT_GREEN if instance.service.running(state) else en_color.BRIGHT_BLACK
+            title = text_color(str(instance.title), color, removeInnerColors=True)
+            data.append((title, str(instance.system_user), status, port))
+            port_numbers.append(port)
+            port_report.append([port, username, status])
+        ports(port_numbers)
+        createPortInUseJson(port_report, self.sslStatus)
+
+        fields = {
+            "name": TableField(TXT_MENUSEL_COL_NAME, str, max_width=40),
+            "user": TableField(TXT_MENUSEL_COL_USER, max_width=25),
+            "status": TableField(TXT_MENUSEL_COL_STATUS),
+            "port": TableField(TXT_PORT.capitalize(), align="right"),
+        }
+        heading, *rows = render_table_rows(data, fields).rows
+        self.menu.append(c_menu_title_label(TXT_TITLE_INSTANCE))
+        self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+        for (choice, username), row in zip(users, rows, strict=True):
+            self.menu.append(c_menu_item(row, str(choice), menuEdit_edit_nodeInstance(), data=username))
+
         self.menu.extend([
             c_menu_title_label(TXT_OPT),
             c_menu_item(text_color(TXT_MENU0_INSTALL, en_color.BRIGHT_CYAN),"i",install_node_instance),

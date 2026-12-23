@@ -48,6 +48,9 @@ TXT_MENU_SUDOER_HELP_FILE = "sudoers_node_red_help.txt"
 
 TXT_MENUSEL_TIT = "EDIT NODE INSTANCE"
 TXT_MENUSEL_AFTERMN = "Select system user with node instance to edit"
+TXT_MENUSEL_COL_NAME = "Instance name"
+TXT_MENUSEL_COL_USER = "System user"
+TXT_MENUSEL_COL_STATUS = "Service state"
 
 TXT_MENU_INSTN_afterMenu=" Hint:\n  - 'Force Save' will also refresh the HTTPS settings\n "
 TXT_MENU_INSTN_editNodeInst="Edit node instance"
