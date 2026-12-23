@@ -28,7 +28,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.6.4")
+        self.assertEqual(php_menu.menu._VERSION_, "0.6.5")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -50,7 +50,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         self.assertEqual(instance.inventory["ispconfig"]["state"], "confirmed-absent")
         series, *actions = [item for item in instance.menu if item is not None and item.choice]
         self.assertEqual([cell.strip() for cell in text_remove_terminal_ASCII_ESC(series.label).split("|")], [
-            "PHP 8.2", "0", "0", "0", "8.2.31", php_menu.TXT_PHP_NOT_VERIFIED, "—", "0",
+            "PHP 8.2", "0/0", "0", "0/0", "8.2.31", php_menu.TXT_PHP_NOT_VERIFIED, "—",
         ])
         series.onSelect._runSelItem = series
         series.onSelect.onEnterMenu()
@@ -124,13 +124,13 @@ class PHPManagerMenuTests(unittest.TestCase):
             instance.onShowMenu()
 
         header, apt, managed = instance.menu[:3]
-        self.assertEqual([cell.strip() for cell in header.label.split("|")[1:4]], ["FPM", "CLI", "CGI"])
+        self.assertEqual([cell.strip() for cell in header.label.split("|")[1:4]], ["FPM (R/W)", "CLI (R)", "CGI (R/W)"])
         self.assertEqual((apt.choice, managed.choice), ("8.2", "m8.2"))
         self.assertEqual([cell.strip() for cell in text_remove_terminal_ASCII_ESC(apt.label).split("|")[1:]], [
-            "2", "0", "?", "8.2.30", pm.TXT_PHP_TABLE_UPDATE, "8.2.36", "?",
+            "2/?", "0", "?/?", "8.2.30", pm.TXT_PHP_TABLE_UPDATE, "8.2.36",
         ])
         self.assertEqual([cell.strip() for cell in text_remove_terminal_ASCII_ESC(managed.label).split("|")[1:]], [
-            "1", "1", "0", "8.2.37", pm.TXT_PHP_TABLE_CURRENT, "—", "1",
+            "1/1", "1", "0/0", "8.2.37", pm.TXT_PHP_TABLE_CURRENT, "—",
         ])
         self.assertIn(text_color(pm.TXT_PHP_TABLE_UPDATE, en_color.BRIGHT_YELLOW), apt.label)
         self.assertIn(text_color(pm.TXT_PHP_TABLE_CURRENT, en_color.BRIGHT_GREEN), managed.label)
@@ -195,6 +195,32 @@ class PHPManagerMenuTests(unittest.TestCase):
         for cli, record in ((apt_cli, 9), (managed_cli, 13)):
             self.assertIn(f"ISPConfig: #{record}", cli.atRight)
             self.assertIn(f"{pm.TXT_PHP_SAPI_CLI_JOBS}: {pm.TXT_PHP_NOT_VERIFIED}", cli.atRight)
+
+    @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
+    def test_selected_cgi_and_fpm_details_show_only_their_assigned_sites(self):
+        from libs.JBLibs.c_menu import c_menu_item
+        from libs.app.menus.app_45_php_manager import menu as pm
+        from libs.app.php_manager.installation_usage import InstallationUsage, InstallationView
+        from libs.app.php_manager.ispconfig_registration import AssignedWebsite, Registration, RegistrationMatch
+
+        reg = Registration(9, True, {}, server_id=1, web_count=7, fpm_web_count=1, cgi_web_count=2)
+        fields = frozenset({"php_fpm_init_script", "php_fastcgi_binary"})
+        view = InstallationView("8.2", ("8.2.30",), [], [], [])
+        usage = InstallationUsage(view, "confirmed-present", RegistrationMatch("registered", reg, checked_fields=fields), None)
+        cgi = pm._CgiMenu()
+        fpm = pm._FpmMenu()
+        with patch("libs.app.php_manager.installation_usage.read_assigned_websites", side_effect=[
+            (AssignedWebsite("cgi.example.test", False), AssignedWebsite("cgi2.example.test", True)),
+            (AssignedWebsite("fpm.example.test", True),),
+        ]) as read:
+            for detail in (cgi, fpm):
+                detail._runSelItem = c_menu_item("PHP", data=usage)
+                detail.onEnterMenu()
+        self.assertEqual([call.args for call in read.call_args_list], [(reg, "cgi"), (reg, "fpm")])
+        self.assertIn((pm.TXT_PHP_SAPI_CGI_USAGE, "2"), pm._sapi_usage_rows("cgi", usage))
+        self.assertEqual(next(row.atRight for row in cgi.menu if row.label.strip() == "cgi.example.test"), pm.TXT_PHP_DISABLED)
+        self.assertEqual(next(row.atRight for row in fpm.menu if row.label.strip() == "fpm.example.test"), pm.TXT_PHP_SITE_ACTIVE)
+        self.assertNotIn("cgi.example.test", [row.label.strip() for row in fpm.menu])
 
     @unittest.skipIf(os.name == "nt", "systemd runtime is POSIX-only")
     def test_full_status_accepts_inactive_and_live_log_ctrl_c_returns(self):

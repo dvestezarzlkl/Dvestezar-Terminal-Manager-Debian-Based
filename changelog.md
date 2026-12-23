@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.18-rc.7
+
+- Přehled PHP ukazuje dvojici registrací a přiřazených webů pro FPM a CGI. Detail uvádí domény a jejich stav v ISPConfigu. CGI počítá přiřazení FastCGI ke konkrétní registraci; CLI uvádí počet registrací (#3552, #3557).
+
 ## v2.26.18-rc.6
 
 - Počty registrací zůstávají ve sloupcích FPM, CLI a CGI. Samostatný sloupec Weby FPM počítá weby přiřazené k registraci s režimem PHP-FPM v ISPConfigu (#3552, #3557).

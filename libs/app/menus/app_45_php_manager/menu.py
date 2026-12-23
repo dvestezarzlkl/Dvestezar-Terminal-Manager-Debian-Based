@@ -39,7 +39,7 @@ from libs.app.php_manager.ispconfig_export import (
     render_export_yaml,
 )
 from libs.app.php_manager.installation_usage import InstallationUsage, read_installation_usage, usage_inventory
-from libs.app.php_manager.ispconfig_registration import SAPI_REGISTRATION_FIELDS
+from libs.app.php_manager.ispconfig_registration import SAPI_REGISTRATION_FIELDS, SAPI_WEBSITE_MODES
 from libs.app.php_manager.ini_editor import observed_ini, verify_loaded_ini
 from libs.app.php_manager.planning import DependencyPlanError, build_dependency_plan
 from libs.app.php_manager.template import (
@@ -345,8 +345,10 @@ def _sapi_usage_rows(sapi: str, usage: InstallationUsage) -> tuple[tuple[str, st
             (TXT_PHP_SAPI_APACHE_VHOSTS,
              TXT_PHP_NOT_VERIFIED if usage.apache_vhosts is None else str(usage.apache_vhosts)),
         )
-    usage_label = TXT_PHP_SAPI_CLI_JOBS if sapi == "cli" else TXT_PHP_SAPI_CGI_USAGE
-    return (ispconfig, (usage_label, TXT_PHP_NOT_VERIFIED))
+    if sapi == "cgi":
+        webs = usage.ispconfig_webs_for(sapi)
+        return (ispconfig, (TXT_PHP_SAPI_CGI_USAGE, TXT_PHP_NOT_VERIFIED if webs is None else str(webs)))
+    return (ispconfig, (TXT_PHP_SAPI_CLI_JOBS, TXT_PHP_NOT_VERIFIED))
 
 
 class _SapiMenu(c_menu):
@@ -374,6 +376,19 @@ class _SapiMenu(c_menu):
         else:
             self.menu.append(c_menu_item(TXT_PHP_EDIT_INI, "i", self._edit_ini,
                                          atRight=str(self.ini.config)))
+
+        if self.sapi in SAPI_WEBSITE_MODES:
+            self.menu.append(_section(TXT_PHP_ASSIGNED_WEBS))
+            websites = self.usage.assigned_websites(self.sapi)
+            if websites is None:
+                self.menu.append(c_menu_item(TXT_PHP_NOT_VERIFIED))
+            elif not websites:
+                self.menu.append(c_menu_item(TXT_PHP_NO_ASSIGNED_WEBS))
+            else:
+                self.menu.extend(
+                    c_menu_item(site.domain, atRight=TXT_PHP_SITE_ACTIVE if site.active else TXT_PHP_DISABLED)
+                    for site in websites
+                )
 
     def _edit_ini(self, item: c_menu_item) -> onSelReturn:
         target = self.ini
@@ -589,7 +604,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.6.4"
+    _VERSION_: str = "0.6.5"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -676,25 +691,31 @@ class menu(c_menu):
     def _series_table(self) -> list[c_menu_item | None]:
         if not self._usage:
             return []
-        headings = (TXT_PHP_TABLE_NAME, "FPM", "CLI", "CGI", TXT_PHP_VERSION,
-                    TXT_PHP_TABLE_STATUS, TXT_PHP_TABLE_TARGET, TXT_PHP_TABLE_FPM_WEBS)
+        headings = (TXT_PHP_TABLE_NAME, "FPM (R/W)", "CLI (R)", "CGI (R/W)", TXT_PHP_VERSION,
+                    TXT_PHP_TABLE_STATUS, TXT_PHP_TABLE_TARGET)
+
+        def count_text(count: int | None) -> str:
+            return "?" if count is None else str(count)
+
         records = []
         for usage, update in zip(self._usage, self._updates, strict=True):
             view = usage.installation
             prefix = TXT_PHP_MANAGED if view.managed else "PHP"
-            counts = (usage.registration_counts.get(sapi) for sapi in SAPI_REGISTRATION_FIELDS)
-            webs = usage.fpm_ispconfig_webs
-            records.append((
-                f"{prefix} {view.series}", *("?" if count is None else str(count) for count in counts),
-                ", ".join(view.builds) or "?", update.status, update.version or "—",
-                "?" if webs is None else str(webs),
-            ))
+            counts = []
+            for sapi in SAPI_REGISTRATION_FIELDS:
+                registered = count_text(usage.registration_counts.get(sapi))
+                counts.append(
+                    f"{registered}/{count_text(usage.ispconfig_webs_for(sapi))}"
+                    if sapi in SAPI_WEBSITE_MODES else registered,
+                )
+            records.append((f"{prefix} {view.series}", *counts, ", ".join(view.builds) or "?",
+                            update.status, update.version or "—"))
         widths = tuple(max(map(len, column)) for column in zip(headings, *records, strict=True))
 
-        def line(cells: tuple[str, ...], colors: tuple[en_color | None, ...]) -> str:
+        def line(cells: tuple[str, ...], styled: tuple[str, ...]) -> str:
             return " | ".join(
-                (text_color(cell, color) if color else cell) + " " * (width - len(cell))
-                for cell, width, color in zip(cells, widths, colors, strict=True)
+                display + " " * (width - len(cell))
+                for cell, display, width in zip(cells, styled, widths, strict=True)
             ).rstrip()
 
         status_colors = {
@@ -706,11 +727,15 @@ class menu(c_menu):
         for row, usage in zip(records, self._usage, strict=True):
             view = usage.installation
             choice = f"m{view.series}" if view.managed else view.series
-            zero_colors = tuple(en_color.BRIGHT_BLACK if count == "0" else None for count in row[1:4])
-            colors = (None, *zero_colors, None, status_colors.get(row[5]), None,
-                      en_color.BRIGHT_BLACK if row[-1] == "0" else None)
-            series_items.append(c_menu_item(line(row, colors), choice, self._series_menu, data=usage))
-        heading = text_color(line(headings, (None,) * len(headings)), en_color.BRIGHT_CYAN)
+            counts = tuple("/".join(
+                text_color(count, en_color.BRIGHT_BLACK) if count == "0" else count
+                for count in cell.split("/")
+            ) for cell in row[1:4])
+            status_color = status_colors.get(row[5])
+            status = text_color(row[5], status_color) if status_color else row[5]
+            styled = (row[0], *counts, row[4], status, row[6])
+            series_items.append(c_menu_item(line(row, styled), choice, self._series_menu, data=usage))
+        heading = text_color(line(headings, headings), en_color.BRIGHT_CYAN)
         return [c_menu_item(heading), *series_items,
                 c_menu_item(TXT_PHP_TABLE_LEGEND), None]
 

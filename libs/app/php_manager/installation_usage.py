@@ -10,8 +10,9 @@ from .apache_handlers import read_apache_handlers
 from .catalog import minor_version
 from .discovery import observe_fpm_service
 from .ispconfig_registration import (
-    SAPI_REGISTRATION_FIELDS, RegistrationMatch, field_values, match_registration,
-    read_registrations, sapi_registration_count,
+    SAPI_REGISTRATION_FIELDS, SAPI_WEBSITE_MODES, AssignedWebsite, RegistrationMatch,
+    field_values, match_registration, read_assigned_websites, read_registrations,
+    sapi_registration_count,
 )
 from .managed_inventory import ManagedPhp, read_managed_builds
 
@@ -54,11 +55,27 @@ class InstallationUsage:
 
     @property
     def fpm_ispconfig_webs(self) -> int | None:
-        """Count ISPConfig sites explicitly assigned to this registration in FPM mode."""
-        fpm = self.registration.for_field(SAPI_REGISTRATION_FIELDS["fpm"])
-        if self.ispconfig_state == "confirmed-absent" or fpm.state == "not_registered":
+        return self.ispconfig_webs_for("fpm")
+
+    def ispconfig_webs_for(self, sapi: str) -> int | None:
+        """Return confirmed website assignments by SAPI, with unknown distinct from zero."""
+        if sapi not in SAPI_WEBSITE_MODES:
+            return None
+        match = self.registration.for_field(SAPI_REGISTRATION_FIELDS[sapi])
+        if (self.ispconfig_state == "confirmed-absent" or match.state == "not_registered"
+                or self.registration_counts.get(sapi) == 0):
             return 0
-        return fpm.observed.fpm_web_count if fpm.state == "registered" and fpm.observed is not None else None
+        if match.state != "registered" or match.observed is None:
+            return None
+        return match.observed.fpm_web_count if sapi == "fpm" else match.observed.cgi_web_count
+
+    def assigned_websites(self, sapi: str) -> tuple[AssignedWebsite, ...] | None:
+        if sapi not in SAPI_WEBSITE_MODES:
+            return None
+        match = self.registration.for_field(SAPI_REGISTRATION_FIELDS[sapi])
+        if match.state == "registered" and match.observed is not None:
+            return read_assigned_websites(match.observed, sapi)
+        return () if self.ispconfig_webs_for(sapi) == 0 else None
 
     def summary(self) -> dict[str, Any]:
         row = self.registration.observed

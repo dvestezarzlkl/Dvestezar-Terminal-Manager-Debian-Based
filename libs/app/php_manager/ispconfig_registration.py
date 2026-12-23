@@ -16,6 +16,8 @@ _SERVER_ID = re.compile(r"""(?m)^\s*\$conf\[['"]server_id['"]\]\s*=\s*['"]?(\d{1
 _FIELDS = ("php_cli_binary", "php_fastcgi_binary", "php_fastcgi_ini_dir",
            "php_fpm_init_script", "php_fpm_ini_dir", "php_fpm_pool_dir", "php_fpm_socket_dir")
 _FPM_FIELDS = _FIELDS[3:]
+_WEBSITE_TYPES = "web_domain.type IN ('vhost', 'vhostsubdomain', 'vhostalias')"
+SAPI_WEBSITE_MODES = {"fpm": "php-fpm", "cgi": "fast-cgi"}
 SAPI_REGISTRATION_FIELDS = {
     "fpm": "php_fpm_init_script",
     "cli": "php_cli_binary",
@@ -31,6 +33,51 @@ class Registration:
     server_id: int | None = None
     web_count: int | None = None
     fpm_web_count: int | None = None
+    cgi_web_count: int | None = None
+
+
+@dataclass(frozen=True)
+class AssignedWebsite:
+    domain: str
+    active: bool
+
+
+def _read_ispconfig(client: str, select_sql: str) -> list[list[str]]:
+    query = f"START TRANSACTION READ ONLY; {select_sql}; ROLLBACK;"
+    result = subprocess.run(
+        [client, "--no-defaults", "--protocol=socket", "--batch", "--skip-column-names",
+         "--connect-timeout=3", "--user=root", "--database=dbispconfig", "--execute", query],
+        env={"PATH": os.defpath, "LANG": "C.UTF-8"}, capture_output=True,
+        text=True, timeout=5, check=True,
+    )
+    return list(csv.reader(io.StringIO(result.stdout), delimiter="\t", quoting=csv.QUOTE_NONE))
+
+
+def _ispconfig_client() -> str:
+    return next(path for path in ("/usr/bin/mariadb", "/usr/bin/mysql") if Path(path).is_file())
+
+
+def read_assigned_websites(record: Registration, sapi: str) -> tuple[AssignedWebsite, ...] | None:
+    """Read site names and enablement for one ISPConfig registration and explicit PHP mode."""
+    mode = SAPI_WEBSITE_MODES.get(sapi)
+    if (mode is None or type(record.server_id) is not int or record.server_id < 1
+            or type(record.record_id) is not int or record.record_id < 1):
+        return None
+    try:
+        rows = _read_ispconfig(_ispconfig_client(), (
+            "SELECT web_domain.domain, web_domain.active FROM web_domain "
+            f"WHERE web_domain.server_id = {record.server_id} AND web_domain.server_php_id = {record.record_id} "
+            f"AND {_WEBSITE_TYPES} AND web_domain.php = '{mode}' ORDER BY web_domain.domain, web_domain.domain_id"
+        ))
+        websites = []
+        for row in rows:
+            if (len(row) != 2 or not row[0] or not row[0].isprintable()
+                    or "\\" in row[0] or row[1] not in ("y", "n")):
+                return None
+            websites.append(AssignedWebsite(row[0], row[1] == "y"))
+        return tuple(websites)
+    except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
+        return None
 
 
 def read_registrations() -> tuple[Registration, ...] | None:
@@ -41,32 +88,26 @@ def read_registrations() -> tuple[Registration, ...] | None:
         matches = _SERVER_ID.findall(data)
         if len(data) > 65_536 or len(matches) != 1 or int(matches[0]) < 1:
             return None
-        client = next(path for path in ("/usr/bin/mariadb", "/usr/bin/mysql") if Path(path).is_file())
+        client = _ispconfig_client()
         server_id = int(matches[0])
         web_count_query = (
             "(SELECT COUNT(DISTINCT web_domain.domain_id) FROM web_domain "
             "WHERE web_domain.server_id = server_php.server_id "
             "AND web_domain.server_php_id = server_php.server_php_id "
-            "AND web_domain.type IN ('vhost', 'vhostsubdomain', 'vhostalias')"
+            f"AND {_WEBSITE_TYPES}"
         )
         usage_columns = f", {web_count_query})"
-        fpm_usage_columns = f"{usage_columns}, {web_count_query} AND web_domain.php = 'php-fpm')"
+        mode_usage_columns = usage_columns + "".join(
+            f", {web_count_query} AND web_domain.php = '{mode}')" for mode in SAPI_WEBSITE_MODES.values()
+        )
 
         def fetch(extra: str) -> list[list[str]]:
-            query = (
-                "START TRANSACTION READ ONLY; "
+            return _read_ispconfig(client, (
                 f"SELECT server_php_id, active, {', '.join(_FIELDS)}{extra} FROM server_php "
-                f"WHERE server_id = {server_id} ORDER BY server_php_id LIMIT 1001; ROLLBACK;"
-            )
-            result = subprocess.run(
-                [client, "--no-defaults", "--protocol=socket", "--batch", "--skip-column-names",
-                 "--connect-timeout=3", "--user=root", "--database=dbispconfig", "--execute", query],
-                env={"PATH": os.defpath, "LANG": "C.UTF-8"}, capture_output=True,
-                text=True, timeout=5, check=True,
-            )
-            return list(csv.reader(io.StringIO(result.stdout), delimiter="\t", quoting=csv.QUOTE_NONE))
+                f"WHERE server_id = {server_id} ORDER BY server_php_id LIMIT 1001"
+            ))
 
-        for extra in (fpm_usage_columns, usage_columns, ""):
+        for extra in (mode_usage_columns, usage_columns, ""):
             try:
                 rows = fetch(extra)
                 break
@@ -80,16 +121,18 @@ def read_registrations() -> tuple[Registration, ...] | None:
         records = []
         end = 2 + len(_FIELDS)
         for row in rows:
-            if len(row) not in (end, end + 1, end + 2) or row[1] not in ("y", "n"):
+            if len(row) not in (end, end + 1, end + 3) or row[1] not in ("y", "n"):
                 return None
             record_id = int(row[0])
             count = int(row[end]) if len(row) > end else None
             fpm_count = int(row[end + 1]) if len(row) > end + 1 else None
+            cgi_count = int(row[end + 2]) if len(row) > end + 2 else None
             if (record_id <= 0 or (count is not None and count < 0)
-                    or (fpm_count is not None and (count is None or not 0 <= fpm_count <= count))):
+                    or (fpm_count is not None and cgi_count is not None
+                        and (count is None or min(fpm_count, cgi_count) < 0 or fpm_count + cgi_count > count))):
                 return None
             records.append(Registration(record_id, row[1] == "y", dict(zip(_FIELDS, row[2:end])),
-                                        server_id, count, fpm_count))
+                                        server_id, count, fpm_count, cgi_count))
         return tuple(records)
     except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
         return None

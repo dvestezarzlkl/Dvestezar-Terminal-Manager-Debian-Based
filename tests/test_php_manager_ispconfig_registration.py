@@ -42,7 +42,7 @@ class ISPConfigRegistrationTests(unittest.TestCase):
 
     def test_select_is_read_only_scoped_and_uses_no_config_credentials(self):
         config = "$conf['server_id'] = '7';\n$conf['db_password'] = 'unused';\n"
-        row = "12\ty\t/usr/bin/php8.2\t\t\t/etc/init.d/php8.2-fpm\t/etc/php/8.2/fpm\t/etc/php/8.2/fpm/pool.d\t/run/php\t3\t1\n"
+        row = "12\ty\t/usr/bin/php8.2\t\t\t/etc/init.d/php8.2-fpm\t/etc/php/8.2/fpm\t/etc/php/8.2/fpm/pool.d\t/run/php\t3\t1\t2\n"
         with patch.object(registration.Path, "open", unittest.mock.mock_open(read_data=config)), \
                 patch.object(registration.Path, "is_file", return_value=True), \
                 patch.object(registration.subprocess, "run",
@@ -51,10 +51,12 @@ class ISPConfigRegistrationTests(unittest.TestCase):
         self.assertEqual(records[0].record_id, 12)
         self.assertEqual(records[0].web_count, 3)
         self.assertEqual(records[0].fpm_web_count, 1)
+        self.assertEqual(records[0].cgi_web_count, 2)
         query = run.call_args.args[0][-1]
         self.assertIn("START TRANSACTION READ ONLY", query)
         self.assertIn("WHERE server_id = 7", query)
         self.assertIn("AND web_domain.php = 'php-fpm'", query)
+        self.assertIn("AND web_domain.php = 'fast-cgi'", query)
         self.assertNotIn("unused", str(run.call_args))
 
     def test_older_schema_keeps_total_web_count_but_fpm_usage_is_unknown(self):
@@ -69,6 +71,28 @@ class ISPConfigRegistrationTests(unittest.TestCase):
             records = registration.read_registrations()
         self.assertEqual(records[0].web_count, 3)
         self.assertIsNone(records[0].fpm_web_count)
+        self.assertIsNone(records[0].cgi_web_count)
+
+    def test_site_listing_matches_local_registration_and_explicit_website_mode(self):
+        record = registration.Registration(12, True, {}, server_id=7)
+        with patch.object(registration, "_ispconfig_client", return_value="/usr/bin/mariadb"), \
+                patch.object(registration.subprocess, "run", side_effect=[
+                    subprocess.CompletedProcess([], 0, "cgi.example.test\ty\nold.example.test\tn\n", ""),
+                    subprocess.CompletedProcess([], 0, "fpm.example.test\ty\n", ""),
+                ]) as run:
+            cgi = registration.read_assigned_websites(record, "cgi")
+            fpm = registration.read_assigned_websites(record, "fpm")
+            self.assertIsNone(registration.read_assigned_websites(record, "cli"))
+        self.assertEqual(cgi, (
+            registration.AssignedWebsite("cgi.example.test", True),
+            registration.AssignedWebsite("old.example.test", False),
+        ))
+        self.assertEqual(fpm, (registration.AssignedWebsite("fpm.example.test", True),))
+        for call, mode in zip(run.call_args_list, ("fast-cgi", "php-fpm"), strict=True):
+            query = call.args[0][-1]
+            self.assertIn("START TRANSACTION READ ONLY", query)
+            self.assertIn("web_domain.server_id = 7 AND web_domain.server_php_id = 12", query)
+            self.assertIn(f"web_domain.php = '{mode}'", query)
 
     def test_fpm_match_requires_all_fields_and_distinguishes_drift(self):
         fields = {
