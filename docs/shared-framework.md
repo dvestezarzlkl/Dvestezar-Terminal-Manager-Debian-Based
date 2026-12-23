@@ -12,7 +12,7 @@ chybí, doplň ji v její vlastní vrstvě a převeď dotčené spotřebitele.
 |---|---|---|
 | Podaplikace v HOME | `libs/app/menus/menuBoss.py` automaticky načítá `app_*/menu.py` | PHP Manager |
 | Menu, položky a návrat | `JBLibs.c_menu`, `c_menu_item`, `c_menu_block_items`, `onSelReturn` | Podmenu CLI/FPM při výběru řady PHP |
-| Terminálová tabulka | `JBLibs.table.render_table()` a `TableField` formátují sloupce a vrací text i viditelnou šířku | Přehled PHP Manageru předá jednotlivé řádky do `c_menu_item` |
+| Terminálová tabulka | `JBLibs.table.render_table_rows()` vrací jednotlivé řádky, `render_table()` je spojí pro výpis. Obě varianty vrací viditelnou šířku a používají `TableField`. | Přehled PHP Manageru předá jednotlivé řádky přímo do `c_menu_item` |
 | Jedna volba, potvrzení, vstup | `JBLibs.input.select`, `confirm`, `get_input` | Výběr rozhraní ve Firewall Manageru |
 | Více voleb se zaškrtnutím | `JBLibs.input.select_check` nad `select` a `select_item` | Rozšíření PHP, skupiny portů a zdrojové/cílové síťové seznamy |
 | Stav a ovládání systemd | `JBLibs.systemdService.c_service`, `available_service_actions`, `run_service_action` | Node-RED a vlastní PHP-FPM |

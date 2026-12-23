@@ -21,7 +21,7 @@ from libs.JBLibs.c_menu import (
 )
 from libs.JBLibs.managed_fs import ManagedFsError
 from libs.JBLibs.input import anyKey, confirm, select, select_check, select_item
-from libs.JBLibs.table import TableField, render_table
+from libs.JBLibs.table import TableField, render_table_rows
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
 from libs.app.menu_file_editor import edit_with_backup, terminal_editor
 from libs.app.php_manager.apt_review import (
@@ -605,7 +605,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.6.6"
+    _VERSION_: str = "0.6.7"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -732,8 +732,8 @@ class menu(c_menu):
             "status": TableField(TXT_PHP_TABLE_STATUS, on_done=color_status),
             "target": TableField(TXT_PHP_TABLE_TARGET),
         }
-        rendered, _ = render_table(records, fields)
-        heading, *rows = rendered.splitlines()
+        rendered, _ = render_table_rows(records, fields)
+        heading, *rows = rendered
         series_items = []
         for row, usage in zip(rows, self._usage, strict=True):
             view = usage.installation

@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.18-rc.9
+
+- PHP Manager předává výběrovému menu přímo vykreslené řádky z JBLibs 1.2.73. Textový výstup pro výpis používá stejný renderer (#3557).
+
 ## v2.26.18-rc.8
 
 - Přehled PHP Manageru používá společný renderer JBLibs 1.2.72 s definicí sloupců, formátováním, callbackem pro barvy a volitelnou maximální šířkou sloupce (#3557).
