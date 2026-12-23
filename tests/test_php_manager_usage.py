@@ -2,13 +2,39 @@
 
 import os
 import unittest
+from unittest.mock import patch
 
 from libs.app.php_manager.apache_handlers import parse_apache_handlers
-from libs.app.php_manager.installation_usage import InstallationUsage, InstallationView
+from libs.app.php_manager.installation_usage import InstallationUsage, InstallationView, read_installation_usage
 from libs.app.php_manager.ispconfig_registration import Registration, RegistrationMatch
 
 
 class PHPInstallationUsageTests(unittest.TestCase):
+    def test_counts_ispconfig_registrations_per_sapi_even_when_multiple(self):
+        inventory = {
+            "ispconfig": {"state": "confirmed-present"},
+            "installations": [
+                {"version": "8.2.30", "sapi": "cli", "status": "observed", "binary": "/usr/bin/php8.2"},
+                {"version": "8.2.30", "sapi": "cgi", "status": "not_probed", "binary": "/usr/bin/php-cgi8.2"},
+            ],
+            "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service"}],
+        }
+        records = (
+            Registration(1, True, {"php_cli_binary": "/usr/bin/php8.2",
+                                   "php_fpm_init_script": "/etc/init.d/php8.2-fpm"}, web_count=50),
+            Registration(2, False, {"php_fpm_init_script": "php8.2-fpm.service"}),
+            Registration(3, True, {"php_cli_binary": "/opt/phpsys/php-8.2.37/bin/php"}),
+        )
+        prefix = "libs.app.php_manager.installation_usage"
+        with patch(f"{prefix}.read_managed_builds", return_value=()), \
+                patch(f"{prefix}.read_apache_handlers", return_value=None), \
+                patch(f"{prefix}.read_registrations", side_effect=(records, None)):
+            matched, = read_installation_usage(inventory)
+            unknown, = read_installation_usage(inventory)
+        self.assertEqual(matched.registration_counts, {"fpm": 2, "cli": 1, "cgi": None})
+        self.assertIsNone(matched.ispconfig_webs)
+        self.assertEqual(unknown.registration_counts, {"fpm": None, "cli": None, "cgi": None})
+
     def test_apache_counts_vhost_once_and_matches_specific_socket(self):
         path = "/etc/apache2/sites-enabled/php.conf"
         config = """<VirtualHost *:80>

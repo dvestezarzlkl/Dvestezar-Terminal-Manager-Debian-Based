@@ -1,7 +1,7 @@
 """Read-only PHP installation views shared by the terminal menu and JSON."""
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
 from typing import Any
@@ -9,7 +9,10 @@ from typing import Any
 from .apache_handlers import read_apache_handlers
 from .catalog import minor_version
 from .discovery import observe_fpm_service
-from .ispconfig_registration import RegistrationMatch, field_values, match_registration, read_registrations
+from .ispconfig_registration import (
+    SAPI_REGISTRATION_FIELDS, RegistrationMatch, field_values, match_registration,
+    read_registrations, sapi_registration_count,
+)
 from .managed_inventory import ManagedPhp, read_managed_builds
 
 
@@ -42,6 +45,7 @@ class InstallationUsage:
     ispconfig_state: str
     registration: RegistrationMatch
     apache_vhosts: int | None
+    registration_counts: dict[str, int | None] = field(default_factory=dict)
 
     @property
     def ispconfig_webs(self) -> int | None:
@@ -118,18 +122,30 @@ def read_installation_usage(inventory: dict[str, Any]) -> tuple[InstallationUsag
     state = inventory.get("ispconfig", {}).get("state", "unknown")
     records = read_registrations() if views and state == "confirmed-present" else None
     apache = read_apache_handlers() if views else None
-    matches = tuple(match_registration(view.fields, records) for view in views)
+    observed_fields = tuple(view.fields for view in views)
+    matches = tuple(match_registration(fields, records) for fields in observed_fields)
     identities = Counter(match.observed.record_id for match in matches
                          if match.state == "registered" and match.observed is not None)
     all_sockets = tuple(view.sockets for view in views)
     endpoints = Counter(sock for sockets in all_sockets for sock in sockets)
     result = []
-    for view, match, sockets in zip(views, matches, all_sockets):
+    for view, fields, match, sockets in zip(views, observed_fields, matches, all_sockets):
         if match.observed is not None and identities[match.observed.record_id] > 1:
             match = RegistrationMatch("unverified", match.observed, "Multiple PHP installations match the registration")
         count = (apache.count(sockets) if apache is not None and all(endpoints[s] == 1 for s in sockets)
                  else None)
-        result.append(InstallationUsage(view, state, match, count))
+        registrations: dict[str, int | None] = {}
+        for sapi, key in SAPI_REGISTRATION_FIELDS.items():
+            observed = any(row.get("sapi") == sapi for row in view.binaries)
+            if sapi == "fpm":
+                observed = observed or bool(view.services or view.pools)
+            if state == "confirmed-absent":
+                registrations[sapi] = 0
+            elif records is not None and key in fields:
+                registrations[sapi] = sapi_registration_count(records, key, fields[key])
+            else:
+                registrations[sapi] = 0 if records is not None and not observed else None
+        result.append(InstallationUsage(view, state, match, count, registrations))
     return tuple(result)
 
 

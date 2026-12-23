@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from collections.abc import Callable, Iterable
@@ -22,7 +24,8 @@ from libs.JBLibs.input import anyKey, confirm, select, select_check, select_item
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
 from libs.app.menu_file_editor import edit_with_backup, terminal_editor
 from libs.app.php_manager.apt_review import (
-    AptTransaction, apply_reviewed_transaction, cached_upgrade_pins, read_apt_series, review_module_changes, review_upgrade,
+    AptSeries, AptTransaction, apply_reviewed_transaction, cached_upgrade_pins,
+    read_apt_series, read_apt_series_batch, review_module_changes, review_upgrade,
 )
 from libs.app.php_manager.catalog import collect_observed_versions, detect_platform
 from libs.app.php_manager.discovery import as_json, discover_php
@@ -36,6 +39,7 @@ from libs.app.php_manager.ispconfig_export import (
     render_export_yaml,
 )
 from libs.app.php_manager.installation_usage import InstallationUsage, read_installation_usage, usage_inventory
+from libs.app.php_manager.ispconfig_registration import SAPI_REGISTRATION_FIELDS
 from libs.app.php_manager.ini_editor import observed_ini, verify_loaded_ini
 from libs.app.php_manager.planning import DependencyPlanError, build_dependency_plan
 from libs.app.php_manager.template import (
@@ -70,7 +74,14 @@ def _save_report(contents: str, suffix: str) -> onSelReturn:
         return onSelReturn(err=TXT_PHP_FILE_ERROR)
 
 
-def _cached_update(view: InstallationUsage) -> tuple[str | None, tuple[str, ...]]:
+@dataclass(frozen=True)
+class _UpdateReview:
+    status: str
+    version: str | None
+    details: tuple[str, ...]
+
+
+def _cached_update(view: InstallationUsage, snapshot: AptSeries | None = None) -> _UpdateReview:
     installation = view.installation
     if installation.managed:
         version = installation.builds[0]
@@ -80,15 +91,19 @@ def _cached_update(view: InstallationUsage) -> tuple[str | None, tuple[str, ...]
                          if p.version.rsplit(".", 1)[0] == installation.series
                          and platform["os_id"] == "ubuntu" and target in p.targets)
         if not profiles:
-            return None, (TXT_PHP_NO_MANAGED_CANDIDATE,)
+            return _UpdateReview(TXT_PHP_TABLE_NO_TARGET, None, (TXT_PHP_NO_MANAGED_CANDIDATE,))
         latest = max(profiles, key=lambda profile: tuple(map(int, profile.version.split("."))))
         newer = tuple(map(int, latest.version.split("."))) > tuple(map(int, version.split(".")))
-        return (latest.version if newer else None,
-                (TXT_PHP_PINNED_SOURCE.format(version=latest.version),
-                 TXT_PHP_BUILD_ARTIFACT if newer else TXT_PHP_NO_NEWER_PIN))
-    snapshot = read_apt_series(installation.series)
+        return _UpdateReview(
+            TXT_PHP_TABLE_UPDATE if newer else TXT_PHP_TABLE_CURRENT,
+            latest.version if newer else None,
+            (TXT_PHP_PINNED_SOURCE.format(version=latest.version),
+             TXT_PHP_BUILD_ARTIFACT if newer else TXT_PHP_NO_NEWER_PIN),
+        )
+    if snapshot is None:
+        snapshot = read_apt_series(installation.series)
     if not snapshot.installed:
-        return None, (TXT_PHP_NO_APT_INSTALLED,)
+        return _UpdateReview(TXT_PHP_NOT_VERIFIED, None, (TXT_PHP_NO_APT_INSTALLED,))
     pins = cached_upgrade_pins(snapshot)
     missing = snapshot.installed.keys() - snapshot.repositories
     details = tuple(f"{name}  {snapshot.installed[name]} → {target}" for name, target in sorted(pins.items()))
@@ -96,7 +111,14 @@ def _cached_update(view: InstallationUsage) -> tuple[str | None, tuple[str, ...]
         details += (TXT_PHP_NO_CANDIDATE + "  " + ", ".join(sorted(missing)),)
     if not details:
         details = (TXT_PHP_NO_NEWER_APT,)
-    return None, details
+    if not pins:
+        return _UpdateReview(TXT_PHP_TABLE_NO_TARGET if missing else TXT_PHP_TABLE_CURRENT, None, details)
+    versions = {
+        version[1] for sapi in SAPI_REGISTRATION_FIELDS
+        if (version := re.match(r"(?:\d+:)?(\d+\.\d+\.\d+)(?:[+~\-]|$)",
+                                pins.get(snapshot.package(sapi), ""))) is not None
+    }
+    return _UpdateReview(TXT_PHP_TABLE_UPDATE, ", ".join(sorted(versions)) or None, details)
 
 
 def _apply_apt_plan(
@@ -293,16 +315,9 @@ class _SourceBuildMenu(_ExtensionDraftMenu):
         ))
 
 
-_SAPI_REGISTRATION_FIELDS = {
-    "cli": "php_cli_binary",
-    "cgi": "php_fastcgi_binary",
-    "fpm": "php_fpm_init_script",
-}
-
-
 def _sapi_usage_rows(sapi: str, usage: InstallationUsage) -> tuple[tuple[str, str], ...]:
     """Describe only the evidence collected for the selected installation and mode."""
-    match = usage.registration.for_field(_SAPI_REGISTRATION_FIELDS[sapi])
+    match = usage.registration.for_field(SAPI_REGISTRATION_FIELDS[sapi])
     if usage.ispconfig_state == "confirmed-absent":
         registration = TXT_PHP_ISPCONFIG_NOT_PRESENT
     elif match.state == "not_registered":
@@ -431,10 +446,10 @@ class _UpdatesMenu(c_menu):
 
     def _review(self, item: c_menu_item) -> onSelReturn:
         try:
-            _, lines = _cached_update(self.usage)
+            review = _cached_update(self.usage)
         except (OSError, ValueError, subprocess.SubprocessError):
             return onSelReturn(err=TXT_PHP_UPDATE_DATA_UNAVAILABLE)
-        return _ExtensionDraftMenu._show_report(lines)
+        return _ExtensionDraftMenu._show_report(review.details)
 
     def _upgrade(self, item: c_menu_item) -> onSelReturn:
         series = self.usage.installation.series
@@ -444,16 +459,16 @@ class _UpdatesMenu(c_menu):
 
     def _prepare_managed(self, item: c_menu_item) -> onSelReturn:
         try:
-            candidate, lines = _cached_update(self.usage)
+            review = _cached_update(self.usage)
         except (OSError, ValueError, subprocess.SubprocessError):
             return onSelReturn(err=TXT_PHP_UPDATE_DATA_UNAVAILABLE)
-        if candidate is None:
-            return _ExtensionDraftMenu._show_report(lines)
+        if review.version is None:
+            return _ExtensionDraftMenu._show_report(review.details)
         cls()
-        print("\n".join(lines), flush=True)
+        print("\n".join(review.details), flush=True)
         if not confirm(TXT_PHP_PREPARE_MANAGED_UPDATE + "?"):
             return onSelReturn()
-        self.source_build_menu.run(c_menu_item(TXT_PHP_BUILD_DRAFT, data=candidate))
+        self.source_build_menu.run(c_menu_item(TXT_PHP_BUILD_DRAFT, data=review.version))
         return onSelReturn()
 
 
@@ -565,7 +580,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose the PHP Manager review paths in the regular SysApps menu."""
 
-    _VERSION_: str = "0.6.2"
+    _VERSION_: str = "0.6.3"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -579,6 +594,7 @@ class menu(c_menu):
         self._templates_menu = TemplatesMenu()
         self._source_build_menu = _SourceBuildMenu()
         self._usage: tuple[InstallationUsage, ...] = ()
+        self._updates: tuple[_UpdateReview, ...] = ()
 
     def _refresh_inventory(self) -> None:
         print_processing_status(TXT_PHP_SCAN)
@@ -592,6 +608,24 @@ class menu(c_menu):
             self.inventory = None
             self._usage = ()
             self.inventory_error = f"inventory_failed:{exc.__class__.__name__}"
+        self._refresh_updates()
+
+    def _refresh_updates(self) -> None:
+        series = tuple(item.installation.series for item in self._usage if not item.installation.managed)
+        try:
+            apt = read_apt_series_batch(series)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            apt = {}
+        unknown = _UpdateReview(TXT_PHP_NOT_VERIFIED, None, (TXT_PHP_UPDATE_DATA_UNAVAILABLE,))
+        updates = []
+        for item in self._usage:
+            view = item.installation
+            try:
+                update = _cached_update(item, apt.get(view.series)) if view.managed or view.series in apt else unknown
+            except (OSError, ValueError, subprocess.SubprocessError):
+                update = unknown
+            updates.append(update)
+        self._updates = tuple(updates)
 
     def _request_refresh(self) -> None:
         self._refresh_requested = True
@@ -623,32 +657,48 @@ class menu(c_menu):
             self._refresh_requested = False
             self._refresh_inventory()
         self.title = self._title()
-        series_items = []
-        for usage in self._usage:
-            view = usage.installation
-            prefix = TXT_PHP_MANAGED if view.managed else "PHP"
-            choice = f"m{view.series}" if view.managed else view.series
-            series_items.append(c_menu_item(f"{prefix} {view.series}", choice, self._series_menu,
-                                            data=usage, atRight=", ".join(view.builds)))
-        self.menu = series_items + [
-            None,
+        self.menu = self._series_table() + [
             c_menu_item(TXT_PHP_CHECK_UPDATE, "u", self._check_updates, processingText=TXT_PHP_CHECK_APT),
             c_menu_item(TXT_PHP_TEMPLATES, "t", self._templates_menu),
             c_menu_item(TXT_PHP_BUILD_DRAFT, "b", self._source_build_menu),
             c_menu_item(TXT_PHP_DIAGNOSTICS, "d", self._diagnostics_menu, data=self),
         ]
 
+    def _series_table(self) -> list[c_menu_item | None]:
+        if not self._usage:
+            return []
+        headings = (TXT_PHP_TABLE_NAME, "FPM", "CLI", "CGI", TXT_PHP_VERSION,
+                    TXT_PHP_TABLE_STATUS, TXT_PHP_TABLE_TARGET)
+        records = []
+        for usage, update in zip(self._usage, self._updates, strict=True):
+            view = usage.installation
+            prefix = TXT_PHP_MANAGED if view.managed else "PHP"
+            counts = (usage.registration_counts.get(sapi) for sapi in SAPI_REGISTRATION_FIELDS)
+            records.append((
+                f"{prefix} {view.series}", *("?" if count is None else str(count) for count in counts),
+                ", ".join(view.builds) or "?", update.status, update.version or "—",
+            ))
+        widths = tuple(max(map(len, column)) for column in zip(headings, *records, strict=True))
+
+        def line(cells: tuple[str, ...]) -> str:
+            return " | ".join(cell.ljust(width) for cell, width in zip(cells, widths, strict=True)).rstrip()
+
+        series_items = []
+        for row, usage in zip(records, self._usage, strict=True):
+            view = usage.installation
+            choice = f"m{view.series}" if view.managed else view.series
+            series_items.append(c_menu_item(line(row), choice, self._series_menu, data=usage))
+        return [c_menu_item(text_color(line(headings), en_color.BRIGHT_CYAN)), *series_items,
+                c_menu_item(TXT_PHP_TABLE_LEGEND), None]
+
     def _check_updates(self, item: c_menu_item) -> onSelReturn:
+        self._refresh_updates()
         lines = [TXT_PHP_UPDATES_BY_SERIES, ""]
-        for usage in self._usage:
+        for usage, update in zip(self._usage, self._updates, strict=True):
             view = usage.installation
             origin = TXT_PHP_MANAGED if view.managed else TXT_PHP_APT_PACKAGES
             lines.append(f"PHP {view.series}  ({origin})")
-            try:
-                _, details = _cached_update(usage)
-            except (OSError, ValueError, subprocess.SubprocessError):
-                details = (TXT_PHP_UPDATE_DATA_UNAVAILABLE,)
-            lines.extend(f"  {detail}" for detail in details)
+            lines.extend(f"  {detail}" for detail in update.details)
         lines.extend(("", TXT_PHP_APT_SOURCE_NOTE, TXT_PHP_SAVE_BEFORE_MIGRATION))
         return self._show_text("\n".join(lines))
 

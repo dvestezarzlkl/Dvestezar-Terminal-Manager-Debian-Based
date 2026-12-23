@@ -27,13 +27,14 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.6.2")
+        self.assertEqual(php_menu.menu._VERSION_, "0.6.3")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
             "pools": [],
             "ispconfig": {"state": "confirmed-absent"},
-        }) as discover, patch.object(php_menu, "print_processing_status") as status:
+        }) as discover, patch.object(php_menu, "print_processing_status") as status, \
+                patch.object(php_menu, "read_apt_series_batch", return_value={}) as apt:
             instance = php_menu.menu()
             instance.onEnterMenu()
             instance.onShowMenu()
@@ -42,12 +43,14 @@ class PHPManagerMenuTests(unittest.TestCase):
             instance._ensure_inventory()
             discover.assert_called_once()
             status.assert_called_once()
+            apt.assert_called_once_with(("8.2",))
             instance.refresh_inventory(None)
             self.assertEqual(discover.call_count, 2)
         self.assertEqual(instance.inventory["ispconfig"]["state"], "confirmed-absent")
-        series, *actions = [item for item in instance.menu if item is not None]
-        self.assertEqual(series.label.strip(), "PHP 8.2")
-        self.assertEqual(series.atRight, "8.2.31")
+        series, *actions = [item for item in instance.menu if item is not None and item.choice]
+        self.assertEqual([cell.strip() for cell in series.label.split("|")], [
+            "PHP 8.2", "0", "0", "0", "8.2.31", php_menu.TXT_PHP_NOT_VERIFIED, "—",
+        ])
         series.onSelect._runSelItem = series
         series.onSelect.onEnterMenu()
         sections = {item.choice: item for item in series.onSelect.menu if item.choice}
@@ -86,6 +89,43 @@ class PHPManagerMenuTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["ispconfig"]["state"], "confirmed-absent")
         finally:
             path.unlink()
+
+    @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
+    def test_root_table_separates_apt_and_managed_and_shows_repository_candidate(self):
+        from libs.app.menus.app_45_php_manager import menu as pm
+        from libs.app.php_manager.apt_review import AptSeries
+        from libs.app.php_manager.installation_usage import InstallationUsage, InstallationView
+        from libs.app.php_manager.ispconfig_registration import RegistrationMatch
+
+        apt_view = InstallationView("8.2", ("8.2.30",), [], [], [])
+        managed_view = InstallationView("8.2", ("8.2.37",), [], [], [], managed=True)
+        registration = RegistrationMatch("unverified")
+        usages = (
+            InstallationUsage(apt_view, "confirmed-present", registration, None, {"fpm": 2, "cli": 0}),
+            InstallationUsage(managed_view, "confirmed-present", registration, None,
+                              {"fpm": 1, "cli": 1, "cgi": 0}),
+        )
+        snapshot = AptSeries("8.2", {"php8.2-fpm": "8.2.30-1"}, {"php8.2-fpm": "1:8.2.36-1"},
+                             frozenset({"php8.2-fpm"}))
+        with patch.object(pm, "discover_php", return_value={}), \
+                patch.object(pm, "read_installation_usage", return_value=usages), \
+                patch.object(pm, "read_apt_series_batch", return_value={"8.2": snapshot}), \
+                patch.object(pm, "detect_platform", return_value={
+                    "os_id": "ubuntu", "version_id": "24.04", "arch": "x86_64",
+                }), patch.object(pm, "print_processing_status"):
+            instance = pm.menu()
+            instance.onEnterMenu()
+            instance.onShowMenu()
+
+        header, apt, managed = instance.menu[:3]
+        self.assertEqual([cell.strip() for cell in header.label.split("|")[1:4]], ["FPM", "CLI", "CGI"])
+        self.assertEqual((apt.choice, managed.choice), ("8.2", "m8.2"))
+        self.assertEqual([cell.strip() for cell in apt.label.split("|")[1:]], [
+            "2", "0", "?", "8.2.30", pm.TXT_PHP_TABLE_UPDATE, "8.2.36",
+        ])
+        self.assertEqual([cell.strip() for cell in managed.label.split("|")[1:]], [
+            "1", "1", "0", "8.2.37", pm.TXT_PHP_TABLE_CURRENT, "—",
+        ])
 
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
     def test_sapi_usage_distinguishes_same_series_and_requires_matching_fields(self):

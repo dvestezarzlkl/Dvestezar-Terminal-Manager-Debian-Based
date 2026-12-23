@@ -16,6 +16,11 @@ _SERVER_ID = re.compile(r"""(?m)^\s*\$conf\[['"]server_id['"]\]\s*=\s*['"]?(\d{1
 _FIELDS = ("php_cli_binary", "php_fastcgi_binary", "php_fastcgi_ini_dir",
            "php_fpm_init_script", "php_fpm_ini_dir", "php_fpm_pool_dir", "php_fpm_socket_dir")
 _FPM_FIELDS = _FIELDS[3:]
+SAPI_REGISTRATION_FIELDS = {
+    "fpm": "php_fpm_init_script",
+    "cli": "php_cli_binary",
+    "cgi": "php_fastcgi_binary",
+}
 
 
 @dataclass(frozen=True)
@@ -105,6 +110,19 @@ def _unit(value: str) -> str:
     return name.removesuffix(".service") if re.fullmatch(r"[a-zA-Z0-9_.@-]+", name) else ""
 
 
+def _normalise_field(field: str, value: str) -> str:
+    return _unit(value) if field == "php_fpm_init_script" else _path(value)
+
+
+def _field_matches(record: Registration, field: str, expected: str) -> bool:
+    return _normalise_field(field, record.values.get(field, "")) == expected
+
+
+def sapi_registration_count(records: tuple[Registration, ...], field: str, expected: str) -> int:
+    """Count configured ISPConfig records referencing an observed SAPI endpoint."""
+    return len({row.record_id for row in records if _field_matches(row, field, expected)})
+
+
 def field_values(binaries: list[dict], services: list[dict], pools: list[dict]) -> dict[str, str]:
     """Suggest only unambiguous fields proven by local observations."""
     by_sapi = {
@@ -163,9 +181,8 @@ def match_registration(values: dict[str, str], records: tuple[Registration, ...]
         return RegistrationMatch("unverified")
     candidates = [
         row for row in records
-        if (expected_unit and _unit(row.values["php_fpm_init_script"]) == expected_unit)
-        or (cli and _path(row.values["php_cli_binary"]) == cli)
-        or (cgi and _path(row.values["php_fastcgi_binary"]) == cgi)
+        if any(values.get(field) and _field_matches(row, field, values[field])
+               for field in SAPI_REGISTRATION_FIELDS.values())
     ]
     if not candidates:
         return RegistrationMatch("not_registered", checked_fields=frozenset(values))
@@ -178,9 +195,7 @@ def match_registration(values: dict[str, str], records: tuple[Registration, ...]
     if any(field not in values for field in required):
         return RegistrationMatch("unverified", row, f"Record #{row.record_id}, fields not verified")
     for field, expected in values.items():
-        actual = row.values[field]
-        normalised = _unit(actual) if field == "php_fpm_init_script" else _path(actual)
-        if normalised != expected:
+        if not _field_matches(row, field, expected):
             return RegistrationMatch("unverified", row, f"Record #{row.record_id}, values differ")
     return RegistrationMatch("registered", row, checked_fields=frozenset(values))
 

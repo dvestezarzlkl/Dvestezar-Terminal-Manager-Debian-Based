@@ -2,11 +2,26 @@ import unittest
 from unittest.mock import patch
 
 from libs.app.php_manager.apt_review import (
-    AptSeries, apply_reviewed_transaction, read_apt_series, review_module_changes, review_upgrade, update_summary,
+    AptSeries, apply_reviewed_transaction, read_apt_series, read_apt_series_batch,
+    review_module_changes, review_upgrade, update_summary,
 )
 
 
 class AptReviewTests(unittest.TestCase):
+    def test_batch_reads_cache_once_and_keeps_each_series_separate(self):
+        with patch("libs.app.php_manager.apt_review._run", side_effect=[
+            "php8.2-cli\tii \t8.2.30\nphp8.3-fpm\tii \t8.3.30\nphp8.20\tii \t8.20.1\n",
+            "php8.2-cli:\n  Candidate: 8.2.36\nphp8.3-fpm:\n  Candidate: 8.3.30\n",
+            " php8.2-cli | 8.2.36 | repo\n",
+        ]) as apt:
+            snapshots = read_apt_series_batch(("8.2", "8.3"))
+        self.assertEqual(apt.call_count, 3)
+        self.assertEqual(snapshots["8.2"].installed, {"php8.2-cli": "8.2.30"})
+        self.assertEqual(snapshots["8.2"].repositories, {"php8.2-cli"})
+        self.assertEqual(snapshots["8.3"].installed, {"php8.3-fpm": "8.3.30"})
+        self.assertEqual(snapshots["8.3"].candidates, {"php8.3-fpm": "8.3.30"})
+        self.assertEqual(snapshots["8.3"].repositories, set())
+
     def test_xdebug_can_be_selected_as_a_versioned_extension(self) -> None:
         state = AptSeries("7.0", {}, {"php7.0-xdebug": "2.7.2"}, frozenset({"php7.0-xdebug"}))
         with patch("libs.app.php_manager.apt_review._run", return_value="Inst php7.0-xdebug (2.7.2 repo)\n"):

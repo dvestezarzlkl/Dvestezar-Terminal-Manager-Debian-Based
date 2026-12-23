@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.18-rc.5
+
+- Hlavní tabulka PHP Manageru uvádí počty registrací ISPConfigu pro FPM, CLI a CGI, přesnou nainstalovanou verzi a stav aktualizace s dostupným cílem z místní mezipaměti APT nebo profilu vlastního buildu. Balíčkové a vlastní instalace mají samostatné řádky (#3552, #3557).
+
 ## v2.26.18-rc.4
 
 - PHP Manager ukazuje přímo u CLI, CGI a FPM doloženou vazbu na registraci ISPConfig. U FPM uvádí zvlášť weby ISPConfigu a vhosty Apache, u CLI ponechává neznámý počet úloh neověřený (#3552, #3557).

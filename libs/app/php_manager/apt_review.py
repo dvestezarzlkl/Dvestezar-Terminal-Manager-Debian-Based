@@ -62,22 +62,40 @@ def _run(*args: str, ok: tuple[int, ...] = (0,)) -> str:
 
 
 def read_apt_series(series: str) -> AptSeries:
-    """Read installed packages and candidates from the existing package cache."""
-    if not _SERIES.fullmatch(series):
+    """Read one series with candidates for both installed and selectable packages."""
+    return read_apt_series_batch((series,), include_extensions=True)[series]
+
+
+def read_apt_series_batch(
+    series: tuple[str, ...], *, include_extensions: bool = False,
+) -> dict[str, AptSeries]:
+    """Read installed package status and repository candidates in one cache pass."""
+    if not series:
+        return {}
+    if any(not _SERIES.fullmatch(version) for version in series):
         raise ValueError("Invalid PHP series")
-    metapackage = f"php{series}"
-    prefix = f"{metapackage}-"
-    installed: dict[str, str] = {}
+    packages: dict[str, dict[str, str]] = {f"php{version}": {} for version in series}
+    patterns = tuple(pattern for name in packages for pattern in (name, f"{name}-*"))
     for line in _run("/usr/bin/dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\t${Version}\n",
-                     metapackage, f"{prefix}*", ok=(0, 1)).splitlines():
+                     *patterns, ok=(0, 1)).splitlines():
         name, sep, values = line.partition("\t")
         status, _, version = values.partition("\t")
-        if (sep and (name == metapackage or name.startswith(prefix))
+        metapackage = name.partition("-")[0]
+        if (sep and metapackage in packages
                 and _PACKAGE.fullmatch(name) and status.startswith("ii") and _VERSION.fullmatch(version)):
-            installed[name] = version
-    names = tuple(sorted(set(installed) | {f"{prefix}{suffix}" for suffix in (*EXTENSIONS, "cli", "common", "fpm", "cgi")}))
-    candidates, repositories = _repository_candidates(names)
-    return AptSeries(series, installed, candidates, repositories)
+            packages[metapackage][name] = version
+    extensions = (*EXTENSIONS, "cli", "common", "fpm", "cgi") if include_extensions else ()
+    requested = {name: installed.keys() | {f"{name}-{suffix}" for suffix in extensions}
+                 for name, installed in packages.items()}
+    candidates, repositories = _repository_candidates(tuple(sorted(set().union(*requested.values()))))
+    result = {}
+    for version in series:
+        name = f"php{version}"
+        keys = requested[name]
+        result[version] = AptSeries(version, packages[name],
+                                    {key: candidates[key] for key in keys & candidates.keys()},
+                                    frozenset(keys & repositories))
+    return result
 
 
 def _repository_candidates(names: tuple[str, ...]) -> tuple[dict[str, str], frozenset[str]]:
