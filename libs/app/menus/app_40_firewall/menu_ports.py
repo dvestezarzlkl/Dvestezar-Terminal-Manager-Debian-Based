@@ -12,6 +12,8 @@ from libs.JBLibs.c_menu import (
     onSelReturn,
 )
 from libs.JBLibs.input import confirm, select_check, select_item
+from libs.JBLibs.table import TableField, render_table_rows
+from libs.JBLibs.term import en_color, text_color
 from libs.app.network_lists import NetworkListError, normalize_name
 from libs.app.port_lists import (
     DEFAULT_PATH,
@@ -58,14 +60,17 @@ class PortListCatalogMenu(c_menu):
         self.menu = [
             c_menu_item(TXT_FW_PORT_LIST_ADD, "a", self.add_list),
         ]
-        for index, name in enumerate(sorted(self.catalog.lists), 1):
-            values = ",".join(self.catalog.lists[name])
-            self.menu.append(c_menu_item(
-                f"{name}: {values}",
-                str(index),
-                self.list_action,
-                data=name,
-            ))
+        names = sorted(self.catalog.lists)
+        if names:
+            fields = {
+                "group": TableField(TXT_FW_TABLE_PORT_GROUP, max_width=32),
+                "ports": TableField(TXT_FW_TABLE_PORTS, max_width=56),
+            }
+            data = [(name, ",".join(self.catalog.lists[name])) for name in names]
+            heading, *rows = render_table_rows(data, fields).rows
+            self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+            for index, (name, row) in enumerate(zip(names, rows, strict=True), 1):
+                self.menu.append(c_menu_item(row, str(index), self.list_action, data=name))
 
     def _save(self, catalog: PortLists) -> onSelReturn:
         try:

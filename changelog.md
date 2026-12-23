@@ -3,6 +3,7 @@
 ## v2.26.18-rc.15
 
 - SFTP Manager 1.3.12 používá tabulky JBLibs pro účty, mountpointy a klíče. Číselné volby předávají původní záznamy (#3557).
+- Firewall Manager 0.16.5 používá tabulky JBLibs pro standardní pravidla a katalog vlastních skupin portů. Volby pravidel zachovávají pořadí a stabilní ID (#3557).
 
 ## v2.26.18-rc.14
 

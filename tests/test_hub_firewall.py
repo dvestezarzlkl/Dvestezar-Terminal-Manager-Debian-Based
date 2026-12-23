@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 from libs.app.hub.models import HubContext
 from libs.app.network_lists import NetworkLists
-from libs.app.menus.app_40_firewall import hub_provider
+from libs.app.port_lists import PortLists
+from libs.app.menus.app_40_firewall import hub_provider, menu_ports, menu_rules
 from libs.app.menus.app_40_firewall import menu as firewall_menu
 from libs.app.menus.app_40_firewall.compiler import build_candidate, compile_firewall
 from libs.app.menus.app_40_firewall.config import (
@@ -111,10 +112,52 @@ class HubFirewallCollectorTests(unittest.TestCase):
         self.assertTrue(result.detected)
         self.assertEqual(result.status, "unknown")
 
+    def test_rule_table_preserves_order_and_rule_ids_when_names_are_shortened(self):
+        name = "long-rule-name-" * 4
+        first = FirewallRule(
+            "b" * 32, "standard", enabled=False, name=name + "one",
+            source_lists=("office",), protocol="tcp", dst_ports="443",
+        )
+        ban = FirewallRule("c" * 32, "vpn_ban", name="VPN ban")
+        second = FirewallRule("a" * 32, "standard", name=name + "two")
+        screen = menu_rules.FirewallRulesMenu()
+        with patch.object(
+            menu_rules, "load_config", return_value=FirewallConfig(rules=(first, ban, second)),
+        ):
+            screen.onShowMenu()
+
+        numbered = [item for item in screen.menu if item and item.choice.isdigit()]
+        self.assertEqual([(item.choice, item.data) for item in numbered], [
+            ("1", first.rule_id), ("2", second.rule_id),
+        ])
+        self.assertIn("…", numbered[0].label)
+        self.assertIn(menu_rules.TXT_FW_EDITOR_DISABLED, numbered[0].label)
+        self.assertIn("@office", numbered[0].label)
+        self.assertIn("[443]", numbered[0].label)
+        self.assertEqual(numbered[1].onSelect, screen.rule_action)
+        self.assertIn("v", [item.choice for item in screen.menu if item])
+
+    def test_port_table_preserves_sorted_group_choices(self):
+        prefix = "long-port-group-" * 3
+        first, second = prefix + "a", prefix + "b"
+        catalog = PortLists({second: ("8080", "8443"), first: ("443",)})
+        screen = menu_ports.PortListCatalogMenu()
+        with patch.object(menu_ports, "load_port_lists", return_value=catalog):
+            screen.onShowMenu()
+
+        numbered = [item for item in screen.menu if item and item.choice.isdigit()]
+        self.assertEqual([(item.choice, item.data) for item in numbered], [
+            ("1", first), ("2", second),
+        ])
+        self.assertIn("…", numbered[0].label)
+        self.assertIn("8080,8443", numbered[1].label)
+        self.assertEqual(numbered[1].onSelect, screen.list_action)
+        self.assertIn("a", [item.choice for item in screen.menu if item])
+
     def test_active_menu_prioritizes_edit_and_explicit_guarded_runtime_actions(self):
         self.assertEqual(firewall_menu._HUB_PROVIDER_KEY_, "ufw")
         self.assertTrue(callable(firewall_menu.hub_collect))
-        self.assertEqual(firewall_menu.menu._VERSION_, "0.16.4")
+        self.assertEqual(firewall_menu.menu._VERSION_, "0.16.5")
         screen = firewall_menu.menu()
         with patch.object(
             firewall_menu,
@@ -241,7 +284,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
             ctx.fnPrefix = kwargs["fnPrefix"]
             header_rows = list(kwargs["header"](ctx))
             self.assertIn(
-                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.16.4"), "c"),
+                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.16.5"), "c"),
                 header_rows,
             )
             self.assertIn(

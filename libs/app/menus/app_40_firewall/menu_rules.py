@@ -15,6 +15,7 @@ from libs.JBLibs.c_menu import (
     onSelReturn,
 )
 from libs.JBLibs.input import confirm, select_check, select_item
+from libs.JBLibs.table import TableField, render_table_rows
 from libs.JBLibs.term import en_color, text_color
 from libs.app.network_lists import NetworkListError, load as load_network_lists
 
@@ -75,30 +76,23 @@ def _port_label(direct: str, refs: tuple[str, ...]) -> str:
     return ", ".join(values) or "*"
 
 
-def _rule_label(rule: FirewallRule, cfg: FirewallConfig) -> str:
-    state = TXT_FW_EDITOR_ENABLED if rule.enabled else TXT_FW_EDITOR_DISABLED
+def _rule_row(rule: FirewallRule, vpn_names: dict[str, str]) -> dict[str, str]:
     source = _source_label(rule)
-    destination = _destination_label(rule)
-    ports = ""
     if rule.src_ports or rule.source_port_lists:
-        ports += f" src:{_port_label(rule.src_ports, rule.source_port_lists)}"
+        source += f" [{_port_label(rule.src_ports, rule.source_port_lists)}]"
+    destination = _destination_label(rule)
     if rule.dst_ports or rule.destination_port_lists:
-        ports += f" dst:{_port_label(rule.dst_ports, rule.destination_port_lists)}"
-    vpn = ""
-    if rule.vpn_server_id:
-        server = next(
-            (
-                item for item in cfg.vpn_servers
-                if item.server_id == rule.vpn_server_id
-            ),
-            None,
-        )
-        vpn = f" [VPN:{server.name}]" if server is not None else " [VPN:?]"
-    return (
-        f"[{state}] {rule.name or 'rule'}: "
-        f"{color_action(rule.action)} {color_direction(rule.direction)} "
-        f"{color_protocol(rule.protocol)} {source} -> {destination}{ports}{vpn}"
-    )
+        destination += f" [{_port_label(rule.dst_ports, rule.destination_port_lists)}]"
+    return {
+        "state": TXT_FW_EDITOR_ENABLED if rule.enabled else TXT_FW_EDITOR_DISABLED,
+        "name": rule.name or TXT_FW_TABLE_RULE,
+        "action": color_action(rule.action),
+        "direction": color_direction(rule.direction),
+        "protocol": color_protocol(rule.protocol),
+        "source": source,
+        "destination": destination,
+        "vpn": vpn_names.get(rule.vpn_server_id, "?") if rule.vpn_server_id else "-",
+    }
 
 
 def _rule_context(rule: FirewallRule) -> dict[str, str]:
@@ -649,13 +643,23 @@ class FirewallRulesMenu(c_menu):
                 self.add_rule,
             ),
         ]
-        for idx, rule in enumerate(standard_rules, 1):
-            self.menu.append(c_menu_item(
-                _rule_label(rule, cfg),
-                str(idx),
-                self.rule_action,
-                data=rule.rule_id,
-            ))
+        if standard_rules:
+            vpn_names = {server.server_id: server.name for server in cfg.vpn_servers}
+            fields = {
+                "state": TableField(TXT_FW_TABLE_STATE),
+                "name": TableField(TXT_FW_TABLE_RULE, max_width=16),
+                "action": TableField(TXT_FW_TABLE_ACTION),
+                "direction": TableField(TXT_FW_TABLE_DIRECTION),
+                "protocol": TableField(TXT_FW_TABLE_PROTOCOL),
+                "source": TableField(TXT_FW_TABLE_SOURCE, max_width=17),
+                "destination": TableField(TXT_FW_TABLE_DESTINATION, max_width=17),
+                "vpn": TableField(TXT_FW_TABLE_VPN, max_width=10),
+            }
+            data = [_rule_row(rule, vpn_names) for rule in standard_rules]
+            heading, *rows = render_table_rows(data, fields).rows
+            self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+            for idx, (rule, row) in enumerate(zip(standard_rules, rows, strict=True), 1):
+                self.menu.append(c_menu_item(row, str(idx), self.rule_action, data=rule.rule_id))
 
         self.menu.extend([
             c_menu_title_label(TXT_FW_VPN_BAN_SECTION),
