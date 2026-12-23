@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.18-rc.14
+
+- SSH Manager 1.5.12 provede výslovné Apply politiky běžného účtu bez dalších dotazů. Ověření sshd a obnova při chybě jsou součástí operace. Změny správcovských účtů a účtů s neověřenými právy vyžadují potvrzení z nové SSH relace (#3557).
+
 ## v2.26.18-rc.13
 
 - SSH Manager 1.5.11 dovolí před Apply zadat cestu ke klíči ve Windows. JBLibs 1.2.75 ji přidá do potvrzovacího příkazu pro PowerShell pomocí `-i` a `IdentitiesOnly=yes` (#3557).

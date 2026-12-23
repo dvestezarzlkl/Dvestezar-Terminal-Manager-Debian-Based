@@ -46,6 +46,17 @@ class UserAccessPolicyTests(unittest.TestCase):
             backups=root / "backups",
         )
 
+    def test_local_apply_requires_ack_unless_account_is_confirmed_unprivileged(self):
+        for uid, sudo, expected in ((1000, False, False), (1000, True, True), (1000, None, True), (0, False, True)):
+            with (
+                self.subTest(uid=uid, sudo=sudo),
+                patch.object(uap.pwd, "getpwnam", return_value=SimpleNamespace(pw_uid=uid)),
+                patch.object(uap, "effective_sudo", return_value=sudo),
+            ):
+                self.assertEqual(uap.requires_ack_for_local_apply("alice"), expected)
+        with patch.object(uap.pwd, "getpwnam", side_effect=KeyError("alice")):
+            self.assertTrue(uap.requires_ack_for_local_apply("alice"))
+
     def test_legacy_sources_migrate_to_password_cidr_key_any(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = self._paths(Path(tmp))
@@ -616,6 +627,40 @@ class UserAccessPolicyTests(unittest.TestCase):
                 reload.assert_not_called()
             self.assertEqual(paths.sshd_main.read_text(encoding="utf-8"), original)
 
+    def test_direct_apply_restores_previous_configuration_after_failed_verification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._paths(Path(tmp))
+            paths.sshd_main.parent.mkdir(parents=True)
+            original = "Port 22\nPasswordAuthentication yes\n"
+            paths.sshd_main.write_text(original, encoding="utf-8")
+            policy = uap.UserAccessPolicy(
+                password=uap.AccessAxisPolicy(uap.MODE_OFF),
+                public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+            )
+            reloads: list[str] = []
+
+            def reload_config(*, runner):
+                reloads.append(paths.sshd_main.read_text(encoding="utf-8"))
+
+            with (
+                patch.object(uap.pwd, "getpwnam", return_value=self._user()),
+                patch.object(uap, "totp_user_enabled", return_value=False),
+                patch.object(uap, "authorized_key_count", return_value=1),
+                patch.object(uap, "_reload_sshd", side_effect=reload_config),
+                patch.object(uap, "_arm_guarded_rollback") as arm,
+                patch.object(
+                    uap, "validate_effective",
+                    side_effect=uap.UserAccessPolicyError("Verification failed after reload"),
+                ),
+            ):
+                with self.assertRaisesRegex(uap.UserAccessPolicyError, "Verification failed after reload"):
+                    uap.apply_policy("alice", policy, paths=paths, runner=self._legacy_runner)
+                arm.assert_not_called()
+            self.assertEqual(len(reloads), 2)
+            self.assertIn("BEGIN SysApps managed SSHD", reloads[0])
+            self.assertEqual(reloads[1], original)
+            self.assertEqual(paths.sshd_main.read_text(encoding="utf-8"), original)
+
     def test_dropin_backend_uses_modular_file_and_cleans_legacy_v1(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = self._paths(Path(tmp))
@@ -674,6 +719,29 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
         )
         return screen
 
+    def test_apply_for_ordinary_account_has_no_prompts_or_ack(self):
+        screen = self._screen()
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(uap.MODE_OFF),
+            public_key=uap.AccessAxisPolicy(uap.MODE_CIDR, sources=("192.0.2.0/24",)),
+        )
+        with (
+            patch.object(screen, "_managed_guard", return_value=None),
+            patch.object(uap_menu, "load_policy", return_value=policy),
+            patch.object(uap_menu, "validate_desired", return_value=policy),
+            patch.object(uap_menu, "requires_ack_for_local_apply", return_value=False),
+            patch.object(uap_menu, "get_input") as key_input,
+            patch.object(uap_menu, "confirm") as confirm,
+            patch.object(uap_menu, "wait_user_access_ack") as wait_ack,
+            patch.object(uap_menu, "apply_policy", return_value=uap.ApplyResult("APPLIED", backend="dropin")) as backend,
+        ):
+            result = screen.apply(None)
+        self.assertIsNotNone(result.ok)
+        key_input.assert_not_called()
+        confirm.assert_not_called()
+        wait_ack.assert_not_called()
+        backend.assert_called_once_with("alice", policy, acknowledge=None)
+
     def test_apply_shows_complete_fresh_ssh_command_for_selected_user(self):
         screen = self._screen()
         policy = uap.UserAccessPolicy(
@@ -710,6 +778,7 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
                 patch.object(screen, "_managed_guard", return_value=None),
                 patch.object(uap_menu, "load_policy", return_value=policy),
                 patch.object(uap_menu, "validate_desired", return_value=policy),
+                patch.object(uap_menu, "requires_ack_for_local_apply", return_value=True),
                 patch.object(uap_menu, "totp_user_enabled", return_value=False),
                 patch.object(uap_menu, "get_input", side_effect=enter_identity),
                 patch.object(uap_menu, "confirm", side_effect=confirm_policy),
@@ -744,6 +813,7 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
                 patch.object(screen, "_managed_guard", return_value=None),
                 patch.object(uap_menu, "load_policy", return_value=policy),
                 patch.object(uap_menu, "validate_desired", return_value=policy),
+                patch.object(uap_menu, "requires_ack_for_local_apply", return_value=True),
                 patch.object(uap_menu, "get_input", return_value=path),
                 patch.object(uap_menu, "confirm") as confirm,
                 patch.object(uap_menu, "apply_policy") as apply_policy,
@@ -762,6 +832,7 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
             patch.object(screen, "_managed_guard", return_value=None),
             patch.object(uap_menu, "load_policy", return_value=policy),
             patch.object(uap_menu, "validate_desired", return_value=policy),
+            patch.object(uap_menu, "requires_ack_for_local_apply", return_value=True),
             patch.object(uap_menu, "get_input") as key_input,
             patch.object(uap_menu, "confirm", return_value=False) as confirm,
         ):

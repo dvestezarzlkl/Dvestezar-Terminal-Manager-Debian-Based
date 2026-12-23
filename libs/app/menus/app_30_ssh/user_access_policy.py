@@ -25,7 +25,7 @@ from typing import Callable, Mapping
 from uuid import uuid4
 
 from libs.JBLibs import sshd_config as sshd_cfg
-from libs.JBLibs.ssh_security import authorized_key_count, password_state, totp_state
+from libs.JBLibs.ssh_security import authorized_key_count, effective_sudo, password_state, totp_state
 from libs.JBLibs.session_ack import clear_pending_ack, create_pending_ack
 from libs.JBLibs.systemUserManager import sshMng
 from libs.app.network_lists import (
@@ -107,6 +107,15 @@ def _validate_username(username: str) -> str:
     except KeyError as exc:
         raise UserAccessPolicyError(f"System user does not exist: {name}") from exc
     return name
+
+
+def requires_ack_for_local_apply(username: str) -> bool:
+    """Keep fresh-session confirmation for privileged or unverified targets."""
+    try:
+        account = pwd.getpwnam(username)
+    except (KeyError, OSError):
+        return True
+    return account.pw_uid == 0 or effective_sudo(username) is not False
 
 
 def _shared_paths(paths: UserAccessPolicyPaths) -> sshd_cfg.SshdConfigPaths:

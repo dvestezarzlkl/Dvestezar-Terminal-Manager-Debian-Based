@@ -47,6 +47,7 @@ from .user_access_policy import (
     MODE_INHERIT,
     MODE_OFF,
     AccessAxisPolicy,
+    Acknowledge,
     UserAccessPolicy,
     UserAccessPolicyError,
     UserAccessPolicyPaths,
@@ -55,6 +56,7 @@ from .user_access_policy import (
     candidate_config,
     live_status,
     load_policy,
+    requires_ack_for_local_apply,
     resolve_axis_sources,
     save_policy,
     validate_desired,
@@ -618,42 +620,35 @@ class menu_user_access_policy(ssh_menu):
         username = self._user()
         try:
             policy = validate_desired(username, load_policy(username))
-            identity_file = None
-            if policy.public_key.mode != MODE_OFF:
-                value = get_input(
-                    TXT_USER_ACCESS_ACK_IDENTITY_FILE,
-                    accept_empty=True,
-                    titleNote=TXT_USER_ACCESS_ACK_IDENTITY_NOTE,
-                )
-                if value is None:
-                    return None
-                try:
-                    identity_file = normalize_ssh_ack_identity_file(value)
-                except SessionAckError:
-                    return TXT_USER_ACCESS_ACK_IDENTITY_INVALID
+            acknowledge: Acknowledge | None = None
+            if requires_ack_for_local_apply(username):
+                identity_file = None
+                if policy.public_key.mode != MODE_OFF:
+                    value = get_input(
+                        TXT_USER_ACCESS_ACK_IDENTITY_FILE,
+                        accept_empty=True,
+                        titleNote=TXT_USER_ACCESS_ACK_IDENTITY_NOTE,
+                    )
+                    if value is None:
+                        return None
+                    try:
+                        identity_file = normalize_ssh_ack_identity_file(value)
+                    except SessionAckError:
+                        return TXT_USER_ACCESS_ACK_IDENTITY_INVALID
 
-            if not confirm(
-                TXT_USER_ACCESS_APPLY_CONFIRM.format(
+                if not confirm(TXT_USER_ACCESS_APPLY_CONFIRM.format(
                     user=username,
-                    password=access_mode_label(
-                        policy.password.mode
-                    ),
-                    key=access_mode_label(
-                        policy.public_key.mode
-                    ),
+                    password=access_mode_label(policy.password.mode),
+                    key=access_mode_label(policy.public_key.mode),
+                )):
+                    return None
+
+                acknowledge = lambda token, expires_at: wait_user_access_ack(
+                    username, token, expires_at, policy=policy, identity_file=identity_file,
                 )
-            ):
-                return None
 
             with runtime_operation("ssh.user-access.apply"):
-                result = apply_policy(
-                    username,
-                    policy,
-                    acknowledge=lambda token, expires_at: wait_user_access_ack(
-                        username, token, expires_at, policy=policy,
-                        identity_file=identity_file,
-                    ),
-                )
+                result = apply_policy(username, policy, acknowledge=acknowledge)
 
             if result.status == "NO_CHANGE":
                 return onSelReturn().okRet(
