@@ -28,8 +28,8 @@ class SourceBuildProfile:
         return {name: TemplateAvailability.NOT_IN_BUILD_PROFILE for name in EXTENSIONS if name not in self.extensions}
 
 
-def source_build_profiles() -> tuple[SourceBuildProfile, ...]:
-    """Read the exact source pins used by the build pipeline."""
+def source_build_profiles(*, include_previous: bool = False) -> tuple[SourceBuildProfile, ...]:
+    """Keep earlier patch profiles for rollback checks, out of the new-build picker."""
     path = Path(__file__).with_name("build_profiles.tsv")
     profiles = []
     versions = set()
@@ -43,4 +43,11 @@ def source_build_profiles() -> tuple[SourceBuildProfile, ...]:
             raise ValueError("Invalid pinned PHP source build profile")
         versions.add(version)
         profiles.append(SourceBuildProfile(version, digest, apcu, apcu_digest, extensions))
-    return tuple(profiles)
+    if include_previous:
+        return tuple(profiles)
+    latest: dict[str, SourceBuildProfile] = {}
+    for profile in profiles:
+        series, patch = profile.version.rsplit(".", 1)
+        if series not in latest or int(patch) > int(latest[series].version.rsplit(".", 1)[1]):
+            latest[series] = profile
+    return tuple(latest.values())

@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 
 if [[ $# -lt 1 || $# -gt 2 || ! -d "$1" || $EUID == 0 ]]; then
-    echo "Usage (unprivileged): bash build_php82.sh EXISTING_OUTPUT_DIRECTORY [8.2.37|8.6.1]" >&2
+    echo "Usage (unprivileged): bash build_php82.sh EXISTING_OUTPUT_DIRECTORY [pinned PHP version]" >&2
     exit 2
 fi
 
@@ -21,10 +21,13 @@ if [[ ! "$digest" =~ ^[0-9a-f]{64}$ || ! "$apcu_version" =~ ^[0-9]+\.[0-9]+\.[0-
     exit 2
 fi
 opcache=()
+prefix="/opt/phpsys/php-${version}"
 if [[ "$version" == 8.2.* ]]; then
     opcache=(--enable-opcache)
+    # Existing ISPConfig registrations, extension_dir and php.ini use this ABI prefix.
+    # Keep it stable for the entire 8.2 line, including the upgrade test baseline.
+    prefix="/opt/phpsys/php-8.2.37"
 fi
-prefix="/opt/phpsys/php-${version}"
 base_dir="$(realpath -- "$1")"
 work_dir="$(mktemp -d -- "$base_dir/phpsys-${version}.XXXXXXXX")"
 archive="php-${version}.tar.xz"
@@ -83,6 +86,6 @@ fi
 echo "PHP $version FPM configuration test passed"
 
 artifact="$work_dir/php-${version}-cli-fpm.tar.gz"
-tar -czf "$artifact" -C "$stage" "opt/phpsys/php-$version"
+tar -czf "$artifact" -C "$stage" "${prefix#/}"
 sha256sum "$artifact"
 printf 'Artifact: %s\n' "$artifact"

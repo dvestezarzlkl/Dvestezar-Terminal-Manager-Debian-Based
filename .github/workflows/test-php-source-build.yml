@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.2.37', '8.6.1']
+        php: ['8.2.37', '8.2.36', '8.6.1']
     env:
       PHP_BUILD_VERSION: ${{ matrix.php }}
     steps:
@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.2.37', '8.6.1']
+        php: ['8.2.37', '8.2.36', '8.6.1']
     env:
       PHP_BUILD_VERSION: ${{ matrix.php }}
     steps:

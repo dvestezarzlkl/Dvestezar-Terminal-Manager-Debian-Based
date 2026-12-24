@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- CI sestavuje i PHP 8.2.36 pro ověření přechodu na 8.2.37. Všechny sestavy řady 8.2 zachovávají cestu k nastavení a poolům. Pro nový build nabízí menu nejvyšší připnutou verzi v každé řadě (#3556).
+
 ## v2.26.18-rc.19
 
 - PHP Manager 0.7.0 umí aktualizovat vlastní PHP 8.2.37 mezi ověřenými sestaveními, včetně původní instalace s pevnými cestami. Před potvrzením vypíše obě identity, rozšíření a dopad na weby. Kandidáta ověří včetně samostatného FPM socketu.
