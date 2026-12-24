@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.18-rc.17
+
+- PHP Manager 0.6.8 přidává první vlastní PHP 8.2.37 z ověřeného artefaktu pro Ubuntu 20.04 nebo 24.04 x86-64. Před instalací zobrazí plán, po potvrzení ověří CLI, FPM a vlastní socket a zapíše příjemku pro inventuru (#3556).
+
 ## v2.26.18-rc.16
 
 - SFTP Manager 1.3.13 používá tabulky JBLibs pro katalog šablon, jejich mountpointy i přiřazení (#3557).

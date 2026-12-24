@@ -34,14 +34,19 @@ class VerifiedFpm:
 
     def validate_config(self) -> bool:
         """Test the exact FPM and optional ini paths without starting a service."""
-        command = [str(self.binary), "-t", "--fpm-config", str(self.config)]
-        if self.ini is not None:
-            command.extend(("-c", str(self.ini)))
-        result = subprocess.run(
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            env={"PATH": os.defpath, "LC_ALL": "C"}, timeout=12, check=False,
-        )
-        return result.returncode == 0
+        return validate_fpm_config(self.binary, self.config, self.ini)
+
+
+def validate_fpm_config(binary: Path, config: Path, ini: Path | None = None) -> bool:
+    """Test FPM configuration for both staged and installed runtimes."""
+    command = [str(binary), "-t", "--fpm-config", str(config)]
+    if ini is not None:
+        command.extend(("-c", str(ini)))
+    result = subprocess.run(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env={"PATH": os.defpath, "LC_ALL": "C"}, timeout=12, check=False,
+    )
+    return result.returncode == 0
 
 
 def _execution_config(
@@ -90,7 +95,7 @@ def verify_fpm(view: InstallationView, unit: str) -> VerifiedFpm | None:
         binary = build.prefix / "sbin/php-fpm"
         config = build.prefix / "etc/php-fpm.conf"
         ini = build.prefix / "etc/php.ini"
-        unitfiles = (Path("/etc/systemd/system") / unit,)
+        unitfiles = (build.unit_file,)
         origin = "managed"
     else:
         package = f"php{view.series}-fpm"

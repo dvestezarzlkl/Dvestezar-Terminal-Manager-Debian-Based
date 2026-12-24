@@ -146,8 +146,33 @@ FPM versions, APCu and the FPM configuration. Run
 `bash libs/app/php_manager/build_php82.sh OUTPUT_DIRECTORY 8.6.1` as an
 unprivileged user on a matching build host with the workflow dependencies.
 
-The archive is staged output for review. Deployment on a target requires
-checking OS/architecture and shared libraries, choosing a distinct FPM unit,
-configuring a site-appropriate pool and socket, and verifying the resulting
-runtime before adding it in ISPConfig. The build itself makes no systemd or
-ISPConfig changes.
+### First managed PHP 8.2 install
+
+On Ubuntu 20.04 or 24.04 x86-64, download the matching PHP 8.2.37
+CLI/FPM artifact from [verified build 51057560357](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51057560357)
+and unpack the outer GitHub ZIP. In **PHP Manager → Add managed PHP 8.2**,
+enter the absolute host path to the inner `php-8.2.37-cli-fpm.tar.gz`.
+The menu matches the OS and architecture and verifies the archive against the
+pinned SHA-256 before preview and again during installation. The compiler and
+runtime dependencies belong to separate stages. The runtime checks detect an
+incompatible or incomplete set of libraries on the target. For a missing
+library, the install reports its linker name before it creates the PHP
+prefix or unit. Supply the runtime package from the host distribution.
+
+The confirmation shows the version, extensions, prefix, FPM unit and socket.
+Apply installs under `/opt/phpsys/php-8.2.37`, starts and enables
+`phpsys-php82-fpm.service`, and verifies its private socket
+`/run/phpsys-php82/www.sock`. A successful install creates a root-owned
+receipt in `/etc/jb_sys_apps/php-builds/8.2.json` with both binary hashes
+and the archive's provenance. The inventory then shows a managed PHP 8.2
+row with CLI and FPM. Pre-existing managed paths block first install.
+A failed install attempts to remove its own files and unit and reports
+an incomplete cleanup if it cannot verify that outcome.
+
+Use **Packages and extensions** in an installed package series for APT.
+**Source build draft** reviews required and included extensions for a pinned
+profile. The build script above uses `make` and stages the archive on a build
+host. First install accepts the reviewed CI artifact and carries its exact
+platform, digest and source commit into the installation receipt.
+ISPConfig registration, site assignment and managed build replacement have
+their own workflows.

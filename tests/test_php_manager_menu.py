@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 class PHPManagerMenuTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
-    def test_menu_contract_is_discoverable_and_read_only(self):
+    def test_menu_contract_is_discoverable_on_standalone_host(self):
         menu_path = Path(__file__).parents[1] / "libs" / "app" / "menus" / "app_45_php_manager" / "menu.py"
         tree = ast.parse(menu_path.read_text(encoding="utf-8"))
         module_names = set()
@@ -28,7 +28,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.6.7")
+        self.assertEqual(php_menu.menu._VERSION_, "0.6.8")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -75,6 +75,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         self.assertEqual([(item.choice, item.label.strip()) for item in actions], [
             ("u", php_menu.TXT_PHP_CHECK_UPDATE),
             ("t", php_menu.TXT_PHP_TEMPLATES),
+            ("a", php_menu.TXT_PHP_INSTALL_82),
             ("b", php_menu.TXT_PHP_BUILD_DRAFT),
             ("d", php_menu.TXT_PHP_DIAGNOSTICS),
         ])
@@ -90,6 +91,33 @@ class PHPManagerMenuTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["ispconfig"]["state"], "confirmed-absent")
         finally:
             path.unlink()
+
+    @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
+    def test_first_managed_php_action_confirms_before_install_and_refreshes(self):
+        from libs.app.menus.app_45_php_manager import menu as pm
+        from libs.app.php_manager.managed_inventory import managed_php
+        from libs.app.php_manager.managed_install import ManagedInstallPlan, _ARTIFACTS
+        from libs.app.php_manager.source_builds import source_build_profiles
+
+        instance = pm.menu()
+        instance.onEnterMenu()
+        instance._refresh_requested = False
+        plan = ManagedInstallPlan(managed_php("8.2.37"), _ARTIFACTS["24.04"], source_build_profiles()[0])
+        path = Path("/var/tmp/php-8.2.37-cli-fpm.tar.gz")
+        with patch.object(pm, "plan_managed_php82", return_value=plan), \
+                patch.object(pm, "get_input", return_value=str(path)), \
+                patch.object(pm, "verify_managed_artifact") as verify, \
+                patch.object(pm, "confirm", side_effect=[False, True]) as confirm, \
+                patch.object(pm, "install_managed_php", return_value=plan.build) as install, \
+                patch.object(pm, "cls"), patch("builtins.print"):
+            self.assertFalse(instance._add_managed_php82(None).hasError)
+            verify.assert_called_once_with(plan, path)
+            install.assert_not_called()
+            self.assertFalse(instance._refresh_requested)
+            self.assertIn(plan.build.version, instance._add_managed_php82(None).ok)
+            self.assertEqual(confirm.call_count, 2)
+            install.assert_called_once_with(plan, path)
+            self.assertTrue(instance._refresh_requested)
 
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
     def test_root_table_separates_apt_and_managed_and_shows_repository_candidate(self):

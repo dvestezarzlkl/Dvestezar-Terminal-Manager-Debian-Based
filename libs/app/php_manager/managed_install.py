@@ -1,0 +1,361 @@
+"""Install the first managed PHP 8.2 CLI/FPM pair from an exact CI artifact."""
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import tarfile
+import tempfile
+from typing import BinaryIO, Iterator
+
+from libs.JBLibs.helper import haveSystemd
+from libs.JBLibs.managed_fs import (
+    ensure_managed_directory, ensure_managed_file, restore_managed_path,
+    snapshot_managed_path,
+)
+from libs.JBLibs.systemdService import c_service
+from libs.app.runtime_lock import touch_runtime_operation
+
+from .catalog import PlatformMismatchError, detect_platform
+from .fpm_service import _execution_config, validate_fpm_config
+from .managed_inventory import ManagedPhp, _digest, _protected, managed_php, read_managed_builds
+from .source_builds import SourceBuildProfile, source_build_profiles
+
+
+_VERSION = "8.2.37"
+_RUN_ID = 51057560357
+_SOURCE_COMMIT = "f12cdabc7e8efe00a70d24c2d906324fa283fc25"
+_BUILD_PREFIX = PurePosixPath("opt/phpsys") / f"php-{_VERSION}"
+_OPCACHE = Path("lib/php/extensions/no-debug-non-zts-20220829/opcache.so")
+_MASKED_RUNTIME_ENV = {"PATH": os.defpath, "LC_ALL": "C"}
+
+
+class ManagedInstallError(RuntimeError):
+    """Stable error code and optional safe detail, translated at the menu boundary."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(code)
+        self.detail = detail
+
+
+@dataclass(frozen=True)
+class ManagedArtifact:
+    ubuntu: str
+    artifact_id: int
+    size: int
+    sha256: str
+
+    @property
+    def target(self) -> str:
+        return f"Ubuntu {self.ubuntu} x86_64"
+
+
+# Verified inner tar.gz digests of the exact job archives from _RUN_ID.
+_ARTIFACTS = {
+    artifact.ubuntu: artifact for artifact in (
+        ManagedArtifact("20.04", 17546876228, 46424489,
+                        "1c4c86737ccac8abb1dfd706945c13c53be21bd5d4999d60a14c09d73bc6b262"),
+        ManagedArtifact("24.04", 17546771829, 39413683,
+                        "a71e23e3afbfaca6533d5a33f6543876ef1f5e17eb9d0728b3f110325257cad5"),
+    )
+}
+
+
+@dataclass(frozen=True)
+class ManagedInstallPlan:
+    build: ManagedPhp
+    artifact: ManagedArtifact
+    profile: SourceBuildProfile
+
+
+def _check_destination(build: ManagedPhp) -> None:
+    service = c_service(build.unit)
+    reserved = (build.prefix, build.receipt, build.unit_file, build.socket.parent)
+    if any(os.path.lexists(path) for path in reserved) or service.unit_file or service.unit:
+        raise ManagedInstallError("occupied")
+    for directory in (build.prefix.parent, build.receipt.parent, build.unit_file.parent):
+        existing = directory if os.path.lexists(directory) else directory.parent
+        if not _protected(existing, stat.S_IFDIR):
+            raise ManagedInstallError("unsafe_directory")
+
+
+def plan_managed_php82() -> ManagedInstallPlan:
+    """Select the pinned artifact for the exact host and check for collisions."""
+    if os.name != "posix" or os.geteuid() != 0:
+        raise ManagedInstallError("root_required")
+    if not haveSystemd():
+        raise ManagedInstallError("systemd_required")
+    try:
+        host = detect_platform()
+    except PlatformMismatchError as exc:
+        raise ManagedInstallError("platform") from exc
+    artifact = _ARTIFACTS.get(host["version_id"])
+    if host["os_id"] != "ubuntu" or host["arch"] != "x86_64" or artifact is None:
+        raise ManagedInstallError("platform")
+    build = managed_php(_VERSION)
+    _check_destination(build)
+    profile = next(profile for profile in source_build_profiles() if profile.version == build.version)
+    return ManagedInstallPlan(build, artifact, profile)
+
+
+@contextmanager
+def _open_artifact(path: Path) -> Iterator[BinaryIO]:
+    # The path is operator-supplied. Refuse special files even if replaced during the open.
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ManagedInstallError("artifact_file")
+        yield stream
+
+
+def verify_managed_artifact(
+    plan: ManagedInstallPlan, path: Path, staged: BinaryIO | None = None,
+) -> None:
+    """Verify the exact bytes; optionally retain the checked copy for extraction."""
+    if not path.is_absolute():
+        raise ManagedInstallError("artifact_file")
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with _open_artifact(path) as source:
+            if os.fstat(source.fileno()).st_size != plan.artifact.size:
+                raise ManagedInstallError("artifact_digest")
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                size += len(block)
+                if size > plan.artifact.size:
+                    raise ManagedInstallError("artifact_digest")
+                digest.update(block)
+                if staged is not None:
+                    staged.write(block)
+    except OSError as exc:
+        raise ManagedInstallError("artifact_file") from exc
+    if size != plan.artifact.size or digest.hexdigest() != plan.artifact.sha256:
+        raise ManagedInstallError("artifact_digest")
+
+
+def _unpack_php(archive: BinaryIO, destination: Path) -> None:
+    """Extract the PHP recipe's fixed prefix and its one internal phar link."""
+    archive.seek(0)
+    phar = PurePosixPath("bin/phar")
+    paths: set[PurePosixPath] = set()
+    with tarfile.open(fileobj=archive, mode="r:gz") as source:
+        for member in source:
+            name = PurePosixPath(member.name)
+            if not name.is_relative_to(_BUILD_PREFIX) or ".." in name.parts:
+                raise ManagedInstallError("artifact_layout")
+            relative = name.relative_to(_BUILD_PREFIX)
+            if relative in paths or (relative != phar and relative.is_relative_to(phar)):
+                raise ManagedInstallError("artifact_layout")
+            paths.add(relative)
+            target = destination.joinpath(*relative.parts)
+            if member.isdir():
+                target.mkdir(mode=0o755, parents=True, exist_ok=True)
+                target.chmod(0o755)
+            elif not relative.parts:
+                raise ManagedInstallError("artifact_layout")
+            elif member.issym() and relative == phar and member.linkname == "phar.phar":
+                target.symlink_to(member.linkname)
+            elif member.isreg():
+                contents = source.extractfile(member)
+                if contents is None:
+                    raise ManagedInstallError("artifact_layout")
+                with contents, target.open("xb") as output:
+                    shutil.copyfileobj(contents, output, length=1024 * 1024)
+                target.chmod(0o755 if member.mode & 0o111 else 0o644)
+            else:
+                raise ManagedInstallError("artifact_layout")
+
+
+def _write_php_configuration(plan: ManagedInstallPlan) -> None:
+    build = plan.build
+    ini = build.prefix / "etc/php.ini"
+    opcache = build.prefix / _OPCACHE
+    if not opcache.is_file():
+        raise ManagedInstallError("artifact_layout")
+    # The shipped ini is php.ini-production. Load the shared OPcache from this build.
+    php_ini = ini.read_bytes() + f'\nzend_extension="{opcache}"\n'.encode("ascii")
+    fpm_conf = (
+        f"[global]\nerror_log = syslog\nsyslog.ident = {build.unit_file.stem}\ndaemonize = no\n"
+        f"include = {build.prefix}/etc/php-fpm.d/*.conf\n"
+    )
+    pool = (
+        "[www]\nuser = www-data\ngroup = www-data\n"
+        f"listen = {build.socket}\n"
+        "listen.owner = www-data\nlisten.group = www-data\nlisten.mode = 0660\n"
+        "pm = ondemand\npm.max_children = 4\n"
+    )
+    for path, data in (
+        (ini, php_ini),
+        (build.prefix / "etc/php-fpm.conf", fpm_conf.encode("ascii")),
+        (build.prefix / "etc/php-fpm.d/www.conf", pool.encode("ascii")),
+    ):
+        ensure_managed_file(path, data, mode=0o644, uid=0, gid=0)
+
+
+def _check_runtime_libraries(prefix: Path) -> None:
+    # Only inspect staged binaries after verifying the exact upstream archive.
+    missing: set[str] = set()
+    for relative in (Path("bin/php"), Path("sbin/php-fpm"), _OPCACHE):
+        binary = prefix / relative
+        if not binary.is_file():
+            raise ManagedInstallError("artifact_layout")
+        result = subprocess.run(
+            ["ldd", str(binary)], env=_MASKED_RUNTIME_ENV, stdin=subprocess.DEVNULL,
+            capture_output=True, timeout=10, check=False,
+        )
+        missing.update(name.decode("ascii") for name in re.findall(
+            rb"(?m)^[ \t]*([A-Za-z0-9_.+-]{1,80}) => not found[ \t]*$", result.stdout,
+        ))
+        if result.returncode and not missing:
+            raise ManagedInstallError("runtime_abi")
+    if missing:
+        raise ManagedInstallError("runtime_libraries", ", ".join(sorted(missing)))
+
+
+def _check_cli(plan: ManagedInstallPlan, prefix: Path, ini: Path | None = None) -> None:
+    # mysql's display entry represents the compiled mysqlnd/mysqli/PDO feature set.
+    modules = {
+        "mysql": ("mysqli", "pdo_mysql", "mysqlnd"),
+        "opcache": ("Zend OPcache",) if ini is not None else (),
+        "xml": ("dom", "xml", "xmlreader", "xmlwriter"),
+    }
+    expected = tuple(module for name in plan.profile.extensions for module in modules.get(name, (name,)))
+    probe = (
+        'if (PHP_SAPI !== "cli" || PHP_VERSION !== $argv[1] || phpversion("apcu") !== $argv[2]) exit(1);'
+        'foreach (array_slice($argv, 3) as $module) if (!extension_loaded($module)) exit(2);'
+        'exit(apcu_store("sysapps-install-probe", 42) && apcu_fetch("sysapps-install-probe") === 42 ? 0 : 3);'
+    )
+    config_args = ("-c", str(ini)) if ini is not None else ("-n",)
+    result = subprocess.run(
+        [str(prefix / "bin/php"), *config_args, "-d", "apc.enable_cli=1", "-r", probe, "--",
+         plan.build.version, plan.profile.apcu_version, *expected],
+        env=_MASKED_RUNTIME_ENV, stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=False,
+    )
+    if result.returncode or result.stderr:
+        raise ManagedInstallError("cli_check")
+
+
+def _unit_content(build: ManagedPhp) -> bytes:
+    return (
+        f"[Unit]\nDescription=SysApps PHP {build.series} FPM\nAfter=network.target\n\n"
+        "[Service]\nType=notify\n"
+        f"ExecStart={build.prefix}/sbin/php-fpm --nodaemonize "
+        f"--fpm-config {build.prefix}/etc/php-fpm.conf -c {build.prefix}/etc/php.ini\n"
+        "ExecReload=/bin/kill -USR2 $MAINPID\nKillSignal=SIGQUIT\n"
+        f"RuntimeDirectory={build.socket.parent.name}\nRuntimeDirectoryMode=0755\n"
+        "TimeoutStartSec=20s\nTimeoutStopSec=20s\nRestart=on-failure\n\n"
+        "[Install]\nWantedBy=multi-user.target\n"
+    ).encode("ascii")
+
+
+def _activate(build: ManagedPhp, service: c_service) -> None:
+    status = service.status()
+    binary, ini, config = (build.prefix / relative for relative in (
+        "sbin/php-fpm", "etc/php.ini", "etc/php-fpm.conf",
+    ))
+    if (status is None or status.Id != build.unit or status.LoadState != "loaded"
+            or status.FragmentPath != str(build.unit_file)
+            or _execution_config(status, binary, config, ini) != (True, ini)
+            or not service.start()):
+        raise ManagedInstallError("service_start")
+    try:
+        if not stat.S_ISSOCK(build.socket.lstat().st_mode):
+            raise ManagedInstallError("socket_check")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(3)
+            connection.connect(str(build.socket))
+    except OSError as exc:
+        raise ManagedInstallError("socket_check") from exc
+    if not service.enable():
+        raise ManagedInstallError("service_enable")
+    if not service.running():
+        raise ManagedInstallError("service_start")
+
+
+def _receipt(plan: ManagedInstallPlan) -> bytes:
+    build = plan.build
+    return (json.dumps({
+        "schema": "phpsys-installed/v1",
+        "version": build.version,
+        "cli_sha256": _digest(build.prefix / "bin/php"),
+        "fpm_sha256": _digest(build.prefix / "sbin/php-fpm"),
+        "artifact_sha256": plan.artifact.sha256,
+        "artifact_id": plan.artifact.artifact_id,
+        "workflow_run": _RUN_ID,
+        "source_commit": _SOURCE_COMMIT,
+        "target": plan.artifact.target,
+    }, indent=2) + "\n").encode("ascii")
+
+
+def install_managed_php(plan: ManagedInstallPlan, path: Path) -> ManagedPhp:
+    """Revalidate the plan and archive, then install and verify an independent runtime."""
+    if plan_managed_php82() != plan:
+        raise ManagedInstallError("plan_changed")
+    build = plan.build
+    with tempfile.TemporaryDirectory(prefix=".php82-stage-", dir=build.prefix.parent.parent) as work:
+        candidate = Path(work) / build.prefix.name
+        with tempfile.TemporaryFile(dir=work) as checked:
+            verify_managed_artifact(plan, path, checked)
+            _unpack_php(checked, candidate)
+        _check_runtime_libraries(candidate)
+        _check_cli(plan, candidate)
+        touch_runtime_operation()
+        _check_destination(build)
+        for directory in (build.prefix.parent, build.receipt.parent):
+            if not os.path.lexists(directory):
+                ensure_managed_directory(directory, mode=0o755, uid=0, gid=0)
+        unit_before = snapshot_managed_path(build.unit_file)
+        receipt_before = snapshot_managed_path(build.receipt)
+        if unit_before.kind != "missing" or receipt_before.kind != "missing":
+            raise ManagedInstallError("occupied")
+        # Reserve the prefix atomically. A concurrent first install cannot replace it.
+        build.prefix.mkdir(mode=0o700)
+        service: c_service | None = None
+        unit_written = False
+        receipt_written = False
+        try:
+            candidate.replace(build.prefix)
+            _write_php_configuration(plan)
+            ini = build.prefix / "etc/php.ini"
+            _check_cli(plan, build.prefix, ini)
+            if not validate_fpm_config(build.prefix / "sbin/php-fpm", build.prefix / "etc/php-fpm.conf", ini):
+                raise ManagedInstallError("fpm_check")
+            touch_runtime_operation()
+            unit_written = True
+            ensure_managed_file(build.unit_file, _unit_content(build), mode=0o644, uid=0, gid=0)
+            service = c_service(build.unit)
+            service.systemdRestart()
+            _activate(build, service)
+            touch_runtime_operation()
+            receipt_written = True
+            ensure_managed_file(build.receipt, _receipt(plan), mode=0o600, uid=0, gid=0)
+            if build not in read_managed_builds():
+                raise ManagedInstallError("receipt_check")
+        except (Exception, KeyboardInterrupt):
+            try:
+                if service is not None:
+                    service.stop()
+                    service.disable()
+                    status = service.status()
+                    if (status is None or status.ActiveState not in ("inactive", "failed")
+                            or status.MainPID or service.enabled(status)):
+                        raise ManagedInstallError("rollback_incomplete")
+                    if status.ActiveState == "failed":
+                        service.resetFailed()
+                if receipt_written:
+                    restore_managed_path(receipt_before)
+                if unit_written:
+                    restore_managed_path(unit_before)
+                    c_service(build.unit).systemdRestart()
+                shutil.rmtree(build.prefix)
+            except (Exception, KeyboardInterrupt) as cleanup:
+                raise ManagedInstallError("rollback_incomplete") from cleanup
+            raise
+    return build

@@ -118,6 +118,35 @@ TXT_PHP_TEMPLATE_NO_BUILD = "not provided by this pinned source build"
 TXT_PHP_TEMPLATE_ACCEPT = "Keep the existing draft and add the listed extensions?"
 TXT_PHP_NONE = "none"
 TXT_PHP_BUILD_DRAFT = "Source build draft"
+TXT_PHP_INSTALL_82 = "Add managed PHP 8.2"
+TXT_PHP_INSTALL_ARTIFACT_PATH = "Absolute path to the PHP archive"
+TXT_PHP_INSTALL_ARTIFACT_NOTE = "Select the extracted php-{version}-cli-fpm.tar.gz from the verified CI build for {target}."
+TXT_PHP_INSTALL_PREFIX = "Install directory"
+TXT_PHP_INSTALL_SCOPE = "Installs a separate CLI and starts FPM with boot enabled. Website assignments remain in ISPConfig."
+TXT_PHP_INSTALL_CONFIRM = "Install this verified PHP build?"
+TXT_PHP_INSTALL_PROGRESS = "Installing verified PHP CLI and FPM…"
+TXT_PHP_INSTALL_OK = "Managed PHP {version} is installed and its FPM socket is ready."
+TXT_PHP_INSTALL_ERROR = "Managed PHP installation failed."
+TXT_PHP_INSTALL_ERRORS = {
+    "root_required": "Managed PHP installation requires root.",
+    "systemd_required": "Managed PHP-FPM requires systemd.",
+    "platform": "The verified PHP 8.2 artifact requires Ubuntu 20.04 or 24.04 on x86_64.",
+    "occupied": "A managed PHP 8.2 path, receipt, service or runtime already exists. Review the existing installation.",
+    "unsafe_directory": "An installation directory or parent is not protected and root-owned.",
+    "artifact_file": "Enter the absolute path to a readable local archive file.",
+    "artifact_digest": "The archive does not match the SHA-256 and size pinned for this platform.",
+    "artifact_layout": "The archive does not have the expected PHP 8.2 CLI/FPM layout.",
+    "plan_changed": "The installation plan changed. Open the action again to review it.",
+    "runtime_libraries": "Install the packages providing these PHP runtime libraries and retry.",
+    "runtime_abi": "The artifact runtime is incompatible with the installed libraries.",
+    "cli_check": "CLI verification failed. Check the build's runtime libraries and extensions.",
+    "fpm_check": "PHP-FPM could not validate the candidate configuration and runtime.",
+    "service_start": "The new PHP-FPM unit could not be verified and started.",
+    "socket_check": "The new PHP-FPM socket did not accept a connection.",
+    "service_enable": "The new PHP-FPM unit could not be enabled at boot.",
+    "receipt_check": "The new managed PHP receipt did not pass inventory verification.",
+    "rollback_incomplete": "Installation failed and cleanup was incomplete. Check the reported install paths and FPM unit before retrying.",
+}
 TXT_PHP_BUILD_PROFILE = "Pinned PHP {version} CLI and FPM"
 TXT_PHP_BUILD_DEPS = "Build dependencies"
 TXT_PHP_BUILD_SELECTED = "Extensions required by the draft"

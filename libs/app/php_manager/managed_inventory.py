@@ -10,6 +10,8 @@ import stat
 
 
 _RECORDS = Path("/etc/jb_sys_apps/php-builds")
+_PREFIX_ROOT = Path("/opt/phpsys")
+_UNIT_PREFIX = "phpsys"
 _VERSION = re.compile(r"[1-9][0-9]?\.[0-9]{1,2}\.[0-9]{1,3}")
 _SHA = re.compile(r"[0-9a-f]{64}")
 
@@ -23,6 +25,24 @@ class ManagedPhp:
     series: str
     unit: str
     socket: Path
+
+    @property
+    def receipt(self) -> Path:
+        return _RECORDS / f"{self.series}.json"
+
+    @property
+    def unit_file(self) -> Path:
+        return Path("/etc/systemd/system") / self.unit
+
+
+def managed_php(version: str) -> ManagedPhp:
+    """Layout shared by first install and inventory of existing managed builds."""
+    if not _VERSION.fullmatch(version):
+        raise ValueError("Invalid managed PHP version")
+    series = version.rsplit(".", 1)[0]
+    name = f"{_UNIT_PREFIX}-php{series.replace('.', '')}"
+    return ManagedPhp(version, _PREFIX_ROOT / f"php-{version}", series,
+                      f"{name}-fpm.service", Path("/run") / name / "www.sock")
 
 
 def _protected(path: Path, mode: int) -> bool:
@@ -64,12 +84,10 @@ def read_managed_builds() -> tuple[ManagedPhp, ...]:
             version = data.get("version")
             if not isinstance(version, str) or not _VERSION.fullmatch(version):
                 continue
-            series = version.rsplit(".", 1)[0]
-            if receipt.stem != series:
+            build = managed_php(version)
+            if receipt != build.receipt:
                 continue
-            prefix = Path("/opt/phpsys") / f"php-{version}"
-            suffix = series.replace(".", "")
-            unit = f"phpsys-php{suffix}-fpm.service"
+            prefix = build.prefix
             files = {
                 "cli_sha256": prefix / "bin/php",
                 "fpm_sha256": prefix / "sbin/php-fpm",
@@ -83,12 +101,11 @@ def read_managed_builds() -> tuple[ManagedPhp, ...]:
                 continue
             config = prefix / "etc/php.ini"
             pool = prefix / "etc/php-fpm.d/www.conf"
-            socket = Path(f"/run/phpsys-php{suffix}/www.sock")
             if not all(_protected(path, stat.S_IFREG) for path in (
-                config, prefix / "etc/php-fpm.conf", pool, Path("/etc/systemd/system") / unit,
+                config, prefix / "etc/php-fpm.conf", pool, build.unit_file,
             )):
                 continue
-            builds.append(ManagedPhp(version, prefix, series, unit, socket))
+            builds.append(build)
         except (OSError, ValueError):
             continue
     return tuple(builds)

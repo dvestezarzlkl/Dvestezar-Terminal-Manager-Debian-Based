@@ -118,6 +118,35 @@ TXT_PHP_TEMPLATE_NO_BUILD = "tento připnutý vlastní build rozšíření nepos
 TXT_PHP_TEMPLATE_ACCEPT = "Zachovat současný výběr a přidat uvedená rozšíření?"
 TXT_PHP_NONE = "žádné"
 TXT_PHP_BUILD_DRAFT = "Návrh vlastního buildu"
+TXT_PHP_INSTALL_82 = "Přidat vlastní PHP 8.2"
+TXT_PHP_INSTALL_ARTIFACT_PATH = "Absolutní cesta k archivu PHP"
+TXT_PHP_INSTALL_ARTIFACT_NOTE = "Vyberte rozbalený soubor php-{version}-cli-fpm.tar.gz z ověřeného CI buildu pro {target}."
+TXT_PHP_INSTALL_PREFIX = "Instalační adresář"
+TXT_PHP_INSTALL_SCOPE = "Nainstaluje samostatné CLI a spustí FPM včetně povolení při startu systému. Přiřazení webů spravuje ISPConfig."
+TXT_PHP_INSTALL_CONFIRM = "Nainstalovat tento ověřený build PHP?"
+TXT_PHP_INSTALL_PROGRESS = "Instaluji ověřené PHP CLI a FPM…"
+TXT_PHP_INSTALL_OK = "Vlastní PHP {version} je nainstalované a jeho FPM socket je připravený."
+TXT_PHP_INSTALL_ERROR = "Instalace vlastního PHP selhala."
+TXT_PHP_INSTALL_ERRORS = {
+    "root_required": "Instalace vlastního PHP vyžaduje oprávnění root.",
+    "systemd_required": "Spravovaná služba PHP-FPM vyžaduje systemd.",
+    "platform": "Pro ověřený artefakt PHP 8.2 je potřeba Ubuntu 20.04 nebo 24.04 na x86_64.",
+    "occupied": "Cesta, příjemka, služba nebo runtime vlastního PHP 8.2 už existuje. Zkontrolujte stávající instalaci.",
+    "unsafe_directory": "Instalační adresář nebo jeho nadřazený adresář není chráněný a vlastněný rootem.",
+    "artifact_file": "Zadejte absolutní cestu k čitelnému lokálnímu archivu.",
+    "artifact_digest": "Archiv neodpovídá ověřenému SHA-256 a velikosti pro tuto platformu.",
+    "artifact_layout": "Archiv nemá očekávanou strukturu PHP 8.2 CLI/FPM.",
+    "plan_changed": "Instalační plán se změnil. Otevřete volbu znovu a zkontrolujte jej.",
+    "runtime_libraries": "Doplňte balíky s těmito běhovými knihovnami PHP a zkuste znovu.",
+    "runtime_abi": "Běhové prostředí artefaktu není kompatibilní s nainstalovanými knihovnami.",
+    "cli_check": "Ověření CLI selhalo. Zkontrolujte běhové knihovny a rozšíření buildu.",
+    "fpm_check": "PHP-FPM nedokázalo ověřit konfiguraci a běhové prostředí kandidáta.",
+    "service_start": "Novou jednotku PHP-FPM se nepodařilo ověřit a spustit.",
+    "socket_check": "Nový FPM socket nepřijal spojení.",
+    "service_enable": "Novou jednotku PHP-FPM se nepodařilo povolit při startu systému.",
+    "receipt_check": "Příjemka vlastního PHP neprošla ověřením inventury.",
+    "rollback_incomplete": "Instalace selhala a úklid nebyl úplný. Před opakováním zkontrolujte zobrazené cesty a jednotku FPM.",
+}
 TXT_PHP_BUILD_PROFILE = "Připnutý PHP {version} CLI a FPM"
 TXT_PHP_BUILD_DEPS = "Závislosti sestavení"
 TXT_PHP_BUILD_SELECTED = "Rozšíření požadovaná v návrhu"

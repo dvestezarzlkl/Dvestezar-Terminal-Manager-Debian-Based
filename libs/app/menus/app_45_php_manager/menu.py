@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import tarfile
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime
@@ -20,7 +21,7 @@ from libs.JBLibs.c_menu import (
     onSelReturn,
 )
 from libs.JBLibs.managed_fs import ManagedFsError
-from libs.JBLibs.input import anyKey, confirm, select, select_check, select_item
+from libs.JBLibs.input import anyKey, confirm, get_input, select, select_check, select_item
 from libs.JBLibs.table import TableField, render_table_rows
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
 from libs.app.menu_file_editor import edit_with_backup, terminal_editor
@@ -32,6 +33,9 @@ from libs.app.php_manager.catalog import collect_observed_versions, detect_platf
 from libs.app.php_manager.discovery import as_json, discover_php
 from libs.app.php_manager.extension_templates import (
     TemplateAvailability, load_catalog,
+)
+from libs.app.php_manager.managed_install import (
+    ManagedInstallError, install_managed_php, plan_managed_php82, verify_managed_artifact,
 )
 from libs.app.php_manager.source_builds import source_build_profiles
 from libs.app.php_manager.ispconfig_export import (
@@ -603,9 +607,9 @@ class _ISPConfigMenu(c_menu):
 
 
 class menu(c_menu):
-    """Expose the PHP Manager review paths in the regular SysApps menu."""
+    """Expose PHP inventory, guarded changes and diagnostics in SysApps."""
 
-    _VERSION_: str = "0.6.7"
+    _VERSION_: str = "0.6.8"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -685,9 +689,47 @@ class menu(c_menu):
         self.menu = self._series_table() + [
             c_menu_item(TXT_PHP_CHECK_UPDATE, "u", self._check_updates, processingText=TXT_PHP_CHECK_APT),
             c_menu_item(TXT_PHP_TEMPLATES, "t", self._templates_menu),
+            c_menu_item(TXT_PHP_INSTALL_82, "a", self._add_managed_php82),
             c_menu_item(TXT_PHP_BUILD_DRAFT, "b", self._source_build_menu),
             c_menu_item(TXT_PHP_DIAGNOSTICS, "d", self._diagnostics_menu, data=self),
         ]
+
+    def _add_managed_php82(self, item: c_menu_item) -> onSelReturn:
+        try:
+            plan = plan_managed_php82()
+            path = get_input(
+                TXT_PHP_INSTALL_ARTIFACT_PATH, clearScreen=True,
+                titleNote=TXT_PHP_INSTALL_ARTIFACT_NOTE.format(
+                    version=plan.build.version, target=plan.artifact.target,
+                ),
+            )
+            if path is None:
+                return onSelReturn()
+            artifact = Path(path)
+            verify_managed_artifact(plan, artifact)
+            build = plan.build
+            cls()
+            print("\n".join((
+                f"PHP {build.version} CLI / FPM  |  {plan.artifact.target}",
+                f"SHA-256  {plan.artifact.sha256}",
+                f"{TXT_PHP_EXTENSIONS}  {', '.join(plan.profile.extensions)}",
+                f"{TXT_PHP_INSTALL_PREFIX}  {build.prefix}",
+                f"FPM  {build.unit}  →  {build.socket}",
+                TXT_PHP_INSTALL_SCOPE,
+            )), flush=True)
+            if not confirm(TXT_PHP_INSTALL_CONFIRM, processingText=TXT_PHP_INSTALL_PROGRESS):
+                return onSelReturn()
+            with runtime_operation("php_install_managed"):
+                installed = install_managed_php(plan, artifact)
+            self._request_refresh()
+            return onSelReturn(ok=TXT_PHP_INSTALL_OK.format(version=installed.version))
+        except ManagedInstallError as error:
+            message = TXT_PHP_INSTALL_ERRORS.get(str(error), TXT_PHP_INSTALL_ERROR)
+            return onSelReturn(err=f"{message} {error.detail}".rstrip())
+        except (ManagedFsError, OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
+            return onSelReturn(err=f"{TXT_PHP_INSTALL_ERROR} ({type(error).__name__})")
+        except KeyboardInterrupt:
+            return onSelReturn(ok=TXT_PHP_CANCELLED)
 
     def _series_table(self) -> list[c_menu_item | None]:
         if not self._usage:
