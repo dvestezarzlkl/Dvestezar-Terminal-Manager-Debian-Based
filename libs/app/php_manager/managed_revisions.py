@@ -135,11 +135,15 @@ def _sync(directory: Path) -> None:
 
 def point_current(build: ManagedPhp, target: Revision) -> None:
     """Publish one checked target by an atomic same-filesystem rename."""
-    with tempfile.TemporaryDirectory(dir=build.prefix, prefix=".link-") as work:
+    publish_link(build.current, build.payload(target.identity))
+
+
+def publish_link(current: Path, destination: Path) -> None:
+    with tempfile.TemporaryDirectory(dir=current.parent, prefix=".link-") as work:
         link = Path(work) / "current"
-        link.symlink_to(build.payload(target.identity), target_is_directory=True)
-        link.replace(build.current)
-        _sync(build.prefix)
+        link.symlink_to(destination, target_is_directory=True)
+        link.replace(current)
+        _sync(current.parent)
 
 
 def prepare_store(build: ManagedPhp, candidate: Path, target: Revision) -> None:

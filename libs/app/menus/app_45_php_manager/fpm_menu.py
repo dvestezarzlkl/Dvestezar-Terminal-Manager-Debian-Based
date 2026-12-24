@@ -76,6 +76,8 @@ class FpmServiceMenu(c_menu):
 
     @staticmethod
     def _origin(target: VerifiedFpm) -> str:
+        if target.origin == "apt-transition":
+            return TXT_PHP_APT_ACTIVE
         return TXT_PHP_MANAGED if target.origin == "managed" else TXT_PHP_APT_PACKAGES
 
     def _show_status(self, item: c_menu_item) -> onSelReturn:

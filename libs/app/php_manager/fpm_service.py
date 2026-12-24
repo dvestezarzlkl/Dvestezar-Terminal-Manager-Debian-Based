@@ -111,6 +111,16 @@ def verify_fpm(view: InstallationView, unit: str) -> VerifiedFpm | None:
         if not any((owner := _installed_dpkg_package(path)) and owner.package == package for path in unitfiles):
             return None
         origin = "apt"
+        if view.series == "8.2":
+            from .apt_transition import FPM, INI, active_transition, transition_present
+            from .managed_install import ManagedInstallError
+            from libs.JBLibs.managed_fs import ManagedFsError
+            try:
+                if transition_present():
+                    active_transition()
+                    binary, ini, origin = FPM, INI, "apt-transition"
+            except (ManagedInstallError, ManagedFsError, OSError):
+                return None
     service = c_service(unit)
     status = service.status()
     if (status is None or status.Id != unit or status.LoadState != "loaded"
@@ -118,4 +128,6 @@ def verify_fpm(view: InstallationView, unit: str) -> VerifiedFpm | None:
             or Path(status.FragmentPath).resolve() not in {path.resolve() for path in unitfiles}):
         return None
     matches, explicit_ini = _execution_config(status, binary, config, ini)
+    if origin == "apt-transition" and explicit_ini != ini:
+        return None
     return VerifiedFpm(service, status, origin, binary, config, explicit_ini) if matches else None

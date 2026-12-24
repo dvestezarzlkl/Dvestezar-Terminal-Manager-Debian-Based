@@ -28,7 +28,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.8.0")
+        self.assertEqual(php_menu.menu._VERSION_, "0.9.0")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -71,7 +71,12 @@ class PHPManagerMenuTests(unittest.TestCase):
         update.onSelect._runSelItem = update
         update.onSelect.onEnterMenu()
         update.onSelect.onShowMenu()
-        self.assertEqual([item.choice for item in update.onSelect.menu], ["c", "u"])
+        self.assertEqual([item.choice for item in update.onSelect.menu], ["c", "u", "m"])
+        with patch.object(php_menu, "transition_present", return_value=True):
+            update.onSelect.onShowMenu()
+            self.assertEqual([item.choice for item in update.onSelect.menu if item.choice], ["c", "r"])
+            series.onSelect._compose(update.data)
+            self.assertNotIn("b", [row.choice for row in series.onSelect.menu])
         self.assertEqual([(item.choice, item.label.strip()) for item in actions], [
             ("u", php_menu.TXT_PHP_CHECK_UPDATE),
             ("t", php_menu.TXT_PHP_TEMPLATES),

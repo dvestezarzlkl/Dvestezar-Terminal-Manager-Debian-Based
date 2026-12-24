@@ -1,12 +1,10 @@
 # Changelog
 
-## Unreleased
+## v2.26.18-rc.21
 
-- CI připraví privátní pracovní adresář před načtením profilu a ověřuje i změny společného skriptu.
-
-- Profil sestavení vyhledá IMAP v umístění balíku Ubuntu i při použití vícearchitekturní cesty pro LDAP.
-
-- Pro přechod z balíkového PHP 8.2 vzniká samostatný artefakt pro Ubuntu 20.04 a 24.04. Volitelné moduly se sestavují ze stejných zdrojů jako CLI a FPM a vybírají se pro každé rozhraní zvlášť (#3556).
+- PHP Manager 0.9.0 umožňuje u balíkového PHP 8.2 po kontrole a potvrzení převést celou službu FPM na vlastní 8.2.37. Zachová původní pooly a sockety, uloží seznam balíků a ověří moduly zvlášť pro CLI i FPM. Samostatné CLI je v `/opt/phpsys/apt82/current/bin/php`. Systémové PHP, CGI, balíky, repozitáře a registrace ISPConfig zůstávají beze změny (#3556).
+- Po restartu se ověřuje i skutečný web. Při chybě se znovu aktivuje předchozí stav. Ruční návrat k APT nepotřebuje archiv. Změny balíků z PHP Manageru jsou během přechodu pozastavené.
+- CI sestavuje pro Ubuntu 20.04 a 24.04 samostatný profil s volitelnými moduly včetně IMAP, LDAP, PostgreSQL, Sodium a PCNTL. Pro podporovaná lokální rozšíření PECL se kontroluje původ, ABI a načtení.
 
 ## v2.26.18-rc.20
 

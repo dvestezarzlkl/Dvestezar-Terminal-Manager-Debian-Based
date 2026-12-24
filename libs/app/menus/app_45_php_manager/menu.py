@@ -25,6 +25,9 @@ from libs.JBLibs.input import anyKey, confirm, get_input, select, select_check, 
 from libs.JBLibs.table import TableField, render_table_rows
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
 from libs.app.menu_file_editor import edit_with_backup, terminal_editor
+from libs.app.php_manager.apt_transition import (
+    CLI, FPM, UNIT, Transfer, apply_transfer, review_transfer, transition_plan, transition_present,
+)
 from libs.app.php_manager.apt_review import (
     AptSeries, AptTransaction, apply_reviewed_transaction, cached_upgrade_pins,
     read_apt_series, read_apt_series_batch, review_module_changes, review_upgrade,
@@ -396,8 +399,12 @@ class _SapiMenu(c_menu):
             for row in view.binaries if row.get("sapi") == self.sapi
         ]
 
-        self.ini = observed_ini(view, self.sapi)
-        if self.ini is None:
+        transferred = (not view.managed and view.series == "8.2" and self.sapi != "cgi"
+                       and transition_present())
+        self.ini = None if transferred else observed_ini(view, self.sapi)
+        if transferred:
+            self.menu.append(c_menu_item(TXT_PHP_APT_ACTIVE, atRight=str(CLI if self.sapi == "cli" else FPM)))
+        elif self.ini is None:
             self.menu.append(c_menu_item(TXT_PHP_INI_UNVERIFIED))
         else:
             self.menu.append(c_menu_item(TXT_PHP_EDIT_INI, "i", self._edit_ini,
@@ -508,6 +515,28 @@ def _change_preview(change: Change) -> None:
     )), flush=True)
 
 
+def _transfer_preview(change: Transfer) -> None:
+    base = change.baseline
+    old = change.managed if change.rollback else base.runtime
+    new = change.destination
+    cls()
+    print(TXT_PHP_APT_RETURN if change.rollback else TXT_PHP_APT_MOVE)
+    print(f"PHP {old.version} → {new.version}  |  {UNIT}  |  PID {change.master}")
+    print(TXT_PHP_APT_SCOPE)
+    print(f"{TXT_PHP_SAPI_ISPCONFIG_WEBS}  {', '.join(base.websites or ()) or '0'}")
+    print(f"{TXT_PHP_APACHE_VHOST_COUNT}  {base.apache if base.apache is not None else TXT_PHP_NOT_VERIFIED}")
+    print(f"HTTP  {change.probe.host}{change.probe.path}")
+    print(f"FPM   {', '.join(base.sockets)}")
+    print(f"CLI   {CLI}")
+    print(f"APT   {len(base.packages)}  |  {change.build / 'transition.json'}")
+    for sapi in ("cli", "fpm"):
+        current, planned = set(getattr(old, sapi)), set(getattr(new, sapi))
+        print(f"{sapi.upper()}  {len(current)} → {len(planned)}  |  {', '.join(sorted(current & planned))}")
+        for sign, delta in (("+", planned - current), ("−", current - planned)):
+            if delta:
+                print(f"  {sign} {', '.join(sorted(delta))}", flush=True)
+
+
 class _UpdatesMenu(c_menu):
     """Review candidates separately from applying a confirmed update."""
 
@@ -549,8 +578,57 @@ class _UpdatesMenu(c_menu):
             if self.previous:
                 self.menu.append(c_menu_item(TXT_PHP_SWITCH_ROLLBACK, "r", self._managed_change,
                                              data=self.previous, atRight=self.previous.label))
+        elif view.series == "8.2" and transition_present():
+            self.menu.extend([
+                c_menu_item(TXT_PHP_APT_ACTIVE),
+                c_menu_item("CLI", atRight=str(CLI)),
+                c_menu_item(TXT_PHP_APT_RETURN, "r", self._transfer),
+            ])
         else:
             self.menu.append(c_menu_item(TXT_PHP_UPGRADE, "u", self._upgrade))
+            if view.series == "8.2":
+                self.menu.append(c_menu_item(TXT_PHP_APT_MOVE, "m", self._transfer))
+
+    def _transfer(self, item: c_menu_item) -> onSelReturn:
+        view = self.usage.installation
+        if view.managed or view.series != "8.2" or item.choice not in ("m", "r"):
+            return onSelReturn(err=TXT_PHP_NO_MANAGED_CANDIDATE)
+        rollback = item.choice == "r"
+        try:
+            if rollback != transition_present():
+                raise ManagedInstallError("plan_changed")
+            archive = None if rollback else _choose_archive(transition_plan())
+            if not rollback and archive is None:
+                return onSelReturn()
+            endpoint = get_input(TXT_PHP_SWITCH_WEB, accept_empty=False, clearScreen=True,
+                                 titleNote=TXT_PHP_APT_WEB)
+            if endpoint is None:
+                return onSelReturn()
+            probe = WebProbe.parse(endpoint.strip())
+            if probe is None:
+                raise ManagedInstallError("probe_input")
+            print_processing_status(TXT_PHP_SWITCH_REVIEW)
+            with runtime_operation("php_review_apt_transfer"):
+                change = review_transfer(archive, probe)
+            if view.builds != (change.baseline.runtime.version,):
+                raise ManagedInstallError("plan_changed")
+            _transfer_preview(change)
+            if not confirm(TXT_PHP_APT_CONFIRM, processingText=TXT_PHP_SWITCH_PROGRESS):
+                return onSelReturn()
+            with runtime_operation("php_apply_apt_transfer"):
+                try:
+                    apply_transfer(change)
+                finally:
+                    self.changed()
+            return onSelReturn(ok=TXT_PHP_APT_OK.format(version=change.destination.version))
+        except ManagedInstallError as error:
+            message = TXT_PHP_APT_ERRORS.get(str(error)) or TXT_PHP_SWITCH_ERRORS.get(str(error))
+            message = message or TXT_PHP_INSTALL_ERRORS.get(str(error), TXT_PHP_SWITCH_ERROR)
+            return onSelReturn(err=f"{message} {error.detail}".rstrip())
+        except (ManagedFsError, OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
+            return onSelReturn(err=f"{TXT_PHP_SWITCH_ERROR} ({type(error).__name__})")
+        except KeyboardInterrupt:
+            return onSelReturn(ok=TXT_PHP_CANCELLED)
 
     def _review(self, item: c_menu_item) -> onSelReturn:
         try:
@@ -665,6 +743,8 @@ class _SeriesMenu(c_menu):
         self.menu.append(_section(TXT_PHP_PACKAGES_EXT))
         if view.managed:
             self.menu.append(c_menu_item(TXT_PHP_BUILD_DRAFT, "b", self._source_build_menu, data=view.builds[0]))
+        elif version == "8.2" and transition_present():
+            self.menu.append(c_menu_item(TXT_PHP_APT_ACTIVE))
         else:
             self.menu.append(c_menu_item(TXT_PHP_EDIT_PACKAGES, "b", self._packages_menu, data=version))
         self.menu.append(c_menu_item(TXT_PHP_UPDATES, "u", self._updates_menu, data=usage))
@@ -728,7 +808,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose PHP inventory, guarded changes and diagnostics in SysApps."""
 
-    _VERSION_: str = "0.8.0"
+    _VERSION_: str = "0.9.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 

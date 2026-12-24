@@ -237,3 +237,20 @@ TXT_PHP_EDITOR_UNAVAILABLE = "No mcedit, nano or vi editor is installed."
 TXT_PHP_EDIT_INI_CONFIRM = "Open {sapi} php.ini in {editor}?\n{path}"
 TXT_PHP_INI_EDIT_FAILED = "Could not complete the php.ini edit."
 TXT_PHP_INI_BACKUP = "Original file saved to {backup}."
+
+TXT_PHP_APT_MOVE = "Migrate APT/Surý to managed PHP 8.2"
+TXT_PHP_APT_RETURN = "Restore the original APT PHP 8.2"
+TXT_PHP_APT_ACTIVE = "APT → managed FPM 8.2.37, separate CLI"
+TXT_PHP_APT_WEB = "Local probe required on this FPM, e.g. web.test/health.php.\nInclude the modules array as documented. Requests use 127.0.0.1."
+TXT_PHP_APT_SCOPE = "Affects all pools on this service. APT, CGI, ISPConfig and system CLI stay unchanged."
+TXT_PHP_APT_CONFIRM = "Switch CLI in /opt/phpsys/apt82, restart FPM and check the site?"
+TXT_PHP_APT_OK = "Verified PHP {version} in CLI, FPM and on the website."
+TXT_PHP_APT_ERRORS = {
+    "apt_modules": "Could not retain extensions",
+    "apt_runtime": "Cannot verify CLI and FPM.",
+    "apt_config": "Cannot safely import this configuration.",
+    "apt_override": "The service has another override or a pending reload.",
+    "apt_sites": "Cannot verify website assignments in ISPConfig.",
+    "probe_input": "Enter the local website and the path to its PHP probe.",
+    "rollback_incomplete": "Restore not verified. Check current, the drop-in and php8.2-fpm.",
+}

@@ -235,6 +235,10 @@ def apply_reviewed_transaction(transaction: AptTransaction, rebuild: Callable[[]
     """Revalidate the approved simulation, save the baseline, and run interactive APT."""
     if os.name != "posix" or os.geteuid() != 0:
         raise ValueError("Applying the plan requires a root SysApps session")
+    if transaction.series == "8.2":
+        from .apt_transition import transition_present
+        if transition_present():
+            raise ValueError("Restore the distribution FPM runtime before changing its APT packages")
     if not transaction.operations:
         raise ValueError("The reviewed plan is empty")
     if transaction != rebuild():

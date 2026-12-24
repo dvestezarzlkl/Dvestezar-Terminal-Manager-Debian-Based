@@ -201,16 +201,63 @@ if (($_SERVER['REMOTE_ADDR'] ?? '') !== '127.0.0.1') {
     exit;
 }
 $key = 'sysapps-health-' . bin2hex(random_bytes(12));
-$ok = apcu_store($key, 42, 10) && apcu_fetch($key) === 42;
-apcu_delete($key);
+$ok = function_exists('apcu_store') && apcu_store($key, 42, 10) && apcu_fetch($key) === 42;
+if ($ok) { apcu_delete($key); }
 header('Content-Type: application/json');
 echo json_encode(['version' => PHP_VERSION, 'sapi' => PHP_SAPI,
-    'apcu' => phpversion('apcu'), 'cache' => $ok, 'pid' => getmypid()]);
+    'apcu' => phpversion('apcu'), 'cache' => $ok, 'pid' => getmypid(),
+    'modules' => get_loaded_extensions()]);
 ```
 
 Restrict access in the web server too when a reverse proxy is present.
 Remove a temporary probe after the last rollback check. The manager never
 writes into the site directory.
+
+### Move an APT/Surý 8.2 service to managed PHP
+
+Use the **system 8.2 → Updates → m** entry. This changes every pool served
+by `php8.2-fpm.service`, including sites outside ISPConfig. Check the socket
+list and website assignments. Unknown Apache usage does not imply zero sites.
+Select the verified **apt-transition** ZIP for this x86-64 host from
+[Ubuntu 20.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51675082499/artifacts/17804253310) or
+[Ubuntu 24.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51675082499/artifacts/17803159702).
+Original tar.gz files also work. Both artifacts use PHP 8.2.37, APCu 5.1.28
+and a separate set of optional shared extensions. Source CI commit
+`88012c2ffac2342783878490f229a53105b68b14`. The manager checks the exact digest
+before extraction. For future releases retain both original archives before
+CI retention expires.
+
+1. Prepare the local-only health endpoint above **on the APT pool**. Its
+   `modules` array is required here. Use the same URL for both directions.
+2. Check the preview and confirm. SysApps repeats the review and rejects a
+   changed plan. The protected `transition.json` in the selected build records
+   the complete installed 8.2 package list, CLI and FPM extensions, checksums,
+   registration, site names and listeners. Local ini settings are captured
+   separately per SAPI. Review these settings again after later changes.
+3. The service uses a single owned override in
+   `/etc/systemd/system/php8.2-fpm.service.d/80-sysapps-php82.conf`.
+   It restarts with the same pools, sockets and boot state. Only the PHP
+   runtime and its local ini change. The manager checks the worker's parent
+   PID and all FPM modules on the website. Failure restores the previous
+   link and unit override and verifies the website again.
+4. Use `/opt/phpsys/apt82/current/bin/php` for CLI jobs that should follow
+   the switch. Existing system CLI paths, CGI, ISPConfig records and the
+   independent m8.2 service stay unchanged. Packages and repositories remain
+   installed. Avoid external APT or pool edits during the rollback window.
+5. For a manual return use **system 8.2 → Updates → r**, enter the probe
+   and confirm. The saved manifest, original APT installation and live web
+   must still match. No archive is required. The CLI link then resolves to
+   `/usr/bin/php8.2`. A failed return reactivates the managed runtime.
+   Preserve the checked tree under `/opt/phpsys/apt82/builds` for audit.
+
+The profile needs an active stock unit without other drop-ins, local Unix
+sockets, matching CLI/FPM versions and the 20220829 NTS ABI. It accepts
+versioned, dpkg-verified local PECL modules (igbinary, msgpack, memcached,
+Redis, Xdebug and Imagick) after staging and a load test. Bundled optional
+modules come from the target source. Missing modules, unsupported loader
+paths, a newer installed patch, changed source or an unverifiable web stop
+the transfer. Review the service, current link and manifest before retrying
+an incomplete restore. No package removal or repository changes are made.
 
 ### First managed PHP 8.2 install
 

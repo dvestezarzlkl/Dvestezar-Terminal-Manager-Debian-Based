@@ -40,16 +40,24 @@ class WebProbe:
         return cls(host.lower(), "/" + path)
 
     def verify(self, plan: RuntimeProfile, master: int) -> None:
+        self.verify_runtime(plan.build.version, master, plan.profile.apcu_version)
+
+    def verify_runtime(self, version: str, master: int, apcu: str | None,
+                       modules: tuple[str, ...] = ()) -> None:
+        """Check the responding worker, optionally including the complete extension set."""
         client = http.client.HTTPConnection("127.0.0.1", 80, timeout=5)
         try:
             client.request("GET", self.path, headers={"Host": self.host, "Cache-Control": "no-store"})
             reply = client.getresponse()
             if reply.status != 200:
                 raise ManagedInstallError("web_probe", f"HTTP {reply.status}")
-            data = json.loads(reply.read(2049))
-            if (not isinstance(data, dict) or data.get("version") != plan.build.version
-                    or data.get("sapi") != "fpm-fcgi" or data.get("apcu") != plan.profile.apcu_version
-                    or data.get("cache") is not True or type(data.get("pid")) is not int
+            data = json.loads(reply.read(8193))
+            if (not isinstance(data, dict) or data.get("version") != version
+                    or data.get("sapi") != "fpm-fcgi" or type(data.get("pid")) is not int
+                    or (apcu is not None and (data.get("apcu") != apcu or data.get("cache") is not True))
+                    or (modules and (not isinstance(data.get("modules"), list)
+                                     or not all(isinstance(name, str) for name in data["modules"])
+                                     or set(modules) != {name.lower() for name in data["modules"]}))
                     or data["pid"] <= 1):
                 raise ManagedInstallError("web_probe")
             # Site must actually use a child of this master, even for equal PHP versions.
@@ -104,36 +112,41 @@ def check_candidate(plan: RuntimeProfile, runtime: Path) -> None:
         _check_cli(plan, runtime, ini)
         if not validate_fpm_config(binary, config / "php-fpm.conf", ini):
             raise ManagedInstallError("fpm_check")
-        sock = root / "test.sock"
-        conf = root / "php-fpm.conf"
-        conf.write_text(
-            f"[global]\nerror_log={root}/log\n[probe]\nlisten={sock}\n"
-            "user=www-data\ngroup=www-data\npm=ondemand\npm.max_children=1\nping.path=/ping\n",
-            encoding="ascii",
-        )
-        with subprocess.Popen(
-            [str(binary), "-F", "-c", str(ini), "-y", str(conf)], env=_MASKED_RUNTIME_ENV,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        ) as process:
+        smoke_pool(binary, ini, root)
+
+
+def smoke_pool(binary: Path, ini: Path, root: Path) -> None:
+    """Start only a disposable pool with a private socket, then ping it if possible."""
+    sock = root / "test.sock"
+    conf = root / "php-fpm.conf"
+    conf.write_text(
+        f"[global]\nerror_log={root}/log\n[probe]\nlisten={sock}\n"
+        "user=www-data\ngroup=www-data\npm=ondemand\npm.max_children=1\nping.path=/ping\n",
+        encoding="ascii",
+    )
+    with subprocess.Popen(
+        [str(binary), "-F", "-c", str(ini), "-y", str(conf)], env=_MASKED_RUNTIME_ENV,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ) as process:
+        try:
+            _wait_socket(sock)
+            client = shutil.which("cgi-fcgi", path=os.defpath)
+            if client:
+                result = subprocess.run(
+                    [client, "-bind", "-connect", str(sock)], timeout=5,
+                    env={**_MASKED_RUNTIME_ENV, "REQUEST_METHOD": "GET", "SCRIPT_NAME": "/ping",
+                         "SCRIPT_FILENAME": "/ping", "REQUEST_URI": "/ping"},
+                    capture_output=True, stdin=subprocess.DEVNULL, check=False,
+                )
+                if result.returncode or not result.stdout.rstrip().endswith(b"pong"):
+                    raise ManagedInstallError("socket_check")
+        finally:
+            process.terminate()
             try:
-                _wait_socket(sock)
-                client = shutil.which("cgi-fcgi", path=os.defpath)
-                if client:
-                    result = subprocess.run(
-                        [client, "-bind", "-connect", str(sock)], timeout=5,
-                        env={**_MASKED_RUNTIME_ENV, "REQUEST_METHOD": "GET", "SCRIPT_NAME": "/ping",
-                             "SCRIPT_FILENAME": "/ping", "REQUEST_URI": "/ping"},
-                        capture_output=True, stdin=subprocess.DEVNULL, check=False,
-                    )
-                    if result.returncode or not result.stdout.rstrip().endswith(b"pong"):
-                        raise ManagedInstallError("socket_check")
-            finally:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 
 def check_running(plan: RuntimeProfile, service: c_service, enabled: bool,

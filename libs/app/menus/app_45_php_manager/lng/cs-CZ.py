@@ -237,3 +237,20 @@ TXT_PHP_EDITOR_UNAVAILABLE = "Chybí editor mcedit, nano i vi."
 TXT_PHP_EDIT_INI_CONFIRM = "Otevřít php.ini pro {sapi} v editoru {editor}?\n{path}"
 TXT_PHP_INI_EDIT_FAILED = "Úpravu php.ini se nepodařilo dokončit."
 TXT_PHP_INI_BACKUP = "Záloha původního souboru je v {backup}."
+
+TXT_PHP_APT_MOVE = "Přejít z APT/Surý na vlastní PHP 8.2"
+TXT_PHP_APT_RETURN = "Vrátit původní PHP 8.2 z APT"
+TXT_PHP_APT_ACTIVE = "APT → vlastní FPM 8.2.37, samostatné CLI"
+TXT_PHP_APT_WEB = "Povinná místní sonda na tomto FPM, např. web.test/health.php.\nMusí vrátit i pole modules podle návodu. Spojení vede přes 127.0.0.1."
+TXT_PHP_APT_SCOPE = "Změna zasáhne všechny pooly této služby. APT, CGI, ISPConfig a systémové CLI se nezmění."
+TXT_PHP_APT_CONFIRM = "Přepnout CLI v /opt/phpsys/apt82, restartovat FPM a ověřit web?"
+TXT_PHP_APT_OK = "Ověřeno PHP {version} v CLI, FPM i na webu."
+TXT_PHP_APT_ERRORS = {
+    "apt_modules": "Nepodařilo se zachovat rozšíření",
+    "apt_runtime": "Nelze ověřit shodu CLI a FPM.",
+    "apt_config": "Konfiguraci nelze bezpečně převzít.",
+    "apt_override": "Služba má cizí úpravu nebo čeká na opětovné načtení.",
+    "apt_sites": "Nelze ověřit přiřazení webů v ISPConfigu.",
+    "probe_input": "Zadejte místní web a cestu ke kontrolnímu skriptu PHP.",
+    "rollback_incomplete": "Nelze ověřit návrat. Zkontrolujte aktuální odkaz, drop-in a službu php8.2-fpm.",
+}
