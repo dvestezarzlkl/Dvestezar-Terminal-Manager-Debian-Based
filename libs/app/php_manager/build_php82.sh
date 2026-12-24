@@ -28,13 +28,13 @@ if [[ "$version" == 8.2.* ]]; then
     # Keep it stable for the entire 8.2 line, including the upgrade test baseline.
     prefix="/opt/phpsys/php-8.2.37"
 fi
+base_dir="$(realpath -- "$1")"
+work_dir="$(mktemp -d -- "$base_dir/phpsys-${version}.XXXXXXXX")"
 config="$prefix/etc"
 extra=()
 if [[ "${PHPSYS_PROFILE:-}" = apt82 ]]; then
     source "$script_dir/apt_profile.sh"
 fi
-base_dir="$(realpath -- "$1")"
-work_dir="$(mktemp -d -- "$base_dir/phpsys-${version}.XXXXXXXX")"
 archive="php-${version}.tar.xz"
 printf 'Build workspace: %s\n' "$work_dir"
 cd -- "$work_dir"

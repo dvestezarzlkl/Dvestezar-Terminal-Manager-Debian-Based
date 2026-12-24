@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/test-php-apt-transition.yml
       - libs/app/php_manager/apt_profile.sh
+      - libs/app/php_manager/build_php82.sh
   workflow_dispatch:
 
 permissions:

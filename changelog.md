@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CI připraví privátní pracovní adresář před načtením profilu a ověřuje i změny společného skriptu.
+
 - Profil sestavení vyhledá IMAP v umístění balíku Ubuntu i při použití vícearchitekturní cesty pro LDAP.
 
 - Pro přechod z balíkového PHP 8.2 vzniká samostatný artefakt pro Ubuntu 20.04 a 24.04. Volitelné moduly se sestavují ze stejných zdrojů jako CLI a FPM a vybírají se pro každé rozhraní zvlášť (#3556).
