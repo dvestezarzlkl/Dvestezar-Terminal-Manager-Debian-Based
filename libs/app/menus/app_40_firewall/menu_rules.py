@@ -35,14 +35,13 @@ from .config import (
 from .hub_sync import sync_local_rules_best_effort
 from .effective_config import resolve_local_firewall_config
 from .menu_helpers import (
-    color_action,
-    color_direction,
-    color_protocol,
+    color_rule_value,
     context_block,
     pick,
     pick_interface,
     prompt,
     render_progress,
+    rule_enabled_label,
 )
 from .menu_ports import FirewallPortEditorMenu
 from .menu_vpn import VpnServersMenu
@@ -84,11 +83,11 @@ def _rule_row(rule: FirewallRule, vpn_names: dict[str, str]) -> dict[str, str]:
     if rule.dst_ports or rule.destination_port_lists:
         destination += f" [{_port_label(rule.dst_ports, rule.destination_port_lists)}]"
     return {
-        "state": TXT_FW_EDITOR_ENABLED if rule.enabled else TXT_FW_EDITOR_DISABLED,
+        "state": rule_enabled_label(rule.enabled),
         "name": rule.name or TXT_FW_TABLE_RULE,
-        "action": color_action(rule.action),
-        "direction": color_direction(rule.direction),
-        "protocol": color_protocol(rule.protocol),
+        "action": rule.action,
+        "direction": rule.direction,
+        "protocol": rule.protocol,
         "source": source,
         "destination": destination,
         "vpn": vpn_names.get(rule.vpn_server_id, "?") if rule.vpn_server_id else "-",
@@ -99,12 +98,10 @@ def _rule_context(rule: FirewallRule) -> dict[str, str]:
     destination = rule.destination or "*"
     return {
         TXT_FW_EDITOR_NAME_ITEM: rule.name or "*",
-        TXT_FW_EDITOR_ENABLED_ITEM: (
-            TXT_FW_EDITOR_ENABLED if rule.enabled else TXT_FW_EDITOR_DISABLED
-        ),
-        TXT_FW_EDITOR_CHAIN_ITEM: color_direction(rule.direction),
-        TXT_FW_EDITOR_ACTION_ITEM: color_action(rule.action),
-        TXT_FW_EDITOR_PROTOCOL_ITEM: color_protocol(rule.protocol),
+        TXT_FW_EDITOR_ENABLED_ITEM: color_rule_value(rule_enabled_label(rule.enabled)),
+        TXT_FW_EDITOR_CHAIN_ITEM: color_rule_value(rule.direction),
+        TXT_FW_EDITOR_ACTION_ITEM: color_rule_value(rule.action),
+        TXT_FW_EDITOR_PROTOCOL_ITEM: color_rule_value(rule.protocol),
         TXT_FW_EDITOR_FROM_ADDR_ITEM: rule.source or "*",
         TXT_FW_EDITOR_SOURCE_LIST_ITEM: _source_lists_label(rule),
         TXT_FW_EDITOR_FROM_PORT_ITEM: _port_label(
@@ -221,29 +218,25 @@ class FirewallRuleEditorMenu(c_menu):
                 TXT_FW_EDITOR_ENABLED_ITEM,
                 "e",
                 self.edit_enabled,
-                atRight=(
-                    TXT_FW_EDITOR_ENABLED
-                    if self.draft.enabled
-                    else TXT_FW_EDITOR_DISABLED
-                ),
+                atRight=color_rule_value(rule_enabled_label(self.draft.enabled)),
             ),
             c_menu_item(
                 TXT_FW_EDITOR_CHAIN_ITEM,
                 "c",
                 self.edit_direction,
-                atRight=color_direction(self.draft.direction),
+                atRight=color_rule_value(self.draft.direction),
             ),
             c_menu_item(
                 TXT_FW_EDITOR_ACTION_ITEM,
                 "a",
                 self.edit_action,
-                atRight=color_action(self.draft.action),
+                atRight=color_rule_value(self.draft.action),
             ),
             c_menu_item(
                 TXT_FW_EDITOR_PROTOCOL_ITEM,
                 "p",
                 self.edit_protocol,
-                atRight=color_protocol(self.draft.protocol),
+                atRight=color_rule_value(self.draft.protocol),
             ),
             c_menu_item(
                 TXT_FW_EDITOR_FROM_ADDR_ITEM,
@@ -359,8 +352,8 @@ class FirewallRuleEditorMenu(c_menu):
         value = pick(
             TXT_FW_EDITOR_ENABLED_PROMPT,
             [
-                ("y", TXT_FW_EDITOR_ENABLED, True),
-                ("n", TXT_FW_EDITOR_DISABLED, False),
+                ("y", color_rule_value(rule_enabled_label(True)), True),
+                ("n", color_rule_value(rule_enabled_label(False)), False),
             ],
             self.minMenuWidth,
             title=TXT_FW_STANDARD_FORM,
@@ -372,13 +365,13 @@ class FirewallRuleEditorMenu(c_menu):
         value = pick(
             TXT_FW_EDITOR_DIRECTION,
             [
-                ("i", text_color(TXT_FW_EDITOR_DIR_INPUT, en_color.RED), "input"),
+                ("i", color_rule_value("input", label=TXT_FW_EDITOR_DIR_INPUT), "input"),
                 (
                     "f",
-                    text_color(TXT_FW_EDITOR_DIR_FORWARD, en_color.YELLOW),
+                    color_rule_value("forward", label=TXT_FW_EDITOR_DIR_FORWARD),
                     "forward",
                 ),
-                ("o", text_color(TXT_FW_EDITOR_DIR_OUTPUT, en_color.GREEN), "output"),
+                ("o", color_rule_value("output", label=TXT_FW_EDITOR_DIR_OUTPUT), "output"),
             ],
             self.minMenuWidth,
             title=TXT_FW_STANDARD_FORM,
@@ -390,9 +383,9 @@ class FirewallRuleEditorMenu(c_menu):
         value = pick(
             TXT_FW_EDITOR_ACTION,
             [
-                ("a", text_color(TXT_FW_EDITOR_ACTION_ALLOW, en_color.GREEN), "allow"),
-                ("d", text_color(TXT_FW_EDITOR_ACTION_DENY, en_color.YELLOW), "deny"),
-                ("r", text_color(TXT_FW_EDITOR_ACTION_REJECT, en_color.RED), "reject"),
+                ("a", color_rule_value("allow", label=TXT_FW_EDITOR_ACTION_ALLOW), "allow"),
+                ("d", color_rule_value("deny", label=TXT_FW_EDITOR_ACTION_DENY), "deny"),
+                ("r", color_rule_value("reject", label=TXT_FW_EDITOR_ACTION_REJECT), "reject"),
             ],
             self.minMenuWidth,
             title=TXT_FW_STANDARD_FORM,
@@ -405,8 +398,8 @@ class FirewallRuleEditorMenu(c_menu):
             TXT_FW_EDITOR_PROTOCOL,
             [
                 ("a", TXT_FW_EDITOR_PROTO_ANY, "any"),
-                ("t", color_protocol("tcp"), "tcp"),
-                ("u", color_protocol("udp"), "udp"),
+                ("t", color_rule_value("tcp"), "tcp"),
+                ("u", color_rule_value("udp"), "udp"),
                 ("i", "ICMP", "icmp"),
             ],
             self.minMenuWidth,
@@ -646,11 +639,11 @@ class FirewallRulesMenu(c_menu):
         if standard_rules:
             vpn_names = {server.server_id: server.name for server in cfg.vpn_servers}
             fields = {
-                "state": TableField(TXT_FW_TABLE_STATE),
+                "state": TableField(TXT_FW_TABLE_STATE, on_done=color_rule_value),
                 "name": TableField(TXT_FW_TABLE_RULE, max_width=16),
-                "action": TableField(TXT_FW_TABLE_ACTION),
-                "direction": TableField(TXT_FW_TABLE_DIRECTION),
-                "protocol": TableField(TXT_FW_TABLE_PROTOCOL),
+                "action": TableField(TXT_FW_TABLE_ACTION, on_done=color_rule_value),
+                "direction": TableField(TXT_FW_TABLE_DIRECTION, on_done=color_rule_value),
+                "protocol": TableField(TXT_FW_TABLE_PROTOCOL, on_done=color_rule_value),
                 "source": TableField(TXT_FW_TABLE_SOURCE, max_width=17),
                 "destination": TableField(TXT_FW_TABLE_DESTINATION, max_width=17),
                 "vpn": TableField(TXT_FW_TABLE_VPN, max_width=10),

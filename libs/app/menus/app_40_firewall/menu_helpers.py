@@ -20,27 +20,36 @@ _PORT_INPUT_RE = re.compile(
 _INTERFACE_RE = re.compile(r"^[a-zA-Z0-9_.+-]{1,15}$")
 
 
-def color_direction(value: str) -> str:
-    return text_color(value.upper(), {
-        "input": en_color.RED,
-        "output": en_color.GREEN,
-        "forward": en_color.YELLOW,
-    }.get(value, en_color.WHITE))
+_RULE_COLORS: dict[str, en_color] = {
+    "allow": en_color.GREEN,
+    "deny": en_color.YELLOW,
+    "drop": en_color.YELLOW,
+    "reject": en_color.RED,
+    "input": en_color.RED,
+    "output": en_color.GREEN,
+    "forward": en_color.YELLOW,
+    "tcp": en_color.GREEN,
+    "udp": en_color.CYAN,
+    TXT_FW_EDITOR_ENABLED.casefold(): en_color.GREEN,
+    TXT_FW_EDITOR_DISABLED.casefold(): en_color.BRIGHT_BLACK,
+}
 
 
-def color_action(value: str) -> str:
-    return text_color(("DROP" if value == "deny" else value.upper()), {
-        "allow": en_color.GREEN,
-        "deny": en_color.YELLOW,
-        "reject": en_color.RED,
-    }.get(value, en_color.WHITE))
+def rule_enabled_label(enabled: bool) -> str:
+    """Return the localized label for a configured rule state."""
+    return TXT_FW_EDITOR_ENABLED if enabled else TXT_FW_EDITOR_DISABLED
 
 
-def color_protocol(value: str) -> str:
-    return text_color(value.upper(), {
-        "tcp": en_color.GREEN,
-        "udp": en_color.CYAN,
-    }.get(value, en_color.WHITE))
+def color_rule_value(
+    value: object, formatted: str | None = None, *, label: str | None = None,
+) -> str:
+    """Apply the shared rule palette in a menu or as a TableField on_done."""
+    raw = str(value)
+    key = raw.casefold()
+    if label is None:
+        display = formatted if formatted is not None else raw
+        label = "DROP" if key == "deny" else display.upper()
+    return text_color(label, _RULE_COLORS.get(key, en_color.WHITE))
 
 
 def context_block(

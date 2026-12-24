@@ -3,6 +3,7 @@
 ## v2.26.18-rc.16
 
 - SFTP Manager 1.3.13 používá tabulky JBLibs pro katalog šablon, jejich mountpointy i přiřazení (#3557).
+- Firewall Manager 0.16.6 používá stejné barvy stavů, akcí, směrů a protokolů v přehledu a v editoru pravidel (#3557).
 
 ## v2.26.18-rc.15
 

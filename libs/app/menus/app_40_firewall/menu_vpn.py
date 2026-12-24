@@ -39,11 +39,13 @@ from .config import (
 )
 from .hub_sync import sync_local_rules_best_effort
 from .menu_helpers import (
+    color_rule_value,
     pick,
     pick_interface,
     progress_block,
     prompt,
     render_progress,
+    rule_enabled_label,
 )
 
 
@@ -304,7 +306,7 @@ class VpnServerRulesMenu(c_menu):
             ),
         ]
         for index, rule in enumerate(bans, start=1):
-            state = TXT_FW_EDITOR_ENABLED if rule.enabled else TXT_FW_EDITOR_DISABLED
+            state = color_rule_value(rule_enabled_label(rule.enabled))
             until = rule.ban_to or TXT_FW_VPN_BAN_PERMANENT
             self.menu.append(c_menu_item(
                 f"[{state}] {rule.name}: {rule.source} -> {until}",

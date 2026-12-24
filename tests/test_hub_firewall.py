@@ -116,10 +116,10 @@ class HubFirewallCollectorTests(unittest.TestCase):
         name = "long-rule-name-" * 4
         first = FirewallRule(
             "b" * 32, "standard", enabled=False, name=name + "one",
-            source_lists=("office",), protocol="tcp", dst_ports="443",
+            source_lists=("office",), action="deny", protocol="tcp", dst_ports="443",
         )
         ban = FirewallRule("c" * 32, "vpn_ban", name="VPN ban")
-        second = FirewallRule("a" * 32, "standard", name=name + "two")
+        second = FirewallRule("a" * 32, "standard", name=name + "two", protocol="udp")
         screen = menu_rules.FirewallRulesMenu()
         with patch.object(
             menu_rules, "load_config", return_value=FirewallConfig(rules=(first, ban, second)),
@@ -131,7 +131,23 @@ class HubFirewallCollectorTests(unittest.TestCase):
             ("1", first.rule_id), ("2", second.rule_id),
         ])
         self.assertIn("…", numbered[0].label)
-        self.assertIn(menu_rules.TXT_FW_EDITOR_DISABLED, numbered[0].label)
+        self.assertIn(menu_rules.text_color("DROP", menu_rules.en_color.YELLOW), numbered[0].label)
+        self.assertIn(menu_rules.text_color("ALLOW", menu_rules.en_color.GREEN), numbered[1].label)
+        self.assertIn(menu_rules.text_color("TCP", menu_rules.en_color.GREEN), numbered[0].label)
+        self.assertIn(menu_rules.text_color("UDP", menu_rules.en_color.CYAN), numbered[1].label)
+        self.assertIn(menu_rules.text_color(
+            menu_rules.TXT_FW_EDITOR_DISABLED, menu_rules.en_color.BRIGHT_BLACK,
+        ), numbered[0].label)
+        self.assertIn(menu_rules.text_color(
+            menu_rules.TXT_FW_EDITOR_ENABLED, menu_rules.en_color.GREEN,
+        ), numbered[1].label)
+        for rule, item in zip((first, second), numbered, strict=True):
+            context = menu_rules._rule_context(rule)
+            for label in (
+                menu_rules.TXT_FW_EDITOR_ENABLED_ITEM, menu_rules.TXT_FW_EDITOR_ACTION_ITEM,
+                menu_rules.TXT_FW_EDITOR_CHAIN_ITEM, menu_rules.TXT_FW_EDITOR_PROTOCOL_ITEM,
+            ):
+                self.assertIn(context[label], item.label)
         self.assertIn("@office", numbered[0].label)
         self.assertIn("[443]", numbered[0].label)
         self.assertEqual(numbered[1].onSelect, screen.rule_action)
@@ -157,7 +173,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
     def test_active_menu_prioritizes_edit_and_explicit_guarded_runtime_actions(self):
         self.assertEqual(firewall_menu._HUB_PROVIDER_KEY_, "ufw")
         self.assertTrue(callable(firewall_menu.hub_collect))
-        self.assertEqual(firewall_menu.menu._VERSION_, "0.16.5")
+        self.assertEqual(firewall_menu.menu._VERSION_, "0.16.6")
         screen = firewall_menu.menu()
         with patch.object(
             firewall_menu,
@@ -284,7 +300,7 @@ class HubFirewallCollectorTests(unittest.TestCase):
             ctx.fnPrefix = kwargs["fnPrefix"]
             header_rows = list(kwargs["header"](ctx))
             self.assertIn(
-                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.16.5"), "c"),
+                (firewall_menu.TXT_FW_LIVE_TERMINAL_TITLE.format(version="0.16.6"), "c"),
                 header_rows,
             )
             self.assertIn(

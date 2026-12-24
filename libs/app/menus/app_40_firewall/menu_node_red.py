@@ -29,6 +29,7 @@ from .config import (
     set_node_red_access,
 )
 from .hub_sync import sync_local_rules_best_effort
+from .menu_helpers import color_rule_value, rule_enabled_label
 from .node_red_access import (
     NodeRedInstance,
     discover_node_red_instances,
@@ -50,10 +51,11 @@ def _mode(access: FirewallNodeRedAccess | None) -> str:
     return TXT_FW_NODE_RED_MODE_NONE
 
 
-def _state(access: FirewallNodeRedAccess | None) -> str:
+def _state(access: FirewallNodeRedAccess | None, *, colored: bool = False) -> str:
     if access is None:
         return TXT_FW_NODE_RED_NOT_CONFIGURED
-    return TXT_FW_EDITOR_ENABLED if access.enabled else TXT_FW_EDITOR_DISABLED
+    label = rule_enabled_label(access.enabled)
+    return color_rule_value(label) if colored else label
 
 
 def _sources(access: FirewallNodeRedAccess | None) -> str:
@@ -112,7 +114,7 @@ class NodeRedFirewallListMenu(c_menu):
                 title=instance.title,
                 user=instance.system_user,
                 port=instance.port,
-                state=_state(access),
+                state=_state(access, colored=True),
                 sources=_sources(access),
             )
             self.menu.append(c_menu_item(
@@ -128,7 +130,7 @@ class NodeRedFirewallListMenu(c_menu):
                 continue
             label = TXT_FW_NODE_RED_ORPHAN_ITEM.format(
                 user=access.system_user,
-                state=_state(access),
+                state=_state(access, colored=True),
                 sources=_sources(access),
             )
             self.menu.append(c_menu_item(
@@ -196,7 +198,7 @@ class NodeRedFirewallInstanceMenu(c_menu):
                 TXT_FW_NODE_RED_PORT,
                 str(instance.port) if instance is not None else "-",
             ),
-            (TXT_FW_NODE_RED_STATE, _state(access)),
+            (TXT_FW_NODE_RED_STATE, _state(access, colored=True)),
             (TXT_FW_NODE_RED_MODE, _mode(access)),
             (TXT_FW_NODE_RED_SOURCES, _sources(access)),
             (TXT_FW_NODE_RED_APPLY_STATE, TXT_FW_NODE_RED_APPLY_NOTE),

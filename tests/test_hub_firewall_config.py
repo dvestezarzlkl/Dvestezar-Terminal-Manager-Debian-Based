@@ -344,15 +344,15 @@ class HubFirewallConfigTests(unittest.TestCase):
 
     def test_protocol_colors_keep_tcp_green_and_udp_cyan(self):
         self.assertEqual(
-            menu_helpers.color_protocol("tcp"),
+            menu_helpers.color_rule_value("tcp"),
             menu_helpers.text_color("TCP", menu_helpers.en_color.GREEN),
         )
         self.assertEqual(
-            menu_helpers.color_protocol("udp"),
+            menu_helpers.color_rule_value("udp"),
             menu_helpers.text_color("UDP", menu_helpers.en_color.CYAN),
         )
         self.assertNotEqual(
-            menu_helpers.color_protocol("udp"),
+            menu_helpers.color_rule_value("udp"),
             menu_helpers.text_color("UDP", menu_helpers.en_color.BLUE),
         )
 
@@ -405,7 +405,7 @@ class HubFirewallConfigTests(unittest.TestCase):
         self.assertEqual(rows[firewall_menu_rules.TXT_FW_EDITOR_NAME_ITEM].atRight, "ssh")
         self.assertEqual(
             rows[firewall_menu_rules.TXT_FW_EDITOR_ENABLED_ITEM].atRight,
-            firewall_menu_rules.TXT_FW_EDITOR_ENABLED,
+            menu_helpers.text_color(firewall_menu_rules.TXT_FW_EDITOR_ENABLED, menu_helpers.en_color.GREEN),
         )
         self.assertIn("OUTPUT", rows[firewall_menu_rules.TXT_FW_EDITOR_CHAIN_ITEM].atRight)
         self.assertIn("REJECT", rows[firewall_menu_rules.TXT_FW_EDITOR_ACTION_ITEM].atRight)
