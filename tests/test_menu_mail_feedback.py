@@ -127,7 +127,7 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
             self.assertEqual(menuBoss._get_menu_version(menu_cls), menu_cls._VERSION_)
         self.assertEqual(node_red_menu.menu._VERSION_, "1.1.1")
         self.assertEqual(ssh_menu.menu._VERSION_, "1.5.12")
-        self.assertEqual(sftp_menu.menu._VERSION_, "1.3.12")
+        self.assertEqual(sftp_menu.menu._VERSION_, "1.3.13")
 
     def test_global_host_context_uses_fqdn_and_home_avoids_duplicate(self):
         original = menuBoss.c_menu.globalTitle
@@ -314,18 +314,26 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         self.assertFalse(main.changed)
 
     def test_sftp_template_user_navigation_and_delete_guard_refresh(self):
+        from libs.JBLibs.term import text_remove_terminal_ASCII_ESC
+
         main = sftp_menu.menu()
         main.cfg = {
             "users": [{"sftpuser": "developer", "mountTemplates": ["webdev"], "sftpmounts": {}, "sftpcerts": []}],
-            "mountpointTemplates": {"webdev": {"mounts": {}}},
+            "mountpointTemplates": {"webdev": {"mounts": {
+                "mp_docs": {"label": "docs", "path": "/srv/" + "directory-" * 8},
+            }}},
         }
         main.changed = False
         overview = sftp_template_menu.m_mountpoint_templates(main)
         overview.onShowMenu()
         entry = next(item for item in overview.menu if getattr(item, "choice", None) == "1")
-        self.assertEqual(entry.atRight, sftp_template_menu.TXT_SFTP_MENU_TEMPLATE_COUNTS.format(mounts=0, users=1))
+        cells = text_remove_terminal_ASCII_ESC(entry.label).split("|")
+        self.assertEqual([cell.strip() for cell in cells], ["webdev", "1", "1"])
         detail = entry.onSelect
         detail.onShowMenu()
+        mount = self._menu_item(detail.menu, "1")
+        self.assertEqual(mount.data, "mp_docs")
+        self.assertIn("…", mount.label)
         delete_item = next(item for item in detail.menu if getattr(item, "choice", None) == "d")
         self.assertFalse(delete_item.enabled)
         with patch.object(sftp_template_menu, "confirm") as confirmation:
@@ -345,7 +353,9 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         user_menu.onShowMenu()
         assigned = next(item for item in user_menu.menu if getattr(item, "choice", None) == "t").onSelect
         assigned.onShowMenu()
-        toggle = next(item for item in assigned.menu if getattr(item, "choice", None) == "1")
+        toggle = self._menu_item(assigned.menu, "1")
+        self.assertEqual(toggle.data, "webdev")
+        self.assertIn(sftp_template_menu.TXT_SFTP_MENU_TEMPLATE_ASSIGNED, toggle.label)
         with patch.object(sftp_template_menu, "confirm", return_value=True):
             self.assertFalse(assigned.toggle_template(toggle).err)
         users_menu.onShowMenu()
@@ -355,8 +365,9 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         self.assertEqual(next(item for item in detail.menu if getattr(item, "choice", None) == "u").atRight,
                          sftp_template_menu.TXT_SFTP_MENU_QTY.format(count=0))
         overview.onShowMenu()
-        self.assertEqual(next(item for item in overview.menu if getattr(item, "choice", None) == "1").atRight,
-                         sftp_template_menu.TXT_SFTP_MENU_TEMPLATE_COUNTS.format(mounts=0, users=0))
+        updated = self._menu_item(overview.menu, "1")
+        cells = text_remove_terminal_ASCII_ESC(updated.label).split("|")
+        self.assertEqual([cell.strip() for cell in cells], ["webdev", "1", "0"])
         self.assertTrue(main.changed)
 
     def test_sftp_template_rename_menu_cancel_noop_and_success(self):

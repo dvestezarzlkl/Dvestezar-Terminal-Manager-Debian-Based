@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.18-rc.16
+
+- SFTP Manager 1.3.13 používá tabulky JBLibs pro katalog šablon, jejich mountpointy i přiřazení (#3557).
+
 ## v2.26.18-rc.15
 
 - SFTP Manager 1.3.12 používá tabulky JBLibs pro účty, mountpointy a klíče. Číselné volby předávají původní záznamy (#3557).

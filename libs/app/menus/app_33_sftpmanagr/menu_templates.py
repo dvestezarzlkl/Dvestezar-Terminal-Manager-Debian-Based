@@ -10,6 +10,7 @@ loadLng()
 
 from libs.JBLibs.c_menu import c_menu, c_menu_item, c_menu_title_label, onSelReturn
 from libs.JBLibs.input import anyKey, confirm, get_input, select, selectDir, select_item
+from libs.JBLibs.table import TableField, render_table_rows
 from libs.JBLibs.term import text_color, en_color
 
 from .sftp_template_hlp import (
@@ -29,6 +30,12 @@ from .sftp_template_hlp import (
     template_in_use,
     template_users,
     unassign_template,
+)
+
+
+_TEMPLATE_NAME_FIELD = TableField(
+    TXT_SFTP_TABLE_TEMPLATE, max_width=32,
+    on_done=lambda _, value: text_color(value, en_color.YELLOW),
 )
 
 
@@ -63,19 +70,24 @@ class m_mountpoint_templates(c_menu):
             ),
             None,
         ]
-        for idx, (name, template) in enumerate(templates, start=1):
-            mounts = template.get("mounts", {}) if isinstance(template, dict) else {}
+        if not templates:
+            return
+
+        data: list[tuple[str, int, int]] = []
+        for name, template in templates:
+            mounts = template.get("mounts", {})
             count = len(mounts) if isinstance(mounts, dict) else 0
-            self.menu.append(
-                c_menu_item(
-                    text_color(name, en_color.YELLOW),
-                    str(idx),
-                    m_mountpoint_template(name, self.mainMenu),
-                    atRight=TXT_SFTP_MENU_TEMPLATE_COUNTS.format(
-                        mounts=count, users=len(template_users(self.cfg, name))
-                    ),
-                )
-            )
+            data.append((name, count, len(template_users(self.cfg, name))))
+
+        fields = {
+            "template": _TEMPLATE_NAME_FIELD,
+            "mounts": TableField(TXT_SFTP_TABLE_MOUNTS, "int", align="right"),
+            "users": TableField(TXT_SFTP_TABLE_TEMPLATE_USERS, "int", align="right"),
+        }
+        heading, *rows = render_table_rows(data, fields).rows
+        self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+        for idx, ((name, _), row) in enumerate(zip(templates, rows, strict=True), start=1):
+            self.menu.append(c_menu_item(row, str(idx), m_mountpoint_template(name, self.mainMenu)))
 
     def _read_template_name(self, prompt: str) -> Optional[str]:
         return get_input(
@@ -187,17 +199,29 @@ class m_mountpoint_template(c_menu):
             ),
             None,
         ]
-        for idx, (mount_id, row) in enumerate(list_template_mounts(self.cfg, self.template_name), start=1):
-            label = str(row.get("label", mount_id))
-            path = str(row.get("path", ""))
-            item = c_menu_item(
-                text_color(label, en_color.YELLOW) + " → " + text_color(path, en_color.MAGENTA),
-                str(idx),
-                self.modify_mountpoint,
-                atRight=mount_id,
-            )
-            item.data = mount_id
-            self.menu.append(item)
+        mounts = list_template_mounts(self.cfg, self.template_name)
+        if not mounts:
+            return
+
+        data = [
+            (str(row.get("label", mount_id)), str(row.get("path", "")), mount_id)
+            for mount_id, row in mounts
+        ]
+        fields = {
+            "alias": TableField(
+                TXT_SFTP_TABLE_ALIAS, max_width=22,
+                on_done=lambda _, value: text_color(value, en_color.YELLOW),
+            ),
+            "path": TableField(
+                TXT_SFTP_TABLE_PATH, max_width=40,
+                on_done=lambda _, value: text_color(value, en_color.MAGENTA),
+            ),
+            "id": TableField(TXT_SFTP_TABLE_MOUNT_ID, max_width=36),
+        }
+        heading, *rows = render_table_rows(data, fields).rows
+        self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+        for idx, ((mount_id, _), row) in enumerate(zip(mounts, rows, strict=True), start=1):
+            self.menu.append(c_menu_item(row, str(idx), self.modify_mountpoint, data=mount_id))
 
     def _header(self, label: str, target: str) -> None:
         print(TXT_SFTP_MENU_TEMPLATE_MOUNTPOINT_HEADER.format(name=self.template_name))
@@ -369,20 +393,18 @@ class m_user_templates(c_menu):
         if not templates:
             self.menu.append(c_menu_title_label(TXT_SFTP_MENU_TEMPLATE_NONE))
             return
-        for idx, (name, _) in enumerate(templates, start=1):
-            is_assigned = name in assigned
-            item = c_menu_item(
-                text_color(name, en_color.YELLOW),
-                str(idx),
-                self.toggle_template,
-                atRight=(
-                    TXT_SFTP_MENU_TEMPLATE_ASSIGNED
-                    if is_assigned
-                    else TXT_SFTP_MENU_TEMPLATE_NOT_ASSIGNED
-                ),
-            )
-            item.data = name
-            self.menu.append(item)
+        fields = {
+            "template": _TEMPLATE_NAME_FIELD,
+            "assignment": TableField(TXT_SFTP_TABLE_TEMPLATE_ASSIGNMENT),
+        }
+        data = [
+            (name, TXT_SFTP_MENU_TEMPLATE_ASSIGNED if name in assigned else TXT_SFTP_MENU_TEMPLATE_NOT_ASSIGNED)
+            for name, _ in templates
+        ]
+        heading, *rows = render_table_rows(data, fields).rows
+        self.menu.append(c_menu_item(text_color(heading, en_color.BRIGHT_BLACK)))
+        for idx, ((name, _), row) in enumerate(zip(templates, rows, strict=True), start=1):
+            self.menu.append(c_menu_item(row, str(idx), self.toggle_template, data=name))
 
     def toggle_template(self, selItem: c_menu_item) -> Optional[onSelReturn]:
         name = selItem.data

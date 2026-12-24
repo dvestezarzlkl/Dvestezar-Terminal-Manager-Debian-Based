@@ -1,5 +1,9 @@
 # SFTP Manager Changelog
 
+## 1.3.13
+
+- Katalog šablon, mountpointy v šabloně a přiřazení šablon používají společné tabulky JBLibs.
+
 ## 1.3.12
 
 - Seznam účtů, mountpointů a klíčů používá tabulky JBLibs. Číselné volby předávají původní objekty a akce.

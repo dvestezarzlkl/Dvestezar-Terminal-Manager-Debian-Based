@@ -78,7 +78,7 @@ class menu(c_menu):
     # aktuální konfigurace
     cfg:Dict
 
-    _VERSION_: str = "1.3.12"
+    _VERSION_: str = "1.3.13"
     __VERSION__ = _VERSION_
 
     def user_menu(self, username: str) -> "m_user":
