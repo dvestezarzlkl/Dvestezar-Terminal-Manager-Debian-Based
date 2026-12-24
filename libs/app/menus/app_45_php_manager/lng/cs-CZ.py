@@ -171,7 +171,28 @@ TXT_PHP_SAPIS = "Režimy PHP"
 TXT_PHP_EDIT_PACKAGES = "Správa balíků a rozšíření"
 TXT_PHP_UPDATES = "Aktualizace"
 TXT_PHP_CHECK_THIS = "Zkontrolovat aktualizace této řady"
-TXT_PHP_PREPARE_MANAGED_UPDATE = "Připravit návrh aktualizace vlastního buildu"
+TXT_PHP_SWITCH_AVAILABLE = "Jiný build"
+TXT_PHP_SWITCH_CURRENT = "Aktivní build PHP"
+TXT_PHP_SWITCH_UPDATE = "Aktualizovat z ověřeného archivu"
+TXT_PHP_SWITCH_ROLLBACK = "Vrátit předchozí build"
+TXT_PHP_SWITCH_WEB = "Kontrolní web a cesta"
+TXT_PHP_SWITCH_WEB_NOTE = "Volitelná kontrola HTTP na tomto serveru, např. web.test/health.php.\nPoužijte PHP sondu podle návodu. Enter provede kontrolu CLI, FPM a socketů bez HTTP."
+TXT_PHP_SWITCH_REVIEW = "Ověřuji build, konfiguraci, weby a zkušební FPM…"
+TXT_PHP_SWITCH_CHECKED = "Knihovny, rozšíření, konfigurace a zkušební FPM ověřeny"
+TXT_PHP_SWITCH_SCOPE = "Přepnu build a restartuji FPM. Weby mohou mít krátký výpadek.\nKonfigurace a pooly zůstanou zachované. Při chybě obnovím původní build."
+TXT_PHP_SWITCH_CONFIRM = "Přepnout na uvedený build a restartovat FPM?"
+TXT_PHP_SWITCH_PROGRESS = "Opakuji kontroly, přepínám PHP a ověřuji službu…"
+TXT_PHP_SWITCH_OK = "Ověřený aktivní build PHP {build}"
+TXT_PHP_SWITCH_ERROR = "Přepnutí vlastního PHP selhalo."
+TXT_PHP_SWITCH_ERRORS = {
+    "same_build": "Cílový build už je aktivní.",
+    "runtime_state": "Zkontrolujte běh vlastní služby FPM a její konfiguraci.",
+    "probe_input": "Zadejte pouze doménu a cestu k souboru PHP, bez protokolu, portu a parametrů.",
+    "web_probe": "Web nepotvrdil běžící PHP, FPM a APCu.",
+    "no_previous": "Předchozí ověřený build není dostupný.",
+    "restored": "Kontrola selhala. Původní build byl obnoven a ověřen.",
+    "rollback_incomplete": "Automatický návrat se nepodařilo ověřit. Zkontrolujte current, příjemku a FPM.",
+}
 TXT_PHP_NO_MANAGED_CANDIDATE = "Pro tuto řadu a platformu chybí ověřený zdrojový profil."
 TXT_PHP_PINNED_SOURCE = "Připnutý zdrojový profil PHP {version}"
 TXT_PHP_NO_NEWER_PIN = "V katalogu není novější připnutý zdrojový profil."

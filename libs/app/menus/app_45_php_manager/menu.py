@@ -35,8 +35,11 @@ from libs.app.php_manager.extension_templates import (
     TemplateAvailability, load_catalog,
 )
 from libs.app.php_manager.managed_install import (
-    ManagedInstallError, install_managed_php, plan_managed_php82, review_managed_artifact,
+    ManagedInstallError, ManagedInstallPlan, install_managed_php, plan_managed_php82, review_managed_artifact,
+    compatible_php82, target_php82,
 )
+from libs.app.php_manager.managed_health import WebProbe
+from libs.app.php_manager.managed_update import Change, apply_change, build_labels, review_change
 from libs.app.php_manager.source_builds import source_build_profiles
 from libs.app.php_manager.ispconfig_export import (
     ISPConfigExportBlocked,
@@ -101,6 +104,17 @@ def _cached_update(view: InstallationUsage, snapshot: AptSeries | None = None) -
         if not profiles:
             return _UpdateReview(TXT_PHP_TABLE_NO_TARGET, None, (TXT_PHP_NO_MANAGED_CANDIDATE,))
         latest = max(profiles, key=lambda profile: tuple(map(int, profile.version.split("."))))
+        if installation.series == "8.2" and latest.version == version:
+            try:
+                plan = compatible_php82(platform)
+                current, _ = build_labels(plan.build)
+                if current and current != plan.artifact.cli_sha256:
+                    target_id = plan.artifact.cli_sha256[:12]
+                    return _UpdateReview(TXT_PHP_SWITCH_AVAILABLE, target_id,
+                                         (f"PHP {version} · {current[:12]} → {target_id}",
+                                          f"GitHub Actions #{plan.artifact.artifact_id}"))
+            except ManagedInstallError:
+                return _UpdateReview(TXT_PHP_NOT_VERIFIED, None, (TXT_PHP_NO_MANAGED_CANDIDATE,))
         newer = tuple(map(int, latest.version.split("."))) > tuple(map(int, version.split(".")))
         return _UpdateReview(
             TXT_PHP_TABLE_UPDATE if newer else TXT_PHP_TABLE_CURRENT,
@@ -451,15 +465,49 @@ class _FpmMenu(_SapiMenu):
         self.menu.extend(c_menu_item(row["config"]) for row in view.pools)
 
 
+def _choose_archive(plan: ManagedInstallPlan) -> Path | None:
+    path = get_input(
+        TXT_PHP_INSTALL_ARTIFACT_PATH, accept_empty=True, clearScreen=True,
+        titleNote=TXT_PHP_INSTALL_ARTIFACT_NOTE.format(
+            version=plan.build.version, target=plan.artifact.target,
+            artifact_id=plan.artifact.artifact_id,
+        ),
+    )
+    if path is None:
+        return None
+    return Path(path) if path else selectFile(
+        "/var/tmp", message=[TXT_PHP_INSTALL_ARTIFACT_PATH],
+        filterList=r"(?i).*\.(zip|tar\.gz)$",
+    )
+
+
+def _change_preview(change: Change) -> None:
+    build = change.plan.build
+    sites = TXT_PHP_NOT_VERIFIED if change.websites is None else ", ".join(change.websites) or "0"
+    apache = TXT_PHP_NOT_VERIFIED if change.apache is None else str(change.apache)
+    cls()
+    print("\n".join((
+        TXT_PHP_SWITCH_ROLLBACK if change.archive is None else TXT_PHP_SWITCH_UPDATE,
+        f"PHP {change.origin.label}  →  {change.target.label}",
+        f"{change.plan.artifact.target}  |  {TXT_PHP_SWITCH_CHECKED}",
+        f"{TXT_PHP_EXTENSIONS}  {', '.join(change.plan.profile.extensions)}",
+        f"FPM  {build.unit}  |  PID {change.pid}",
+        f"{TXT_PHP_SAPI_ISPCONFIG_WEBS}  {sites}",
+        f"{TXT_PHP_APACHE_VHOST_COUNT}  {apache}",
+        f"HTTP  {change.probe.host + change.probe.path if change.probe else '—'}",
+        f"current  {build.current}",
+        TXT_PHP_SWITCH_SCOPE,
+    )), flush=True)
+
+
 class _UpdatesMenu(c_menu):
     """Review candidates separately from applying a confirmed update."""
 
     ESC_is_quit = True
 
-    def __init__(self, changed: Callable[[], None], source_build_menu: _SourceBuildMenu):
+    def __init__(self, changed: Callable[[], None]) -> None:
         super().__init__()
         self.changed = changed
-        self.source_build_menu = source_build_menu
 
     def onEnterMenu(self) -> None:
         self.usage: InstallationUsage = self._runSelItem.data
@@ -469,7 +517,24 @@ class _UpdatesMenu(c_menu):
         view = self.usage.installation
         self.menu = [c_menu_item(TXT_PHP_CHECK_THIS, "c", self._review)]
         if view.managed:
-            self.menu.append(c_menu_item(TXT_PHP_PREPARE_MANAGED_UPDATE, "u", self._prepare_managed))
+            if view.series != "8.2":
+                self.menu.append(c_menu_item(TXT_PHP_NO_MANAGED_CANDIDATE))
+                return
+            try:
+                plan = target_php82()
+            except ManagedInstallError:
+                self.menu.append(c_menu_item(TXT_PHP_NO_MANAGED_CANDIDATE))
+                return
+            current, previous = build_labels(plan.build)
+            self.menu.append(c_menu_item(TXT_PHP_SWITCH_CURRENT, atRight=current[:12] or "?"))
+            if current == plan.artifact.cli_sha256:
+                self.menu.append(c_menu_item(TXT_PHP_SWITCH_ERRORS["same_build"]))
+            else:
+                self.menu.append(c_menu_item(TXT_PHP_SWITCH_UPDATE, "u", self._managed_change,
+                                             atRight=plan.artifact.cli_sha256[:12]))
+            if previous:
+                self.menu.append(c_menu_item(TXT_PHP_SWITCH_ROLLBACK, "r", self._managed_change,
+                                             atRight=previous[:12]))
         else:
             self.menu.append(c_menu_item(TXT_PHP_UPGRADE, "u", self._upgrade))
 
@@ -486,19 +551,42 @@ class _UpdatesMenu(c_menu):
             lambda: review_upgrade(read_apt_series(series)), self.changed, when_empty=lambda: self._review(item),
         )
 
-    def _prepare_managed(self, item: c_menu_item) -> onSelReturn:
+    def _managed_change(self, item: c_menu_item) -> onSelReturn:
+        rollback = item.choice == "r"
+        view = self.usage.installation
+        if not view.managed or view.series != "8.2" or item.choice not in ("u", "r"):
+            return onSelReturn(err=TXT_PHP_NO_MANAGED_CANDIDATE)
         try:
-            review = _cached_update(self.usage)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            return onSelReturn(err=TXT_PHP_UPDATE_DATA_UNAVAILABLE)
-        if review.version is None:
-            return _ExtensionDraftMenu._show_report(review.details)
-        cls()
-        print("\n".join(review.details), flush=True)
-        if not confirm(TXT_PHP_PREPARE_MANAGED_UPDATE + "?"):
-            return onSelReturn()
-        self.source_build_menu.run(c_menu_item(TXT_PHP_BUILD_DRAFT, data=review.version))
-        return onSelReturn()
+            plan = target_php82()
+            if view.builds != (plan.build.version,):
+                raise ManagedInstallError("plan_changed")
+            archive = None if rollback else _choose_archive(plan)
+            if not rollback and archive is None:
+                return onSelReturn()
+            endpoint = get_input(TXT_PHP_SWITCH_WEB, accept_empty=True, clearScreen=True,
+                                 titleNote=TXT_PHP_SWITCH_WEB_NOTE)
+            if endpoint is None:
+                return onSelReturn()
+            probe = WebProbe.parse(endpoint.strip())
+            print_processing_status(TXT_PHP_SWITCH_REVIEW)
+            with runtime_operation("php_review_switch"):
+                change = review_change(archive, probe)
+            _change_preview(change)
+            if not confirm(TXT_PHP_SWITCH_CONFIRM, processingText=TXT_PHP_SWITCH_PROGRESS):
+                return onSelReturn()
+            with runtime_operation("php_apply_switch"):
+                try:
+                    apply_change(change)
+                finally:
+                    self.changed()
+            return onSelReturn(ok=TXT_PHP_SWITCH_OK.format(build=change.target.label))
+        except ManagedInstallError as error:
+            message = TXT_PHP_SWITCH_ERRORS.get(str(error), TXT_PHP_INSTALL_ERRORS.get(str(error), TXT_PHP_SWITCH_ERROR))
+            return onSelReturn(err=f"{message} {error.detail}".rstrip())
+        except (ManagedFsError, OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
+            return onSelReturn(err=f"{TXT_PHP_SWITCH_ERROR} ({type(error).__name__})")
+        except KeyboardInterrupt:
+            return onSelReturn(ok=TXT_PHP_CANCELLED)
 
 
 class _SeriesMenu(c_menu):
@@ -512,7 +600,7 @@ class _SeriesMenu(c_menu):
         self._packages_menu = _PackagesMenu(changed)
         self._source_build_menu = _SourceBuildMenu()
         self._ispconfig_menu = _ISPConfigMenu()
-        self._updates_menu = _UpdatesMenu(changed, self._source_build_menu)
+        self._updates_menu = _UpdatesMenu(changed)
 
     def onEnterMenu(self) -> None:
         usage: InstallationUsage = self._runSelItem.data
@@ -609,7 +697,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose PHP inventory, guarded changes and diagnostics in SysApps."""
 
-    _VERSION_: str = "0.6.9"
+    _VERSION_: str = "0.7.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -697,19 +785,7 @@ class menu(c_menu):
     def _add_managed_php82(self, item: c_menu_item) -> onSelReturn:
         try:
             plan = plan_managed_php82()
-            path = get_input(
-                TXT_PHP_INSTALL_ARTIFACT_PATH, accept_empty=True, clearScreen=True,
-                titleNote=TXT_PHP_INSTALL_ARTIFACT_NOTE.format(
-                    version=plan.build.version, target=plan.artifact.target,
-                    artifact_id=plan.artifact.artifact_id,
-                ),
-            )
-            if path is None:
-                return onSelReturn()
-            artifact = Path(path) if path else selectFile(
-                "/var/tmp", message=[TXT_PHP_INSTALL_ARTIFACT_PATH],
-                filterList=r"(?i).*\.(zip|tar\.gz)$",
-            )
+            artifact = _choose_archive(plan)
             if artifact is None:
                 return onSelReturn()
             print_processing_status(TXT_PHP_INSTALL_REVIEW)
@@ -764,6 +840,7 @@ class menu(c_menu):
             TXT_PHP_TABLE_CURRENT: en_color.BRIGHT_GREEN,
             TXT_PHP_TABLE_UPDATE: en_color.BRIGHT_YELLOW,
             TXT_PHP_TABLE_PACKAGE_UPDATE: en_color.BRIGHT_YELLOW,
+            TXT_PHP_SWITCH_AVAILABLE: en_color.BRIGHT_YELLOW,
         }
 
         def color_count(_raw: object, formatted: str) -> str:

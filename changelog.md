@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.18-rc.19
+
+- PHP Manager 0.7.0 umí aktualizovat vlastní PHP 8.2.37 mezi ověřenými sestaveními, včetně původní instalace s pevnými cestami. Před potvrzením vypíše obě identity, rozšíření a dopad na weby. Kandidáta ověří včetně samostatného FPM socketu.
+- Přepnutí zachová php.ini, pooly ISPConfigu a nastavení startu služby. Po selhání kontrol se obnoví předchozí build. V nabídce Aktualizace je i ruční návrat bez archivu. Kontrolu webu přes místní HTTP lze přidat k oběma operacím (#3556).
+- Nové artefakty pro Ubuntu 20.04 a 24.04 x86-64 z CI 51642478192. Stejná verze PHP se odlišuje zkráceným SHA-256 binárky CLI.
+
 ## v2.26.18-rc.18
 
 - PHP Manager 0.6.9 přijme pro první instalaci PHP 8.2.37 původní ZIP z GitHub Actions i vnitřní tar.gz. Enter otevře výběr souboru na serveru. Ještě před potvrzením se ověří archiv, běhové knihovny, CLI a APCu. Instalace kontroly zopakuje (#3556).

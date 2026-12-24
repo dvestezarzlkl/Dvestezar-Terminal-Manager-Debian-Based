@@ -171,7 +171,28 @@ TXT_PHP_SAPIS = "PHP modes"
 TXT_PHP_EDIT_PACKAGES = "Manage packages and extensions"
 TXT_PHP_UPDATES = "Updates"
 TXT_PHP_CHECK_THIS = "Check for updates to this series"
-TXT_PHP_PREPARE_MANAGED_UPDATE = "Prepare a managed build update draft"
+TXT_PHP_SWITCH_AVAILABLE = "Different build"
+TXT_PHP_SWITCH_CURRENT = "Active PHP build"
+TXT_PHP_SWITCH_UPDATE = "Update from verified archive"
+TXT_PHP_SWITCH_ROLLBACK = "Restore previous build"
+TXT_PHP_SWITCH_WEB = "Health check host and path"
+TXT_PHP_SWITCH_WEB_NOTE = "Optional HTTP check on this server, e.g. site.test/health.php.\nUse the documented PHP probe. Enter checks CLI, FPM and sockets without HTTP."
+TXT_PHP_SWITCH_REVIEW = "Checking the build, configuration, sites and temporary FPM…"
+TXT_PHP_SWITCH_CHECKED = "Libraries, extensions, configuration and temporary FPM verified"
+TXT_PHP_SWITCH_SCOPE = "Switching builds restarts FPM. Websites may be briefly unavailable.\nConfiguration and pools are preserved. Failure restores the original build."
+TXT_PHP_SWITCH_CONFIRM = "Switch to this build and restart FPM?"
+TXT_PHP_SWITCH_PROGRESS = "Rechecking the plan, switching PHP and verifying the service…"
+TXT_PHP_SWITCH_OK = "Verified active PHP build {build}"
+TXT_PHP_SWITCH_ERROR = "Managed PHP switch failed."
+TXT_PHP_SWITCH_ERRORS = {
+    "same_build": "The target build is already active.",
+    "runtime_state": "Check the managed FPM service and configuration.",
+    "probe_input": "Enter a domain and PHP path only. Omit protocol, port and query.",
+    "web_probe": "The site did not confirm the running PHP, FPM and APCu.",
+    "no_previous": "No verified previous build is available.",
+    "restored": "Check failed. Original build restored and verified.",
+    "rollback_incomplete": "Automatic rollback could not be verified. Check current, the receipt and FPM.",
+}
 TXT_PHP_NO_MANAGED_CANDIDATE = "This series and platform have no verified source profile."
 TXT_PHP_PINNED_SOURCE = "Pinned PHP {version} source profile"
 TXT_PHP_NO_NEWER_PIN = "The catalog has no newer pinned source profile."

@@ -14,6 +14,7 @@ _PREFIX_ROOT = Path("/opt/phpsys")
 _UNIT_PREFIX = "phpsys"
 _VERSION = re.compile(r"[1-9][0-9]?\.[0-9]{1,2}\.[0-9]{1,3}")
 _SHA = re.compile(r"[0-9a-f]{64}")
+RUNTIME_DIRS = ("bin", "sbin", "lib", "include", "php")
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,19 @@ class ManagedPhp:
     @property
     def unit_file(self) -> Path:
         return Path("/etc/systemd/system") / self.unit
+
+    @property
+    def store(self) -> Path:
+        return self.prefix.parent / "builds" / self.series
+
+    @property
+    def current(self) -> Path:
+        return self.prefix / "current"
+
+    def payload(self, identity: str) -> Path:
+        if not isinstance(identity, str) or not _SHA.fullmatch(identity):
+            raise ValueError("Invalid managed build identity")
+        return self.store / identity
 
 
 def managed_php(version: str) -> ManagedPhp:
@@ -66,6 +80,21 @@ def _digest(path: Path) -> str:
     return sha.hexdigest()
 
 
+def runtime_root(build: ManagedPhp, identity: str) -> Path:
+    """Only allow our exact current link and relative front doors, never arbitrary symlinks."""
+    if not os.path.lexists(build.current):
+        return build.prefix
+    target = build.payload(identity)
+    if (not _protected(build.prefix, stat.S_IFDIR) or not _protected(target, stat.S_IFDIR)
+            or build.current.lstat().st_uid or build.current.readlink() != target):
+        raise ValueError("Invalid current build")
+    for name in RUNTIME_DIRS:
+        entry = build.prefix / name
+        if entry.lstat().st_uid or entry.readlink() != Path("current") / name:
+            raise ValueError("Invalid managed runtime link")
+    return target
+
+
 def read_managed_builds() -> tuple[ManagedPhp, ...]:
     """One external root-owned receipt per series, matching both actual binary hashes."""
     try:
@@ -88,9 +117,10 @@ def read_managed_builds() -> tuple[ManagedPhp, ...]:
             if receipt != build.receipt:
                 continue
             prefix = build.prefix
+            runtime = runtime_root(build, data.get("cli_sha256", ""))
             files = {
-                "cli_sha256": prefix / "bin/php",
-                "fpm_sha256": prefix / "sbin/php-fpm",
+                "cli_sha256": runtime / "bin/php",
+                "fpm_sha256": runtime / "sbin/php-fpm",
             }
             if not all(
                 isinstance(data.get(key), str) and _SHA.fullmatch(data[key])

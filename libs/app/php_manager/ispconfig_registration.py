@@ -167,7 +167,7 @@ def _normalise_field(field: str, value: str) -> str:
 
 
 def _field_matches(record: Registration, field: str, expected: str) -> bool:
-    return _normalise_field(field, record.values.get(field, "")) == expected
+    return _normalise_field(field, record.values.get(field, "")) == _normalise_field(field, expected)
 
 
 def sapi_registration_count(records: tuple[Registration, ...], field: str, expected: str) -> int:
@@ -183,7 +183,9 @@ def field_values(binaries: list[dict], services: list[dict], pools: list[dict]) 
     }
     service = _one(row.get("unit") for row in services)
     values = {
-        "php_cli_binary": _one(_path(row.get("binary")) for row in by_sapi["cli"]),
+        # A managed CLI path is a stable endpoint. Never suggest the resolved immutable build.
+        "php_cli_binary": _one(row["binary"] if row.get("provenance") == "managed-verified"
+                               else _path(row.get("binary")) for row in by_sapi["cli"]),
         "php_fastcgi_binary": _one(_path(row.get("binary")) for row in by_sapi["cgi"]),
         "php_fastcgi_ini_dir": _one(_parent(row.get("ini", {}).get("Loaded Configuration File"))
                                     for row in by_sapi["cgi"]),

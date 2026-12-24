@@ -146,11 +146,60 @@ FPM versions, APCu and the FPM configuration. Run
 `bash libs/app/php_manager/build_php82.sh OUTPUT_DIRECTORY 8.6.1` as an
 unprivileged user on a matching build host with the workflow dependencies.
 
+### Managed PHP 8.2 updates and rollback
+
+Use **PHP Manager → m8.2 → u**. The first 12 characters of the CLI SHA-256
+distinguish builds of PHP 8.2.37. The backend checks full hashes for CLI, FPM
+and the entire runtime tree.
+
+1. Choose **u** for an update using the matching archive linked below.
+   **r** selects the previous verified build without an archive.
+2. Enter a local HTTP probe as `example.test/health.php` or press Enter for
+   CLI, FPM and socket checks only. Check affected sites before confirming.
+3. Preview and Apply both verify the receipt, runtime libraries, APCu and
+   modules, the actual FPM config and a temporary FPM on its own socket.
+   If available, `cgi-fcgi` verifies the temporary pool's ping response.
+   The service must be running. A changed plan cancels Apply.
+4. Confirm a brief FPM restart. On failure PHP Manager restores and checks
+   the previous runtime, links and receipt. If recovery cannot be verified,
+   inspect the active link, receipt and service before retrying.
+
+Runtime directories live in `/opt/phpsys/builds/8.2/<CLI SHA-256>`.
+The stable prefix `/opt/phpsys/php-8.2.37` keeps its own `etc` and `var`.
+Its runtime directories point through one atomically replaced `current` link.
+The unit, boot policy, ISPConfig registrations, pool paths and packaged PHP
+remain in place. The active receipt records one previous revision. The menu
+does not delete retained builds. The first conversion needs write access
+to the existing runtime directories on the same filesystem.
+
+For a real website check, a local-only PHP endpoint must return a 200 JSON
+object. The request uses the given Host on 127.0.0.1 port 80 without redirects.
+A matching worker must be a child of the selected FPM master. A minimal
+temporary endpoint for the test vhost can use the following PHP.
+
+```php
+<?php
+if (($_SERVER['REMOTE_ADDR'] ?? '') !== '127.0.0.1') {
+    http_response_code(404);
+    exit;
+}
+$key = 'sysapps-health-' . bin2hex(random_bytes(12));
+$ok = apcu_store($key, 42, 10) && apcu_fetch($key) === 42;
+apcu_delete($key);
+header('Content-Type: application/json');
+echo json_encode(['version' => PHP_VERSION, 'sapi' => PHP_SAPI,
+    'apcu' => phpversion('apcu'), 'cache' => $ok, 'pid' => getmypid()]);
+```
+
+Restrict access in the web server too when a reverse proxy is present.
+Remove a temporary probe after the last rollback check. The manager never
+writes into the site directory.
+
 ### First managed PHP 8.2 install
 
 1. Download the matching PHP 8.2.37 CLI/FPM artifact for x86-64 from
-   [Ubuntu 20.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51057560357/artifacts/17546876228)
-   or [Ubuntu 24.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51057560357/artifacts/17546771829)
+   [Ubuntu 20.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51642478192/artifacts/17791127905)
+   or [Ubuntu 24.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51642478192/artifacts/17791087813)
    and copy the original ZIP to the target host.
 2. Choose **PHP Manager → a · Add managed PHP 8.2**. Enter the absolute
    server path or press Enter to browse from `/var/tmp`. The inner

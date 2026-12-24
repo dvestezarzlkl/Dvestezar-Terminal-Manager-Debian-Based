@@ -31,8 +31,8 @@ from .source_builds import SourceBuildProfile, source_build_profiles
 
 
 _VERSION = "8.2.37"
-_RUN_ID = 51057560357
-_SOURCE_COMMIT = "f12cdabc7e8efe00a70d24c2d906324fa283fc25"
+_RUN_ID = 51642478192
+_SOURCE_COMMIT = "becf2b15345e02c177cb66625fc1573157dcbfb4"
 _BUILD_PREFIX = PurePosixPath("opt/phpsys") / f"php-{_VERSION}"
 _OPCACHE = Path("lib/php/extensions/no-debug-non-zts-20220829/opcache.so")
 _MASKED_RUNTIME_ENV = {"PATH": os.defpath, "LC_ALL": "C"}
@@ -54,6 +54,7 @@ class ManagedArtifact:
     sha256: str
     zip_size: int
     zip_sha256: str
+    cli_sha256: str
 
     @property
     def target(self) -> str:
@@ -63,12 +64,14 @@ class ManagedArtifact:
 # Exact tar.gz payload and original GitHub Actions ZIP from the same job.
 _ARTIFACTS = {
     artifact.ubuntu: artifact for artifact in (
-        ManagedArtifact("20.04", 17546876228, 46424489,
-                        "1c4c86737ccac8abb1dfd706945c13c53be21bd5d4999d60a14c09d73bc6b262",
-                        45781418, "699c2161b4cc3f841e14b7447f094bc849370422d811db6a43cdedbf9c98c4b6"),
-        ManagedArtifact("24.04", 17546771829, 39413683,
-                        "a71e23e3afbfaca6533d5a33f6543876ef1f5e17eb9d0728b3f110325257cad5",
-                        39114484, "ca7cb37ceacd358a9843ac50e215df329f2abc9a82afde2ac2a9f55f3f4f08ba"),
+        ManagedArtifact("20.04", 17791127905, 46418405,
+                        "b329005ccf540aabf978a33ecc09fbfbdf4d656e1339b9d2532c86f52cf5404c",
+                        45772284, "851a304a036f449087c4a7e6beb46a89aff37a52871a2cf6f6f40fb7d0bfbff4",
+                        "df11c057caf9809e5925dbc308ede5948715f07ed2226b4cda11a054f66565fe"),
+        ManagedArtifact("24.04", 17791087813, 39414708,
+                        "c4ec6a718213d7d55506fd2a53f40dba4a127681c4e327c52a80090f4f77a503",
+                        39114459, "472965ecb1a5987052f7637d8fa4f590f8b6f6d8294be62752cdcb179c8be13f",
+                        "a83e3e29c4df2fea7e3535db6f411c98243c0cbd6903cc7f4640928028572105"),
     )
 }
 
@@ -91,8 +94,18 @@ def _check_destination(build: ManagedPhp) -> None:
             raise ManagedInstallError("unsafe_directory")
 
 
-def plan_managed_php82() -> ManagedInstallPlan:
-    """Select the pinned artifact for the exact host and check for collisions."""
+def compatible_php82(host: dict[str, str]) -> ManagedInstallPlan:
+    """Resolve the pinned target for display even outside a running systemd host."""
+    artifact = _ARTIFACTS.get(host["version_id"])
+    if host["os_id"] != "ubuntu" or host["arch"] != "x86_64" or artifact is None:
+        raise ManagedInstallError("platform")
+    build = managed_php(_VERSION)
+    profile = next(profile for profile in source_build_profiles() if profile.version == build.version)
+    return ManagedInstallPlan(build, artifact, profile)
+
+
+def target_php82() -> ManagedInstallPlan:
+    """Resolve the same compatible artifact for first install and upgrade."""
     if os.name != "posix" or os.geteuid() != 0:
         raise ManagedInstallError("root_required")
     if not haveSystemd():
@@ -101,13 +114,14 @@ def plan_managed_php82() -> ManagedInstallPlan:
         host = detect_platform()
     except PlatformMismatchError as exc:
         raise ManagedInstallError("platform") from exc
-    artifact = _ARTIFACTS.get(host["version_id"])
-    if host["os_id"] != "ubuntu" or host["arch"] != "x86_64" or artifact is None:
-        raise ManagedInstallError("platform")
-    build = managed_php(_VERSION)
-    _check_destination(build)
-    profile = next(profile for profile in source_build_profiles() if profile.version == build.version)
-    return ManagedInstallPlan(build, artifact, profile)
+    return compatible_php82(host)
+
+
+def plan_managed_php82() -> ManagedInstallPlan:
+    """Select the pinned artifact for the exact host and check for collisions."""
+    plan = target_php82()
+    _check_destination(plan.build)
+    return plan
 
 
 @contextmanager
@@ -308,13 +322,14 @@ def _activate(build: ManagedPhp, service: c_service) -> None:
         raise ManagedInstallError("service_start")
 
 
-def _receipt(plan: ManagedInstallPlan) -> bytes:
+def _receipt(plan: ManagedInstallPlan, runtime: Path | None = None) -> bytes:
     build = plan.build
+    runtime = runtime or build.prefix
     return (json.dumps({
         "schema": "phpsys-installed/v1",
         "version": build.version,
-        "cli_sha256": _digest(build.prefix / "bin/php"),
-        "fpm_sha256": _digest(build.prefix / "sbin/php-fpm"),
+        "cli_sha256": _digest(runtime / "bin/php"),
+        "fpm_sha256": _digest(runtime / "sbin/php-fpm"),
         "artifact_sha256": plan.artifact.sha256,
         "artifact_id": plan.artifact.artifact_id,
         "workflow_run": _RUN_ID,
@@ -332,6 +347,8 @@ def _staged_php(plan: ManagedInstallPlan, path: Path) -> Iterator[Path]:
         with tempfile.TemporaryFile(dir=work) as checked:
             verify_managed_artifact(plan, path, checked)
             _unpack_php(checked, candidate)
+        if _digest(candidate / "bin/php") != plan.artifact.cli_sha256:
+            raise ManagedInstallError("artifact_digest")
         _check_runtime_libraries(candidate)
         yield candidate
 
