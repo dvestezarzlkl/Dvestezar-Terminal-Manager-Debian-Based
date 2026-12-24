@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Pro přechod z balíkového PHP 8.2 vzniká samostatný artefakt pro Ubuntu 20.04 a 24.04. Volitelné moduly se sestavují ze stejných zdrojů jako CLI a FPM a vybírají se pro každé rozhraní zvlášť (#3556).
+
 ## v2.26.18-rc.20
 
 - PHP Manager 0.8.0 rozlišuje aktivní, nabízenou a uloženou verzi vlastního PHP 8.2 včetně otisků. Aktualizaci 8.2.36 → 8.2.37 i návrat lze spustit v nabídce Aktualizace. Pro ruční návrat stačí uložené sestavení.

@@ -1,0 +1,43 @@
+name: Build PHP 8.2 APT transition runtime
+
+on:
+  push:
+    branches: [prerelease]
+    paths:
+      - .github/workflows/test-php-apt-transition.yml
+      - libs/app/php_manager/apt_profile.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: ubuntu:${{ matrix.ubuntu }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['20.04', '24.04']
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential autoconf bison re2c pkg-config curl ca-certificates git xz-utils \
+            libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev \
+            zlib1g-dev libzip-dev libonig-dev libicu-dev libbz2-dev libffi-dev libgd-dev \
+            libc-client2007e-dev libkrb5-dev libldap2-dev libpq-dev libpspell-dev \
+            libreadline-dev libsodium-dev libtidy-dev libxslt1-dev libpcre2-dev
+          useradd --create-home --shell /bin/bash phpbuild
+          install -d -o phpbuild -g phpbuild -m 700 "$RUNNER_TEMP/apt-transition"
+      - uses: actions/checkout@v6
+      - name: Build and verify the migration profile
+        run: |
+          runuser -u phpbuild -- env PHPSYS_PROFILE=apt82 bash libs/app/php_manager/build_php82.sh "$RUNNER_TEMP/apt-transition" 8.2.37
+      - uses: actions/upload-artifact@v6
+        with:
+          name: php-8.2.37-ubuntu${{ matrix.ubuntu }}-x86_64-apt-transition
+          path: ${{ runner.temp }}/apt-transition/phpsys-8.2.37.*/php-8.2.37-cli-fpm.tar.gz
+          if-no-files-found: error

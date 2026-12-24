@@ -28,6 +28,11 @@ if [[ "$version" == 8.2.* ]]; then
     # Keep it stable for the entire 8.2 line, including the upgrade test baseline.
     prefix="/opt/phpsys/php-8.2.37"
 fi
+config="$prefix/etc"
+extra=()
+if [[ "${PHPSYS_PROFILE:-}" = apt82 ]]; then
+    source "$script_dir/apt_profile.sh"
+fi
 base_dir="$(realpath -- "$1")"
 work_dir="$(mktemp -d -- "$base_dir/phpsys-${version}.XXXXXXXX")"
 archive="php-${version}.tar.xz"
@@ -46,8 +51,8 @@ tar --extract --gzip --file "$apcu_archive" --no-same-owner --no-same-permission
     --strip-components=1 --directory "php-$version/ext/apcu" "apcu-$apcu_version"
 cd -- "php-$version"
 ./buildconf --force
-./configure --prefix="$prefix" --with-config-file-path="$prefix/etc" \
-    --with-config-file-scan-dir="$prefix/etc/conf.d" \
+./configure --prefix="$prefix" --with-config-file-path="$config" \
+    --with-config-file-scan-dir="$config/conf.d" "${extra[@]}" \
     --enable-cli --enable-fpm --disable-cgi --disable-phpdbg \
     --with-fpm-systemd --with-openssl --with-curl --with-zlib --with-zip \
     --enable-mbstring --enable-intl "${opcache[@]}" --enable-apcu \
@@ -85,6 +90,9 @@ if ! "$runtime/sbin/php-fpm" -n -t -y "$smoke_config"; then
 fi
 echo "PHP $version FPM configuration test passed"
 
+if [[ "${PHPSYS_PROFILE:-}" = apt82 ]]; then
+    verify_modules
+fi
 artifact="$work_dir/php-${version}-cli-fpm.tar.gz"
 tar -czf "$artifact" -C "$stage" "${prefix#/}"
 sha256sum "$artifact"
