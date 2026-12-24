@@ -1,12 +1,16 @@
 # Sourced only for the separate 8.2 transition artifact. Optional extensions
 # stay shared so the machine's CLI and pool configuration can differ.
 [[ "$version" = 8.2.37 ]] || exit 2
+# Ubuntu packages c-client in /usr/lib while LDAP uses the multiarch libdir.
+mkdir -p "$work_dir/imap/lib"
+ln -s /usr/include "$work_dir/imap/include"
+ln -s /usr/lib "$work_dir/imap/lib/x86_64-linux-gnu"
 extra=(
     --with-libdir=lib/x86_64-linux-gnu --with-external-pcre
     --enable-bcmath=shared --with-bz2=shared --enable-calendar=shared
     --enable-exif=shared --with-ffi=shared --enable-ftp=shared
     --enable-gd=shared --with-external-gd --with-gettext=shared
-    --with-imap=shared --with-imap-ssl --with-kerberos
+    --with-imap=shared,"$work_dir/imap" --with-imap-ssl --with-kerberos
     --with-ldap=shared --enable-pcntl=shared --with-pdo-pgsql=shared
     --with-pgsql=shared --with-pspell=shared --with-readline=shared
     --enable-shmop=shared --enable-soap=shared --enable-sockets=shared
