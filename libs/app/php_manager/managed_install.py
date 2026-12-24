@@ -14,6 +14,7 @@ import subprocess
 import tarfile
 import tempfile
 from typing import BinaryIO, Iterator
+import zipfile
 
 from libs.JBLibs.helper import haveSystemd
 from libs.JBLibs.managed_fs import (
@@ -51,19 +52,23 @@ class ManagedArtifact:
     artifact_id: int
     size: int
     sha256: str
+    zip_size: int
+    zip_sha256: str
 
     @property
     def target(self) -> str:
         return f"Ubuntu {self.ubuntu} x86_64"
 
 
-# Verified inner tar.gz digests of the exact job archives from _RUN_ID.
+# Exact tar.gz payload and original GitHub Actions ZIP from the same job.
 _ARTIFACTS = {
     artifact.ubuntu: artifact for artifact in (
         ManagedArtifact("20.04", 17546876228, 46424489,
-                        "1c4c86737ccac8abb1dfd706945c13c53be21bd5d4999d60a14c09d73bc6b262"),
+                        "1c4c86737ccac8abb1dfd706945c13c53be21bd5d4999d60a14c09d73bc6b262",
+                        45781418, "699c2161b4cc3f841e14b7447f094bc849370422d811db6a43cdedbf9c98c4b6"),
         ManagedArtifact("24.04", 17546771829, 39413683,
-                        "a71e23e3afbfaca6533d5a33f6543876ef1f5e17eb9d0728b3f110325257cad5"),
+                        "a71e23e3afbfaca6533d5a33f6543876ef1f5e17eb9d0728b3f110325257cad5",
+                        39114484, "ca7cb37ceacd358a9843ac50e215df329f2abc9a82afde2ac2a9f55f3f4f08ba"),
     )
 }
 
@@ -115,29 +120,53 @@ def _open_artifact(path: Path) -> Iterator[BinaryIO]:
         yield stream
 
 
+def _copy_verified(
+    source: BinaryIO, size: int, sha256: str, staged: BinaryIO | None,
+) -> None:
+    digest = hashlib.sha256()
+    copied = 0
+    for block in iter(lambda: source.read(1024 * 1024), b""):
+        copied += len(block)
+        if copied > size:
+            raise ManagedInstallError("artifact_digest")
+        digest.update(block)
+        if staged is not None:
+            staged.write(block)
+    if copied != size or digest.hexdigest() != sha256:
+        raise ManagedInstallError("artifact_digest")
+
+
 def verify_managed_artifact(
     plan: ManagedInstallPlan, path: Path, staged: BinaryIO | None = None,
 ) -> None:
-    """Verify the exact bytes; optionally retain the checked copy for extraction."""
+    """Only parse an authenticated copy. Both inputs produce the same checked tar.gz."""
     if not path.is_absolute():
         raise ManagedInstallError("artifact_file")
-    digest = hashlib.sha256()
-    size = 0
+    artifact = plan.artifact
     try:
         with _open_artifact(path) as source:
-            if os.fstat(source.fileno()).st_size != plan.artifact.size:
+            size = os.fstat(source.fileno()).st_size
+            if size == artifact.size:
+                _copy_verified(source, artifact.size, artifact.sha256, staged)
+                return
+            if size != artifact.zip_size:
                 raise ManagedInstallError("artifact_digest")
-            for block in iter(lambda: source.read(1024 * 1024), b""):
-                size += len(block)
-                if size > plan.artifact.size:
-                    raise ManagedInstallError("artifact_digest")
-                digest.update(block)
-                if staged is not None:
-                    staged.write(block)
+            with tempfile.TemporaryFile() as checked:
+                _copy_verified(source, artifact.zip_size, artifact.zip_sha256, checked)
+                checked.seek(0)
+                with zipfile.ZipFile(checked) as archive:
+                    files = archive.infolist()
+                    filename = f"php-{plan.build.version}-cli-fpm.tar.gz"
+                    if (len(files) != 1 or files[0].file_size != artifact.size
+                            or PurePosixPath(files[0].filename).name != filename):
+                        raise ManagedInstallError("artifact_layout")
+                    # Stream the member, never extract the ZIP's generated directory.
+                    with archive.open(files[0]) as payload:
+                        _copy_verified(payload, artifact.size, artifact.sha256, staged)
+    except zipfile.BadZipFile as exc:
+        raise ManagedInstallError("artifact_layout") from exc
     except OSError as exc:
         raise ManagedInstallError("artifact_file") from exc
-    if size != plan.artifact.size or digest.hexdigest() != plan.artifact.sha256:
-        raise ManagedInstallError("artifact_digest")
 
 
 def _unpack_php(archive: BinaryIO, destination: Path) -> None:
@@ -294,10 +323,9 @@ def _receipt(plan: ManagedInstallPlan) -> bytes:
     }, indent=2) + "\n").encode("ascii")
 
 
-def install_managed_php(plan: ManagedInstallPlan, path: Path) -> ManagedPhp:
-    """Revalidate the plan and archive, then install and verify an independent runtime."""
-    if plan_managed_php82() != plan:
-        raise ManagedInstallError("plan_changed")
+@contextmanager
+def _staged_php(plan: ManagedInstallPlan, path: Path) -> Iterator[Path]:
+    """Use the same private staging area and runtime checks for preview and Apply."""
     build = plan.build
     with tempfile.TemporaryDirectory(prefix=".php82-stage-", dir=build.prefix.parent.parent) as work:
         candidate = Path(work) / build.prefix.name
@@ -305,6 +333,21 @@ def install_managed_php(plan: ManagedInstallPlan, path: Path) -> ManagedPhp:
             verify_managed_artifact(plan, path, checked)
             _unpack_php(checked, candidate)
         _check_runtime_libraries(candidate)
+        yield candidate
+
+
+def review_managed_artifact(plan: ManagedInstallPlan, path: Path) -> None:
+    """Check the target runtime before prompting, leaving no installed files."""
+    with _staged_php(plan, path) as candidate:
+        _check_cli(plan, candidate)
+
+
+def install_managed_php(plan: ManagedInstallPlan, path: Path) -> ManagedPhp:
+    """Revalidate the plan and archive, then install and verify an independent runtime."""
+    if plan_managed_php82() != plan:
+        raise ManagedInstallError("plan_changed")
+    build = plan.build
+    with _staged_php(plan, path) as candidate:
         _check_cli(plan, candidate)
         touch_runtime_operation()
         _check_destination(build)

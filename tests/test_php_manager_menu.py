@@ -28,7 +28,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.6.8")
+        self.assertEqual(php_menu.menu._VERSION_, "0.6.9")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -105,18 +105,26 @@ class PHPManagerMenuTests(unittest.TestCase):
         plan = ManagedInstallPlan(managed_php("8.2.37"), _ARTIFACTS["24.04"], source_build_profiles()[0])
         path = Path("/var/tmp/php-8.2.37-cli-fpm.tar.gz")
         with patch.object(pm, "plan_managed_php82", return_value=plan), \
-                patch.object(pm, "get_input", return_value=str(path)), \
-                patch.object(pm, "verify_managed_artifact") as verify, \
+                patch.object(pm, "get_input", side_effect=[None, "", str(path), ""]), \
+                patch.object(pm, "selectFile", side_effect=[None, Path("/var/tmp/build.zip")]) as picker, \
+                patch.object(pm, "review_managed_artifact") as verify, \
                 patch.object(pm, "confirm", side_effect=[False, True]) as confirm, \
                 patch.object(pm, "install_managed_php", return_value=plan.build) as install, \
                 patch.object(pm, "cls"), patch("builtins.print"):
+            self.assertFalse(instance._add_managed_php82(None).hasError)
+            picker.assert_not_called()
+            self.assertFalse(instance._add_managed_php82(None).hasError)
+            verify.assert_not_called()
+            confirm.assert_not_called()
             self.assertFalse(instance._add_managed_php82(None).hasError)
             verify.assert_called_once_with(plan, path)
             install.assert_not_called()
             self.assertFalse(instance._refresh_requested)
             self.assertIn(plan.build.version, instance._add_managed_php82(None).ok)
             self.assertEqual(confirm.call_count, 2)
-            install.assert_called_once_with(plan, path)
+            self.assertEqual(picker.call_count, 2)
+            verify.assert_called_with(plan, Path("/var/tmp/build.zip"))
+            install.assert_called_once_with(plan, Path("/var/tmp/build.zip"))
             self.assertTrue(instance._refresh_requested)
 
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")

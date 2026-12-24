@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.18-rc.18
+
+- PHP Manager 0.6.9 přijme pro první instalaci PHP 8.2.37 původní ZIP z GitHub Actions i vnitřní tar.gz. Enter otevře výběr souboru na serveru. Ještě před potvrzením se ověří archiv, běhové knihovny, CLI a APCu. Instalace kontroly zopakuje (#3556).
+- JBLibs 1.3.2 ponechávají záhlaví a akce se `still=True` na každé stránce. Patička ukazuje stránku, rozsah a dostupné směry. Na jediné stránce PgUp/PgDn cyklicky posouvají výběr po položkách (#3856, #3858).
+
 ## v2.26.18-rc.17
 
 - PHP Manager 0.6.8 přidává první vlastní PHP 8.2.37 z ověřeného artefaktu pro Ubuntu 20.04 nebo 24.04 x86-64. Před instalací zobrazí plán, po potvrzení ověří CLI, FPM a vlastní socket a zapíše příjemku pro inventuru (#3556).

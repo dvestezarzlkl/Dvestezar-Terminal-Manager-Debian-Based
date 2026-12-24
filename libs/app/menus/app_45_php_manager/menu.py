@@ -21,7 +21,7 @@ from libs.JBLibs.c_menu import (
     onSelReturn,
 )
 from libs.JBLibs.managed_fs import ManagedFsError
-from libs.JBLibs.input import anyKey, confirm, get_input, select, select_check, select_item
+from libs.JBLibs.input import anyKey, confirm, get_input, select, select_check, select_item, selectFile
 from libs.JBLibs.table import TableField, render_table_rows
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
 from libs.app.menu_file_editor import edit_with_backup, terminal_editor
@@ -35,7 +35,7 @@ from libs.app.php_manager.extension_templates import (
     TemplateAvailability, load_catalog,
 )
 from libs.app.php_manager.managed_install import (
-    ManagedInstallError, install_managed_php, plan_managed_php82, verify_managed_artifact,
+    ManagedInstallError, install_managed_php, plan_managed_php82, review_managed_artifact,
 )
 from libs.app.php_manager.source_builds import source_build_profiles
 from libs.app.php_manager.ispconfig_export import (
@@ -609,7 +609,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose PHP inventory, guarded changes and diagnostics in SysApps."""
 
-    _VERSION_: str = "0.6.8"
+    _VERSION_: str = "0.6.9"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -698,20 +698,29 @@ class menu(c_menu):
         try:
             plan = plan_managed_php82()
             path = get_input(
-                TXT_PHP_INSTALL_ARTIFACT_PATH, clearScreen=True,
+                TXT_PHP_INSTALL_ARTIFACT_PATH, accept_empty=True, clearScreen=True,
                 titleNote=TXT_PHP_INSTALL_ARTIFACT_NOTE.format(
                     version=plan.build.version, target=plan.artifact.target,
+                    artifact_id=plan.artifact.artifact_id,
                 ),
             )
             if path is None:
                 return onSelReturn()
-            artifact = Path(path)
-            verify_managed_artifact(plan, artifact)
+            artifact = Path(path) if path else selectFile(
+                "/var/tmp", message=[TXT_PHP_INSTALL_ARTIFACT_PATH],
+                filterList=r"(?i).*\.(zip|tar\.gz)$",
+            )
+            if artifact is None:
+                return onSelReturn()
+            print_processing_status(TXT_PHP_INSTALL_REVIEW)
+            with runtime_operation("php_review_managed"):
+                review_managed_artifact(plan, artifact)
             build = plan.build
             cls()
             print("\n".join((
                 f"PHP {build.version} CLI / FPM  |  {plan.artifact.target}",
-                f"SHA-256  {plan.artifact.sha256}",
+                TXT_PHP_INSTALL_VERIFIED,
+                f"SHA-256 (tar.gz)  {plan.artifact.sha256}",
                 f"{TXT_PHP_EXTENSIONS}  {', '.join(plan.profile.extensions)}",
                 f"{TXT_PHP_INSTALL_PREFIX}  {build.prefix}",
                 f"FPM  {build.unit}  →  {build.socket}",

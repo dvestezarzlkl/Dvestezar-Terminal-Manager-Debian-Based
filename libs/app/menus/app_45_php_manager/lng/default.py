@@ -120,7 +120,13 @@ TXT_PHP_NONE = "none"
 TXT_PHP_BUILD_DRAFT = "Source build draft"
 TXT_PHP_INSTALL_82 = "Add managed PHP 8.2"
 TXT_PHP_INSTALL_ARTIFACT_PATH = "Absolute path to the PHP archive"
-TXT_PHP_INSTALL_ARTIFACT_NOTE = "Select the extracted php-{version}-cli-fpm.tar.gz from the verified CI build for {target}."
+TXT_PHP_INSTALL_ARTIFACT_NOTE = (
+    "PHP {version} for {target} · GitHub Actions #{artifact_id}\n"
+    "Enter the server path to the original ZIP or php-{version}-cli-fpm.tar.gz.\n"
+    "Press Enter to browse from /var/tmp."
+)
+TXT_PHP_INSTALL_REVIEW = "Checking the archive, runtime libraries, CLI and APCu…"
+TXT_PHP_INSTALL_VERIFIED = "Archive, runtime libraries, CLI and APCu verified."
 TXT_PHP_INSTALL_PREFIX = "Install directory"
 TXT_PHP_INSTALL_SCOPE = "Installs a separate CLI and starts FPM with boot enabled. Website assignments remain in ISPConfig."
 TXT_PHP_INSTALL_CONFIRM = "Install this verified PHP build?"
@@ -131,7 +137,7 @@ TXT_PHP_INSTALL_ERRORS = {
     "root_required": "Managed PHP installation requires root.",
     "systemd_required": "Managed PHP-FPM requires systemd.",
     "platform": "The verified PHP 8.2 artifact requires Ubuntu 20.04 or 24.04 on x86_64.",
-    "occupied": "A managed PHP 8.2 path, receipt, service or runtime already exists. Review the existing installation.",
+    "occupied": "A managed PHP 8.2 path, receipt, service or runtime already exists. Verified installations appear under m8.2.",
     "unsafe_directory": "An installation directory or parent is not protected and root-owned.",
     "artifact_file": "Enter the absolute path to a readable local archive file.",
     "artifact_digest": "The archive does not match the SHA-256 and size pinned for this platform.",

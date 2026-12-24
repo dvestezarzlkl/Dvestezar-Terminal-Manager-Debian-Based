@@ -148,16 +148,23 @@ unprivileged user on a matching build host with the workflow dependencies.
 
 ### First managed PHP 8.2 install
 
-On Ubuntu 20.04 or 24.04 x86-64, download the matching PHP 8.2.37
-CLI/FPM artifact from [verified build 51057560357](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51057560357)
-and unpack the outer GitHub ZIP. In **PHP Manager → Add managed PHP 8.2**,
-enter the absolute host path to the inner `php-8.2.37-cli-fpm.tar.gz`.
-The menu matches the OS and architecture and verifies the archive against the
-pinned SHA-256 before preview and again during installation. The compiler and
-runtime dependencies belong to separate stages. The runtime checks detect an
-incompatible or incomplete set of libraries on the target. For a missing
-library, the install reports its linker name before it creates the PHP
-prefix or unit. Supply the runtime package from the host distribution.
+1. Download the matching PHP 8.2.37 CLI/FPM artifact for x86-64 from
+   [Ubuntu 20.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51057560357/artifacts/17546876228)
+   or [Ubuntu 24.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51057560357/artifacts/17546771829)
+   and copy the original ZIP to the target host.
+2. Choose **PHP Manager → a · Add managed PHP 8.2**. Enter the absolute
+   server path or press Enter to browse from `/var/tmp`. The inner
+   `php-8.2.37-cli-fpm.tar.gz` also works. Repacked ZIPs are rejected.
+3. Check the preview and confirm installation. The separate build proposal
+   prepares a source build plan. It does not install PHP.
+
+The host selects the pinned artifact by OS and architecture. The installer
+checks the exact size and SHA-256 of the original ZIP before opening it,
+then verifies the same tar.gz payload as for direct input. A private staging
+directory holds the runtime while checking linked libraries, CLI and APCu.
+Missing libraries are reported by linker name before confirmation. Supply
+the runtime package from the host distribution. Cancelling leaves no installed
+files or service. Apply repeats the checks with a fresh copy.
 
 The confirmation shows the version, extensions, prefix, FPM unit and socket.
 Apply installs under `/opt/phpsys/php-8.2.37`, starts and enables

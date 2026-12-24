@@ -120,7 +120,13 @@ TXT_PHP_NONE = "žádné"
 TXT_PHP_BUILD_DRAFT = "Návrh vlastního buildu"
 TXT_PHP_INSTALL_82 = "Přidat vlastní PHP 8.2"
 TXT_PHP_INSTALL_ARTIFACT_PATH = "Absolutní cesta k archivu PHP"
-TXT_PHP_INSTALL_ARTIFACT_NOTE = "Vyberte rozbalený soubor php-{version}-cli-fpm.tar.gz z ověřeného CI buildu pro {target}."
+TXT_PHP_INSTALL_ARTIFACT_NOTE = (
+    "PHP {version} pro {target} · GitHub Actions #{artifact_id}\n"
+    "Zadejte cestu na serveru k původnímu ZIPu nebo k php-{version}-cli-fpm.tar.gz.\n"
+    "Enter otevře výběr souboru v /var/tmp."
+)
+TXT_PHP_INSTALL_REVIEW = "Ověřuji archiv, běhové knihovny, CLI a APCu…"
+TXT_PHP_INSTALL_VERIFIED = "Archiv, běhové knihovny, CLI a APCu jsou ověřené."
 TXT_PHP_INSTALL_PREFIX = "Instalační adresář"
 TXT_PHP_INSTALL_SCOPE = "Nainstaluje samostatné CLI a spustí FPM včetně povolení při startu systému. Přiřazení webů spravuje ISPConfig."
 TXT_PHP_INSTALL_CONFIRM = "Nainstalovat tento ověřený build PHP?"
@@ -131,7 +137,7 @@ TXT_PHP_INSTALL_ERRORS = {
     "root_required": "Instalace vlastního PHP vyžaduje oprávnění root.",
     "systemd_required": "Spravovaná služba PHP-FPM vyžaduje systemd.",
     "platform": "Pro ověřený artefakt PHP 8.2 je potřeba Ubuntu 20.04 nebo 24.04 na x86_64.",
-    "occupied": "Cesta, příjemka, služba nebo runtime vlastního PHP 8.2 už existuje. Zkontrolujte stávající instalaci.",
+    "occupied": "Cesta, příjemka, služba nebo runtime vlastního PHP 8.2 už existuje. Ověřenou instalaci najdete pod m8.2.",
     "unsafe_directory": "Instalační adresář nebo jeho nadřazený adresář není chráněný a vlastněný rootem.",
     "artifact_file": "Zadejte absolutní cestu k čitelnému lokálnímu archivu.",
     "artifact_digest": "Archiv neodpovídá ověřenému SHA-256 a velikosti pro tuto platformu.",
