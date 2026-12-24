@@ -1,6 +1,6 @@
 """Immutable PHP runtime trees behind a stable, ISPConfig-compatible prefix."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -11,7 +11,8 @@ import tempfile
 from libs.JBLibs.managed_fs import ensure_managed_directory
 
 from .managed_install import ManagedInstallError
-from .managed_inventory import ManagedPhp, RUNTIME_DIRS, _digest, _protected
+from .managed_inventory import ManagedPhp, RUNTIME_DIRS, _digest, _protected, managed_php
+from .source_builds import SourceBuildProfile, source_build_profiles
 
 
 def fingerprint(root: Path, names: tuple[str, ...]) -> str:
@@ -44,14 +45,50 @@ def fingerprint(root: Path, names: tuple[str, ...]) -> str:
 
 
 @dataclass(frozen=True)
-class Revision:
+class BuildIdentity:
+    """Full CLI hash for comparisons and an abbreviated, versioned label for menus."""
+
+    build: ManagedPhp
     identity: str
-    receipt: bytes
 
     @property
     def label(self) -> str:
-        data = json.loads(self.receipt)
-        return f"{data['version']} · {self.identity[:12]}"
+        return f"{self.build.version} · {self.identity[:12]}"
+
+    @property
+    def patch(self) -> int:
+        return int(self.build.version.rsplit(".", 1)[1])
+
+    @classmethod
+    def from_record(cls, slot: ManagedPhp, info: object) -> "BuildIdentity":
+        if not isinstance(info, dict) or info.get("schema") != "phpsys-installed/v1":
+            raise ManagedInstallError("receipt_check")
+        version = info.get("version")
+        if not isinstance(version, str) or not version.startswith(slot.series + "."):
+            raise ManagedInstallError("receipt_check")
+        try:
+            build = managed_php(version)
+            identity = info.get("cli_sha256")
+            if not isinstance(identity, str):
+                raise ManagedInstallError("receipt_check")
+            slot.payload(identity)
+        except ValueError as exc:
+            raise ManagedInstallError("receipt_check") from exc
+        if build != replace(slot, version=version):
+            raise ManagedInstallError("receipt_check")
+        return cls(build, identity)
+
+
+@dataclass(frozen=True)
+class Revision(BuildIdentity):
+    """Verified immutable tree with the matching patch's module and APCu contract."""
+
+    profile: SourceBuildProfile
+    receipt: bytes
+
+    @property
+    def reference(self) -> BuildIdentity:
+        return BuildIdentity(self.build, self.identity)
 
     def activate(self, previous: "Revision") -> bytes:
         data = json.loads(self.receipt)
@@ -61,9 +98,13 @@ class Revision:
 
 def revision(build: ManagedPhp, root: Path, receipt: bytes, *, stored: bool = False) -> Revision:
     info = json.loads(receipt)
-    if (not isinstance(info, dict) or info.get("schema") != "phpsys-installed/v1"
-            or info.get("version") != build.version):
+    ref = BuildIdentity.from_record(build, info)
+    if ref.build != build:
         raise ManagedInstallError("receipt_check")
+    profile = next((p for p in source_build_profiles(include_previous=True)
+                    if p.version == build.version), None)
+    if profile is None:
+        raise ManagedInstallError("unsupported_patch")
     info.pop("previous", None)
     tree = fingerprint(root, RUNTIME_DIRS)
     if ((stored or "tree_sha256" in info) and info.get("tree_sha256") != tree
@@ -71,14 +112,17 @@ def revision(build: ManagedPhp, root: Path, receipt: bytes, *, stored: bool = Fa
             or info.get("fpm_sha256") != _digest(root / "sbin/php-fpm")):
         raise ManagedInstallError("receipt_check")
     info["tree_sha256"] = tree
-    return Revision(info["cli_sha256"], json.dumps(info, sort_keys=True).encode())
+    return Revision(build, ref.identity, profile, json.dumps(info, sort_keys=True).encode())
 
 
-def previous_record(build: ManagedPhp, receipt: bytes) -> tuple[Path, bytes]:
+def previous_revision(build: ManagedPhp, receipt: bytes) -> tuple[Path, Revision]:
+    """Resolve the retained record against its own patch, restricting it to this service."""
     data = json.loads(receipt).get("previous")
     if not isinstance(data, dict):
         raise ManagedInstallError("no_previous")
-    return build.payload(data.get("cli_sha256", "")), json.dumps(data).encode()
+    previous = BuildIdentity.from_record(build, data)
+    root = build.payload(previous.identity)
+    return root, revision(previous.build, root, json.dumps(data).encode(), stored=True)
 
 
 def _sync(directory: Path) -> None:
@@ -107,7 +151,7 @@ def prepare_store(build: ManagedPhp, candidate: Path, target: Revision) -> None:
             raise ManagedInstallError("unsafe_directory")
     destination = build.payload(target.identity)
     if os.path.lexists(destination):
-        revision(build, destination, target.receipt, stored=True)
+        revision(target.build, destination, target.receipt, stored=True)
         return
     with tempfile.TemporaryDirectory(dir=build.store, prefix=".incoming-") as work:
         payload = Path(work) / "runtime"
@@ -115,7 +159,7 @@ def prepare_store(build: ManagedPhp, candidate: Path, target: Revision) -> None:
         payload.chmod(0o755)
         for name in RUNTIME_DIRS:
             (candidate / name).rename(payload / name)
-        revision(build, payload, target.receipt, stored=True)
+        revision(target.build, payload, target.receipt, stored=True)
         payload.rename(destination)
         _sync(build.store)
 

@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## v2.26.18-rc.20
 
+- PHP Manager 0.8.0 rozlišuje aktivní, nabízenou a uloženou verzi vlastního PHP 8.2 včetně otisků. Aktualizaci 8.2.36 → 8.2.37 i návrat lze spustit v nabídce Aktualizace. Pro ruční návrat stačí uložené sestavení.
+- Při přepnutí se ověřuje přesná verze CLI a FPM, odpovídající profil rozšíření a volitelně také skutečná odpověď webu. Při chybě se zkontroluje obnovení původní verze včetně APCu. Platí i pro chybu během ručního návratu.
 - CI sestavuje i PHP 8.2.36 pro ověření přechodu na 8.2.37. Všechny sestavy řady 8.2 zachovávají cestu k nastavení a poolům. Pro nový build nabízí menu nejvyšší připnutou verzi v každé řadě (#3556).
 
 ## v2.26.18-rc.19

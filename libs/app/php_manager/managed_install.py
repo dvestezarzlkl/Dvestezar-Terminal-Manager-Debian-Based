@@ -13,7 +13,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
-from typing import BinaryIO, Iterator
+from typing import BinaryIO, Iterator, Protocol
 import zipfile
 
 from libs.JBLibs.helper import haveSystemd
@@ -26,14 +26,14 @@ from libs.app.runtime_lock import touch_runtime_operation
 
 from .catalog import PlatformMismatchError, detect_platform
 from .fpm_service import _execution_config, validate_fpm_config
-from .managed_inventory import ManagedPhp, _digest, _protected, managed_php, read_managed_builds
+from .managed_inventory import PHP82_PREFIX, ManagedPhp, _digest, _protected, managed_php, read_managed_builds
 from .source_builds import SourceBuildProfile, source_build_profiles
 
 
 _VERSION = "8.2.37"
 _RUN_ID = 51642478192
 _SOURCE_COMMIT = "becf2b15345e02c177cb66625fc1573157dcbfb4"
-_BUILD_PREFIX = PurePosixPath("opt/phpsys") / f"php-{_VERSION}"
+_BUILD_PREFIX = PurePosixPath("opt/phpsys") / PHP82_PREFIX
 _OPCACHE = Path("lib/php/extensions/no-debug-non-zts-20220829/opcache.so")
 _MASKED_RUNTIME_ENV = {"PATH": os.defpath, "LC_ALL": "C"}
 
@@ -74,6 +74,16 @@ _ARTIFACTS = {
                         "a83e3e29c4df2fea7e3535db6f411c98243c0cbd6903cc7f4640928028572105"),
     )
 }
+
+
+class RuntimeProfile(Protocol):
+    """Health checks need the exact runtime being checked, independent of the download."""
+
+    @property
+    def build(self) -> ManagedPhp: ...
+
+    @property
+    def profile(self) -> SourceBuildProfile: ...
 
 
 @dataclass(frozen=True)
@@ -262,7 +272,7 @@ def _check_runtime_libraries(prefix: Path) -> None:
         raise ManagedInstallError("runtime_libraries", ", ".join(sorted(missing)))
 
 
-def _check_cli(plan: ManagedInstallPlan, prefix: Path, ini: Path | None = None) -> None:
+def _check_cli(plan: RuntimeProfile, prefix: Path, ini: Path | None = None) -> None:
     # mysql's display entry represents the compiled mysqlnd/mysqli/PDO feature set.
     modules = {
         "mysql": ("mysqli", "pdo_mysql", "mysqlnd"),

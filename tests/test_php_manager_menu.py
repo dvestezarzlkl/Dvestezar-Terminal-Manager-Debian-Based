@@ -28,7 +28,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.7.0")
+        self.assertEqual(php_menu.menu._VERSION_, "0.8.0")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -126,6 +126,44 @@ class PHPManagerMenuTests(unittest.TestCase):
             verify.assert_called_with(plan, Path("/var/tmp/build.zip"))
             install.assert_called_once_with(plan, Path("/var/tmp/build.zip"))
             self.assertTrue(instance._refresh_requested)
+
+    @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
+    def test_managed_patch_labels_and_saved_rollback_are_independent(self) -> None:
+        from libs.app.menus.app_45_php_manager import menu as pm
+        from libs.app.php_manager.installation_usage import InstallationUsage, InstallationView
+        from libs.app.php_manager.ispconfig_registration import RegistrationMatch
+        from libs.app.php_manager.managed_inventory import managed_php
+        from libs.app.php_manager.source_builds import source_build_profiles
+
+        platform = dict(os_id="ubuntu", version_id="24.04", arch="x86_64")
+        plan = pm.compatible_php82(platform)
+        old = pm.BuildIdentity(managed_php("8.2.36"), "f" * 64)
+        new = pm.BuildIdentity(plan.build, plan.artifact.cli_sha256)
+        self.assertNotIn(old.build.version, [p.version for p in source_build_profiles()])
+        self.assertIn(old.build.version, [p.version for p in source_build_profiles(include_previous=True)])
+
+        def usage(ref: pm.BuildIdentity) -> InstallationUsage:
+            view = InstallationView("8.2", (ref.build.version,), [], [], [], managed=True)
+            return InstallationUsage(view, "confirmed-absent", RegistrationMatch("not_registered"), 0)
+
+        with patch.object(pm, "target_php82", return_value=plan), \
+                patch.object(pm, "detect_platform", return_value=platform), \
+                patch.object(pm, "build_labels", return_value=(old, None)) as labels:
+            updates = pm._UpdatesMenu(lambda: None)
+            updates.usage = usage(old)
+            review = pm._cached_update(updates.usage)
+            self.assertEqual((review.status, review.version), (pm.TXT_PHP_TABLE_UPDATE, "8.2.37"))
+            updates.onShowMenu()
+            actions = {i.choice: i for i in updates.menu if i.choice}
+            self.assertEqual(set(actions), {"c", "u"})
+            self.assertEqual(actions["u"].atRight, new.label)
+            labels.return_value = (new, old)
+            updates.usage = usage(new)
+            updates.onShowMenu()
+            actions = {i.choice: i for i in updates.menu if i.choice}
+            self.assertEqual(set(actions), {"c", "r"})
+            self.assertEqual(actions["r"].atRight, old.label)
+            self.assertEqual(pm._cached_update(updates.usage).status, pm.TXT_PHP_TABLE_CURRENT)
 
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
     def test_root_table_separates_apt_and_managed_and_shows_repository_candidate(self):

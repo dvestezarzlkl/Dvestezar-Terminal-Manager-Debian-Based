@@ -39,6 +39,7 @@ from libs.app.php_manager.managed_install import (
     compatible_php82, target_php82,
 )
 from libs.app.php_manager.managed_health import WebProbe
+from libs.app.php_manager.managed_revisions import BuildIdentity
 from libs.app.php_manager.managed_update import Change, apply_change, build_labels, review_change
 from libs.app.php_manager.source_builds import source_build_profiles
 from libs.app.php_manager.ispconfig_export import (
@@ -104,15 +105,20 @@ def _cached_update(view: InstallationUsage, snapshot: AptSeries | None = None) -
         if not profiles:
             return _UpdateReview(TXT_PHP_TABLE_NO_TARGET, None, (TXT_PHP_NO_MANAGED_CANDIDATE,))
         latest = max(profiles, key=lambda profile: tuple(map(int, profile.version.split("."))))
-        if installation.series == "8.2" and latest.version == version:
+        if installation.series == "8.2":
             try:
                 plan = compatible_php82(platform)
                 current, _ = build_labels(plan.build)
-                if current and current != plan.artifact.cli_sha256:
-                    target_id = plan.artifact.cli_sha256[:12]
-                    return _UpdateReview(TXT_PHP_SWITCH_AVAILABLE, target_id,
-                                         (f"PHP {version} · {current[:12]} → {target_id}",
-                                          f"GitHub Actions #{plan.artifact.artifact_id}"))
+                target_build = BuildIdentity(plan.build, plan.artifact.cli_sha256)
+                if current and (current.build.version != version or current.patch > target_build.patch):
+                    return _UpdateReview(TXT_PHP_NOT_VERIFIED, None, (TXT_PHP_NO_MANAGED_CANDIDATE,))
+                if current and current != target_build:
+                    same = version == plan.build.version
+                    return _UpdateReview(
+                        TXT_PHP_SWITCH_AVAILABLE if same else TXT_PHP_TABLE_UPDATE,
+                        target_build.identity[:12] if same else plan.build.version,
+                        (f"PHP {current.label} → {target_build.label}", f"GitHub Actions #{plan.artifact.artifact_id}"),
+                    )
             except ManagedInstallError:
                 return _UpdateReview(TXT_PHP_NOT_VERIFIED, None, (TXT_PHP_NO_MANAGED_CANDIDATE,))
         newer = tuple(map(int, latest.version.split("."))) > tuple(map(int, version.split(".")))
@@ -289,7 +295,8 @@ class _SourceBuildMenu(_ExtensionDraftMenu):
 
     def onEnterMenu(self) -> None | onSelReturn:
         if isinstance(self._runSelItem.data, str):
-            profiles = tuple(p for p in source_build_profiles() if p.version == self._runSelItem.data)
+            profiles = tuple(p for p in source_build_profiles(include_previous=True)
+                             if p.version == self._runSelItem.data)
             if not profiles:
                 return onSelReturn(err=TXT_PHP_PLAN_BLOCKED, endMenu=True)
             self.profile = profiles[0]
@@ -490,7 +497,8 @@ def _change_preview(change: Change) -> None:
         TXT_PHP_SWITCH_ROLLBACK if change.archive is None else TXT_PHP_SWITCH_UPDATE,
         f"PHP {change.origin.label}  →  {change.target.label}",
         f"{change.plan.artifact.target}  |  {TXT_PHP_SWITCH_CHECKED}",
-        f"{TXT_PHP_EXTENSIONS}  {', '.join(change.plan.profile.extensions)}",
+        f"{TXT_PHP_EXTENSIONS}  {', '.join(change.target.profile.extensions)}",
+        f"APCu  {change.origin.profile.apcu_version} → {change.target.profile.apcu_version}",
         f"FPM  {build.unit}  |  PID {change.pid}",
         f"{TXT_PHP_SAPI_ISPCONFIG_WEBS}  {sites}",
         f"{TXT_PHP_APACHE_VHOST_COUNT}  {apache}",
@@ -525,16 +533,22 @@ class _UpdatesMenu(c_menu):
             except ManagedInstallError:
                 self.menu.append(c_menu_item(TXT_PHP_NO_MANAGED_CANDIDATE))
                 return
-            current, previous = build_labels(plan.build)
-            self.menu.append(c_menu_item(TXT_PHP_SWITCH_CURRENT, atRight=current[:12] or "?"))
-            if current == plan.artifact.cli_sha256:
+            self.current, self.previous = build_labels(plan.build)
+            if self.current is None:
+                self.menu.append(c_menu_item(TXT_PHP_INSTALL_ERRORS["receipt_check"]))
+                return
+            self.menu.append(c_menu_item(TXT_PHP_SWITCH_CURRENT, atRight=self.current.label))
+            candidate = BuildIdentity(plan.build, plan.artifact.cli_sha256)
+            if self.current == candidate:
                 self.menu.append(c_menu_item(TXT_PHP_SWITCH_ERRORS["same_build"]))
+            elif candidate.patch < self.current.patch:
+                self.menu.append(c_menu_item(TXT_PHP_SWITCH_ERRORS["downgrade"]))
             else:
                 self.menu.append(c_menu_item(TXT_PHP_SWITCH_UPDATE, "u", self._managed_change,
-                                             atRight=plan.artifact.cli_sha256[:12]))
-            if previous:
+                                             data=candidate, atRight=candidate.label))
+            if self.previous:
                 self.menu.append(c_menu_item(TXT_PHP_SWITCH_ROLLBACK, "r", self._managed_change,
-                                             atRight=previous[:12]))
+                                             data=self.previous, atRight=self.previous.label))
         else:
             self.menu.append(c_menu_item(TXT_PHP_UPGRADE, "u", self._upgrade))
 
@@ -558,7 +572,7 @@ class _UpdatesMenu(c_menu):
             return onSelReturn(err=TXT_PHP_NO_MANAGED_CANDIDATE)
         try:
             plan = target_php82()
-            if view.builds != (plan.build.version,):
+            if self.current is None or view.builds != (self.current.build.version,):
                 raise ManagedInstallError("plan_changed")
             archive = None if rollback else _choose_archive(plan)
             if not rollback and archive is None:
@@ -571,6 +585,8 @@ class _UpdatesMenu(c_menu):
             print_processing_status(TXT_PHP_SWITCH_REVIEW)
             with runtime_operation("php_review_switch"):
                 change = review_change(archive, probe)
+            if self.current != change.origin.reference or item.data != change.target.reference:
+                raise ManagedInstallError("plan_changed")
             _change_preview(change)
             if not confirm(TXT_PHP_SWITCH_CONFIRM, processingText=TXT_PHP_SWITCH_PROGRESS):
                 return onSelReturn()
@@ -579,6 +595,8 @@ class _UpdatesMenu(c_menu):
                     apply_change(change)
                 finally:
                     self.changed()
+            self.usage = next((row for row in read_installation_usage(discover_php())
+                               if row.installation.managed and row.installation.series == view.series), self.usage)
             return onSelReturn(ok=TXT_PHP_SWITCH_OK.format(build=change.target.label))
         except ManagedInstallError as error:
             message = TXT_PHP_SWITCH_ERRORS.get(str(error), TXT_PHP_INSTALL_ERRORS.get(str(error), TXT_PHP_SWITCH_ERROR))
@@ -600,10 +618,23 @@ class _SeriesMenu(c_menu):
         self._packages_menu = _PackagesMenu(changed)
         self._source_build_menu = _SourceBuildMenu()
         self._ispconfig_menu = _ISPConfigMenu()
-        self._updates_menu = _UpdatesMenu(changed)
+        self._changed = changed
+        self._updates_menu = _UpdatesMenu(self._updated)
+
+    def _updated(self) -> None:
+        self._refresh_series = True
+        self._changed()
 
     def onEnterMenu(self) -> None:
-        usage: InstallationUsage = self._runSelItem.data
+        self._refresh_series = False
+        self._compose(self._runSelItem.data)
+
+    def onShowMenu(self) -> None:
+        if self._refresh_series:
+            self._refresh_series = False
+            self._compose(self._updates_menu.usage)
+
+    def _compose(self, usage: InstallationUsage) -> None:
         view = usage.installation
         version, binaries, services, pools = view.series, view.binaries, view.services, view.pools
         label = f"PHP {version}" + (f" ({', '.join(view.builds)})" if view.builds else "")
@@ -697,7 +728,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose PHP inventory, guarded changes and diagnostics in SysApps."""
 
-    _VERSION_: str = "0.7.0"
+    _VERSION_: str = "0.8.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 

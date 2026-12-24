@@ -185,6 +185,9 @@ TXT_PHP_SWITCH_PROGRESS = "Opakuji kontroly, přepínám PHP a ověřuji službu
 TXT_PHP_SWITCH_OK = "Ověřený aktivní build PHP {build}"
 TXT_PHP_SWITCH_ERROR = "Přepnutí vlastního PHP selhalo."
 TXT_PHP_SWITCH_ERRORS = {
+    "downgrade": "Aktualizace nepovoluje starší verzi. Pro návrat použijte uložený build.",
+    "unsupported_patch": "Pro tuto verzi PHP chybí ověřený profil.",
+    "fpm_version": "Verze binárky FPM neodpovídá očekávané verzi PHP.",
     "same_build": "Cílový build už je aktivní.",
     "runtime_state": "Zkontrolujte běh vlastní služby FPM a její konfiguraci.",
     "probe_input": "Zadejte pouze doménu a cestu k souboru PHP, bez protokolu, portu a parametrů.",

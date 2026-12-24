@@ -23,7 +23,7 @@ from .managed_install import (
 )
 from .managed_inventory import ManagedPhp, _digest, read_managed_builds, runtime_root
 from .managed_revisions import (
-    Revision, convert_legacy, fingerprint, point_current, prepare_store, previous_record,
+    BuildIdentity, Revision, convert_legacy, fingerprint, point_current, prepare_store, previous_revision,
     restore_legacy, revision,
 )
 
@@ -46,20 +46,15 @@ class Change:
     apache: int | None
 
 
-def build_labels(build: ManagedPhp) -> tuple[str, str]:
-    """Short IDs for display only. Apply always checks the full receipt and runtime."""
+def build_labels(build: ManagedPhp) -> tuple[BuildIdentity | None, BuildIdentity | None]:
+    """Read both patch numbers for display. Apply rechecks the full receipt and runtime."""
     try:
         data = json.loads(snapshot_managed_path(build.receipt, max_file_bytes=8192).data)
-        current = data["cli_sha256"]
-        build.payload(current)
+        current = BuildIdentity.from_record(build, data)
         previous = data.get("previous")
-        if previous is None:
-            return current, ""
-        old = previous["cli_sha256"]
-        build.payload(old)
-        return current, old
-    except (OSError, ValueError, TypeError, KeyError, ManagedFsError):
-        return "", ""
+        return current, None if previous is None else BuildIdentity.from_record(build, previous)
+    except (OSError, ValueError, TypeError, ManagedFsError, ManagedInstallError):
+        return None, None
 
 
 @contextmanager
@@ -67,8 +62,7 @@ def _candidate(plan: ManagedInstallPlan, archive: Path | None,
                receipt: bytes) -> Iterator[tuple[Path, Revision]]:
     build = plan.build
     if archive is None:
-        root, saved = previous_record(build, receipt)
-        target = revision(build, root, saved, stored=True)
+        root, target = previous_revision(build, receipt)
         _check_runtime_libraries(root)
         yield root, target
     else:
@@ -79,17 +73,20 @@ def _candidate(plan: ManagedInstallPlan, archive: Path | None,
 @contextmanager
 def _review(archive: Path | None, probe: WebProbe | None) -> Iterator[tuple[Change, Path, c_service]]:
     plan = target_php82()
-    build = plan.build
     usage = next((row for row in read_installation_usage(discover_php())
-                  if row.installation.managed and row.installation.builds == (build.version,)), None)
+                  if row.installation.managed and row.installation.series == plan.build.series), None)
     if usage is None:
+        raise ManagedInstallError("receipt_check")
+    receipt = snapshot_managed_path(plan.build.receipt, max_file_bytes=8192)
+    current = BuildIdentity.from_record(plan.build, json.loads(receipt.data))
+    build = current.build
+    if usage.installation.builds != (build.version,):
         raise ManagedInstallError("receipt_check")
     verified = verify_fpm(usage.installation, build.unit)
     if (verified is None or verified.ini != build.prefix / "etc/php.ini"
             or not verified.service.running(verified.status) or not verified.validate_config()):
         raise ManagedInstallError("runtime_state")
-    receipt = snapshot_managed_path(build.receipt, max_file_bytes=8192)
-    root = runtime_root(build, json.loads(receipt.data)["cli_sha256"])
+    root = runtime_root(build, current.identity)
     legacy = root == build.prefix
     origin = revision(build, root, receipt.data, stored=not legacy)
     configuration = fingerprint(build.prefix, ("etc",))
@@ -98,12 +95,17 @@ def _review(archive: Path | None, probe: WebProbe | None) -> Iterator[tuple[Chan
     sites = usage.assigned_websites("fpm")
     websites = None if sites is None else tuple(sorted(site.domain for site in sites if site.active))
     sockets = tuple(sorted(usage.installation.sockets | {str(build.socket)}))
-    pid = check_running(plan, verified.service, enabled, sockets, probe)
+    pid = check_running(origin, verified.service, enabled, sockets, probe)
     touch_runtime_operation()
     with _candidate(plan, archive, receipt.data) as (candidate, target):
         if target.identity == origin.identity:
             raise ManagedInstallError("same_build")
-        check_candidate(plan, candidate)
+        if archive is not None and target.patch < origin.patch:
+            raise ManagedInstallError("downgrade")
+        for item in (origin, target):
+            if json.loads(item.receipt).get("target", plan.artifact.target) != plan.artifact.target:
+                raise ManagedInstallError("platform")
+        check_candidate(target, candidate)
         yield Change(
             plan, archive, probe, origin, target, receipt, legacy, configuration, unit_digest,
             enabled, pid, sockets, websites, usage.apache_vhosts,
@@ -117,29 +119,29 @@ def review_change(archive: Path | None, probe: WebProbe | None) -> Change:
 
 
 def _check_config(change: Change) -> None:
-    build = change.plan.build
+    build = change.origin.build
     if (fingerprint(build.prefix, ("etc",)) != change.configuration
             or _digest(build.unit_file) != change.unit_digest):
         raise ManagedInstallError("plan_changed")
 
 
 def _restart_and_check(change: Change, service: c_service, expected: Revision) -> None:
-    build = change.plan.build
+    build = expected.build
     _check_config(change)
     runtime = runtime_root(build, expected.identity)
     revision(build, runtime, expected.receipt, stored=True)
-    _check_cli(change.plan, build.prefix)
+    _check_cli(expected, build.prefix)
     if not service.restart():
         raise ManagedInstallError("service_start")
-    check_running(change.plan, service, change.enabled, change.sockets, change.probe)
+    check_running(expected, service, change.enabled, change.sockets, change.probe)
 
 
 def _switch(change: Change, candidate: Path, service: c_service) -> None:
-    build = change.plan.build
+    build = change.origin.build
     prepare_store(build, candidate, change.target)
     _check_config(change)
     if (snapshot_managed_path(build.receipt) != change.receipt
-            or check_running(change.plan, service, change.enabled, change.sockets, None) != change.pid):
+            or check_running(change.origin, service, change.enabled, change.sockets, None) != change.pid):
         raise ManagedInstallError("plan_changed")
     if change.legacy:
         convert_legacy(build, change.origin)
@@ -148,7 +150,7 @@ def _switch(change: Change, candidate: Path, service: c_service) -> None:
         point_current(build, change.target)
         _restart_and_check(change, service, change.target)
         ensure_managed_file(build.receipt, change.target.activate(change.origin), mode=0o600, uid=0, gid=0)
-        if build not in read_managed_builds():
+        if change.target.build not in read_managed_builds():
             raise ManagedInstallError("receipt_check")
     except (Exception, KeyboardInterrupt) as failure:
         try:

@@ -1,6 +1,7 @@
-"""Read-only PHP runtime inventory for sys_apps.
+"""PHP inventory, planning and managed runtime services for SysApps.
 
-No package installation, configuration changes or service control is performed.
+Importing the public inventory API performs no host mutations. Managed changes
+require an explicit plan and Apply through the PHP Manager.
 """
 
 from .discovery import (

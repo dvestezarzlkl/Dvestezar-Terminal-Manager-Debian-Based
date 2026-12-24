@@ -185,6 +185,9 @@ TXT_PHP_SWITCH_PROGRESS = "Rechecking the plan, switching PHP and verifying the 
 TXT_PHP_SWITCH_OK = "Verified active PHP build {build}"
 TXT_PHP_SWITCH_ERROR = "Managed PHP switch failed."
 TXT_PHP_SWITCH_ERRORS = {
+    "downgrade": "An update cannot install an older version. Use the saved rollback instead.",
+    "unsupported_patch": "No verified profile exists for this PHP patch version.",
+    "fpm_version": "The FPM binary does not match the expected PHP version.",
     "same_build": "The target build is already active.",
     "runtime_state": "Check the managed FPM service and configuration.",
     "probe_input": "Enter a domain and PHP path only. Omit protocol, port and query.",

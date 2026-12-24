@@ -63,8 +63,8 @@ class ManagedChangeTests(unittest.TestCase):
         )
         self.check = stack.enter_context(patch.object(update, "check_running", return_value=123))
         stack.enter_context(patch.object(update, "_check_config"))
-        stack.enter_context(patch.object(update, "_check_cli"))
-        stack.enter_context(patch.object(update, "read_managed_builds", return_value=(self.build,)))
+        self.cli = stack.enter_context(patch.object(update, "_check_cli"))
+        self.installed = stack.enter_context(patch.object(update, "read_managed_builds", return_value=(self.build,)))
         stack.enter_context(patch.object(update, "snapshot_managed_path", return_value=self.change.receipt))
         stack.enter_context(patch.object(update, "ensure_managed_file",
                                          side_effect=lambda path, data, **kw: path.write_bytes(data)))
@@ -85,8 +85,8 @@ class ManagedChangeTests(unittest.TestCase):
     def test_round_trip_and_integrity_of_prior_build(self) -> None:
         self.update._switch(self.change, self.stage, self.service)
         self.assertEqual((self.build.prefix / "bin/php").read_bytes(), b"new")
-        saved, data = self.revisions.previous_record(self.build, self.build.receipt.read_bytes())
-        self.assertEqual(self.revisions.revision(self.build, saved, data, stored=True), self.origin)
+        saved, prior = self.revisions.previous_revision(self.build, self.build.receipt.read_bytes())
+        self.assertEqual(prior, self.origin)
         undo = replace(self.change, origin=self.target, target=self.origin, archive=None, legacy=False)
         self.update._switch(undo, saved, self.service)
         self.assertEqual((self.build.prefix / "sbin/php-fpm").read_bytes(), b"old")
@@ -95,6 +95,74 @@ class ManagedChangeTests(unittest.TestCase):
         (self.build.payload(self.target.identity) / "lib/extra").write_bytes(b"unexpected module")
         with self.assertRaisesRegex(self.update.ManagedInstallError, "receipt_check"):
             self.revisions.prepare_store(self.build, self.stage, self.target)
+
+    def _patch_baseline(self) -> None:
+        old = self.inventory.managed_php("8.2.36")
+        self.assertEqual(old.prefix, self.build.prefix)
+        self.assertEqual(old.unit, self.build.unit)
+        data = json.loads(self.origin.receipt)
+        data["version"] = old.version
+        self.origin = self.revisions.revision(old, old.prefix, json.dumps(data).encode())
+        self.build.receipt.write_bytes(self.origin.receipt)
+        self.change = replace(self.change, origin=self.origin,
+                              receipt=replace(self.change.receipt, data=self.origin.receipt))
+        self.update.snapshot_managed_path.return_value = self.change.receipt
+
+    def test_manual_rollback_uses_original_profile_and_records_opposite_target(self) -> None:
+        self._patch_baseline()
+        self.update._switch(self.change, self.stage, self.service)
+        raw = self.build.receipt.read_bytes()
+        saved, old = self.revisions.previous_revision(self.build, raw)
+        self.assertEqual(old.profile.version, "8.2.36")
+        self.installed.return_value = (old.build,)
+        undo = replace(self.change, origin=self.target, target=old, archive=None, legacy=False,
+                       receipt=replace(self.change.receipt, data=raw))
+        self.update.snapshot_managed_path.return_value = undo.receipt
+        self.update._switch(undo, saved, self.service)
+        self.assertEqual([call.args[0].profile.version for call in self.check.call_args_list],
+                         ["8.2.36", "8.2.37", "8.2.37", "8.2.36"])
+        self.assertEqual([call.args[0].build.version for call in self.cli.call_args_list],
+                         ["8.2.37", "8.2.36"])
+        self.assertEqual(self.build.current.readlink(), self.build.payload(old.identity))
+        restored = json.loads(self.build.receipt.read_bytes())
+        self.assertEqual((restored["version"], restored["previous"]["version"]), ("8.2.36", "8.2.37"))
+        self.assertNotIn("previous", restored["previous"])
+        self.assertEqual(self.ini.read_bytes(), b"keep this")
+
+    def test_failed_patch_update_checks_web_with_old_profile(self) -> None:
+        self._patch_baseline()
+        self.installed.return_value = (self.origin.build,)
+        self.check.side_effect = [123, self.update.ManagedInstallError("web_probe", "HTTP 503"), 125]
+        with self.assertRaisesRegex(self.update.ManagedInstallError, "restored"):
+            self.update._switch(self.change, self.stage, self.service)
+        self.assertEqual([call.args[0].profile.version for call in self.check.call_args_list],
+                         ["8.2.36", "8.2.37", "8.2.36"])
+        self.assertEqual(self.build.receipt.read_bytes(), self.origin.receipt)
+        self.assertEqual(self.ini.read_bytes(), b"keep this")
+
+    def test_failed_manual_rollback_restores_newer_build(self) -> None:
+        self._patch_baseline()
+        self.update._switch(self.change, self.stage, self.service)
+        raw = self.build.receipt.read_bytes()
+        saved, prior = self.revisions.previous_revision(self.build, raw)
+        undo = replace(self.change, origin=self.target, target=prior, archive=None, legacy=False,
+                       receipt=replace(self.change.receipt, data=raw))
+        self.update.snapshot_managed_path.return_value = undo.receipt
+        self.check.side_effect = [123, self.update.ManagedInstallError("web_probe"), 125]
+        with self.assertRaisesRegex(self.update.ManagedInstallError, "restored"):
+            self.update._switch(undo, saved, self.service)
+        self.assertEqual(self.check.call_args.args[0].profile.version, "8.2.37")
+        self.assertEqual(self.build.receipt.read_bytes(), raw)
+        self.assertEqual(self.build.current.readlink(), self.build.payload(self.target.identity))
+
+    def test_unrelated_or_unknown_previous_patch_cannot_be_activated(self) -> None:
+        self.update._switch(self.change, self.stage, self.service)
+        data = json.loads(self.build.receipt.read_bytes())
+        for bad in ("8.6.1", "8.2.999", "8.2.37/..", None):
+            data["previous"]["version"] = bad
+            with self.subTest(bad=bad), self.assertRaises(self.update.ManagedInstallError):
+                self.revisions.previous_revision(self.build, json.dumps(data).encode())
+        self.assertEqual(self.service.restart.call_count, 1)
 
     def test_http_failure_restores_legacy_runtime_and_original_receipt(self) -> None:
         self.check.side_effect = [123, self.update.ManagedInstallError("web_probe", "HTTP 503"), 125]
@@ -133,6 +201,20 @@ class ManagedChangeTests(unittest.TestCase):
 
 
 class HealthTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Linux PHP service")
+    def test_fpm_patch_must_match_even_without_web_probe(self) -> None:
+        from libs.app.php_manager.managed_health import ManagedInstallError, _check_fpm_version
+        from libs.app.php_manager.managed_install import compatible_php82
+
+        plan = compatible_php82(dict(os_id="ubuntu", version_id="24.04", arch="x86_64"))
+        with patch("subprocess.run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = b"PHP 8.2.36 (fpm-fcgi)"
+            with self.assertRaisesRegex(ManagedInstallError, "fpm_version"):
+                _check_fpm_version(plan, Path("php-fpm"))
+            run.return_value.stdout = b"PHP 8.2.37 (fpm-fcgi) (built: test)"
+            _check_fpm_version(plan, Path("php-fpm"))
+
     @unittest.skipIf(os.name == "nt", "Linux PHP service")
     def test_loopback_probe_rejects_external_url_and_wrong_worker(self) -> None:
         from libs.app.php_manager.managed_health import ManagedInstallError, WebProbe

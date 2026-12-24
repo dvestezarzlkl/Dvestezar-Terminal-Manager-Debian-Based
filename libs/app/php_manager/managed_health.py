@@ -16,7 +16,7 @@ from libs.JBLibs.systemdService import c_service
 
 from .fpm_service import validate_fpm_config
 from .managed_install import (
-    ManagedInstallError, ManagedInstallPlan, _check_cli, _MASKED_RUNTIME_ENV, _OPCACHE,
+    ManagedInstallError, RuntimeProfile, _check_cli, _MASKED_RUNTIME_ENV, _OPCACHE,
 )
 
 
@@ -39,7 +39,7 @@ class WebProbe:
             raise ManagedInstallError("probe_input")
         return cls(host.lower(), "/" + path)
 
-    def verify(self, plan: ManagedInstallPlan, master: int) -> None:
+    def verify(self, plan: RuntimeProfile, master: int) -> None:
         client = http.client.HTTPConnection("127.0.0.1", 80, timeout=5)
         try:
             client.request("GET", self.path, headers={"Host": self.host, "Cache-Control": "no-store"})
@@ -76,10 +76,22 @@ def _wait_socket(path: Path) -> None:
             time.sleep(0.1)
 
 
-def check_candidate(plan: ManagedInstallPlan, runtime: Path) -> None:
+def _check_fpm_version(plan: RuntimeProfile, binary: Path) -> None:
+    """A valid configuration or a matching CLI alone cannot identify the FPM patch."""
+    result = subprocess.run(
+        [str(binary), "-n", "-v"], env=_MASKED_RUNTIME_ENV, stdin=subprocess.DEVNULL,
+        capture_output=True, timeout=10, check=False,
+    )
+    expected = f"PHP {plan.build.version} (fpm-fcgi)".encode("ascii")
+    if result.returncode or not result.stdout.startswith(expected):
+        raise ManagedInstallError("fpm_version")
+
+
+def check_candidate(plan: RuntimeProfile, runtime: Path) -> None:
     """Check the real pool config, then start a disposable FPM with a private listener."""
     config = plan.build.prefix / "etc"
     binary = runtime / "sbin/php-fpm"
+    _check_fpm_version(plan, binary)
     with tempfile.TemporaryDirectory(prefix="php82-", dir="/run") as tmp:
         root = Path(tmp)
         ini = root / "php.ini"
@@ -124,7 +136,7 @@ def check_candidate(plan: ManagedInstallPlan, runtime: Path) -> None:
                     process.wait()
 
 
-def check_running(plan: ManagedInstallPlan, service: c_service, enabled: bool,
+def check_running(plan: RuntimeProfile, service: c_service, enabled: bool,
                   sockets: tuple[str, ...], probe: WebProbe | None) -> int:
     """Check identity, boot policy, runtime sockets and, when selected, HTTP via the vhost."""
     build = plan.build
@@ -133,6 +145,8 @@ def check_running(plan: ManagedInstallPlan, service: c_service, enabled: bool,
             or service.enabled(status) != enabled
             or not (build.prefix / "sbin/php-fpm").samefile(f"/proc/{status.MainPID}/exe")):
         raise ManagedInstallError("service_start")
+    _check_cli(plan, build.prefix)
+    _check_fpm_version(plan, build.prefix / "sbin/php-fpm")
     for path in sockets:
         _wait_socket(Path(path))
     if probe:

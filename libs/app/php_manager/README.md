@@ -138,30 +138,39 @@ The configured usage counts describe inventory, not live traffic.
 
 ## Pinned PHP source builds
 
-The prerelease workflow builds PHP 8.2.37 with APCu 5.1.28 and PHP 8.6.1
+The prerelease workflow builds PHP 8.2.36 and 8.2.37 with APCu 5.1.28 and PHP 8.6.1
 with APCu 5.2.0 for Ubuntu 20.04 and Ubuntu 24.04 x86-64. Source pins and
-supported extensions are in `build_profiles.tsv`. Each version is staged
-under `/opt/phpsys/php-<version>` within the archive. CI verifies CLI and
+supported extensions are in `build_profiles.tsv`. PHP 8.2.36 is the
+upgrade test baseline. Only the newest pinned patch of each series is
+offered in the new-build picker. All 8.2 binaries use the original
+`/opt/phpsys/php-8.2.37` prefix, including the default ini and extension
+paths. Other series use `/opt/phpsys/php-<version>`. CI verifies CLI and
 FPM versions, APCu and the FPM configuration. Run
 `bash libs/app/php_manager/build_php82.sh OUTPUT_DIRECTORY 8.6.1` as an
 unprivileged user on a matching build host with the workflow dependencies.
 
 ### Managed PHP 8.2 updates and rollback
 
-Use **PHP Manager → m8.2 → u**. The first 12 characters of the CLI SHA-256
-distinguish builds of PHP 8.2.37. The backend checks full hashes for CLI, FPM
-and the entire runtime tree.
+Use **PHP Manager → m8.2 → u**. Each row shows the PHP version and
+the first 12 characters of the CLI SHA-256. For example, an installed
+8.2.36 can move to the pinned 8.2.37. Different builds of the same patch
+are also supported. The backend checks full hashes for CLI, FPM and
+the entire runtime tree.
 
 1. Choose **u** for an update using the matching archive linked below.
-   **r** selects the previous verified build without an archive.
+   The updater rejects older archives. **r** selects the previous verified
+   build without an archive, including a previous patch release.
 2. Enter a local HTTP probe as `example.test/health.php` or press Enter for
    CLI, FPM and socket checks only. Check affected sites before confirming.
 3. Preview and Apply both verify the receipt, runtime libraries, APCu and
    modules, the actual FPM config and a temporary FPM on its own socket.
    If available, `cgi-fcgi` verifies the temporary pool's ping response.
    The service must be running. A changed plan cancels Apply.
-4. Confirm a brief FPM restart. On failure PHP Manager restores and checks
-   the previous runtime, links and receipt. If recovery cannot be verified,
+4. Confirm a brief FPM restart. CLI, FPM and the optional website must
+   report the exact patch being activated. On failure PHP Manager restores
+   the original runtime, links and receipt, then checks them against the
+   original PHP and APCu versions. This also covers a failed manual return.
+   If recovery cannot be verified,
    inspect the active link, receipt and service before retrying.
 
 Runtime directories live in `/opt/phpsys/builds/8.2/<CLI SHA-256>`.
@@ -171,6 +180,14 @@ The unit, boot policy, ISPConfig registrations, pool paths and packaged PHP
 remain in place. The active receipt records one previous revision. The menu
 does not delete retained builds. The first conversion needs write access
 to the existing runtime directories on the same filesystem.
+
+When adding an 8.2 patch, keep earlier source profiles in the TSV for
+rollback. Build it with the same prefix and ABI, verify both host archives
+and update the target version, run, commit and artifact pins in
+`managed_install.py`. Exercise a failing HTTP probe on the candidate,
+then a successful update and a manual return with the same site.
+The installed patch is identified by its receipt and running binaries.
+The prefix name stays unchanged throughout.
 
 For a real website check, a local-only PHP endpoint must return a 200 JSON
 object. The request uses the given Host on 127.0.0.1 port 80 without redirects.
