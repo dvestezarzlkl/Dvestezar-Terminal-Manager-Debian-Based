@@ -61,6 +61,9 @@ from libs.app.php_manager.template import (
 )
 from libs.app.runtime_lock import runtime_operation
 from libs.JBLibs.helper import loadLng
+from libs.app.php_manager.apt_retirement import retired
+from libs.app.php_manager.apt_sources import has_source_backup
+from .retirement_menu import RetirementMenu, apt_failure, apt_probe
 from .fpm_menu import FpmServiceMenu, fpm_state
 from .lng.default import *
 from .template_menu import TemplatesMenu, choose_template, review_template_choice
@@ -582,8 +585,10 @@ class _UpdatesMenu(c_menu):
             self.menu.extend([
                 c_menu_item(TXT_PHP_APT_ACTIVE),
                 c_menu_item("CLI", atRight=str(CLI)),
-                c_menu_item(TXT_PHP_APT_RETURN, "r", self._transfer),
             ])
+            if not retired():
+                self.menu.append(c_menu_item(TXT_PHP_APT_RETURN, "r", self._transfer))
+            self.menu.append(c_menu_item(TXT_PHP_RETIRE, "k", RetirementMenu(self.changed)))
         else:
             self.menu.append(c_menu_item(TXT_PHP_UPGRADE, "u", self._upgrade))
             if view.series == "8.2":
@@ -595,36 +600,30 @@ class _UpdatesMenu(c_menu):
             return onSelReturn(err=TXT_PHP_NO_MANAGED_CANDIDATE)
         rollback = item.choice == "r"
         try:
-            if rollback != transition_present():
+            if retired() or rollback != transition_present():
                 raise ManagedInstallError("plan_changed")
             archive = None if rollback else _choose_archive(transition_plan())
             if not rollback and archive is None:
                 return onSelReturn()
-            endpoint = get_input(TXT_PHP_SWITCH_WEB, accept_empty=False, clearScreen=True,
-                                 titleNote=TXT_PHP_APT_WEB)
-            if endpoint is None:
-                return onSelReturn()
-            probe = WebProbe.parse(endpoint.strip())
+            probe = apt_probe()
             if probe is None:
-                raise ManagedInstallError("probe_input")
+                return onSelReturn()
             print_processing_status(TXT_PHP_SWITCH_REVIEW)
             with runtime_operation("php_review_apt_transfer"):
                 change = review_transfer(archive, probe)
             if view.builds != (change.baseline.runtime.version,):
                 raise ManagedInstallError("plan_changed")
             _transfer_preview(change)
-            if not confirm(TXT_PHP_APT_CONFIRM, processingText=TXT_PHP_SWITCH_PROGRESS):
+            if not confirm(TXT_PHP_TRANSFER_CONFIRM, processingText=TXT_PHP_SWITCH_PROGRESS):
                 return onSelReturn()
             with runtime_operation("php_apply_apt_transfer"):
                 try:
                     apply_transfer(change)
                 finally:
                     self.changed()
-            return onSelReturn(ok=TXT_PHP_APT_OK.format(version=change.destination.version))
+            return onSelReturn(ok=TXT_PHP_TRANSFER_OK.format(version=change.destination.version))
         except ManagedInstallError as error:
-            message = TXT_PHP_APT_ERRORS.get(str(error)) or TXT_PHP_SWITCH_ERRORS.get(str(error))
-            message = message or TXT_PHP_INSTALL_ERRORS.get(str(error), TXT_PHP_SWITCH_ERROR)
-            return onSelReturn(err=f"{message} {error.detail}".rstrip())
+            return apt_failure(error)
         except (ManagedFsError, OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
             return onSelReturn(err=f"{TXT_PHP_SWITCH_ERROR} ({type(error).__name__})")
         except KeyboardInterrupt:
@@ -715,6 +714,10 @@ class _SeriesMenu(c_menu):
     def _compose(self, usage: InstallationUsage) -> None:
         view = usage.installation
         version, binaries, services, pools = view.series, view.binaries, view.services, view.pools
+        if not view.managed and version == "8.2" and retired():
+            self.title = TXT_PHP_RETIRE
+            self.menu = [c_menu_item(TXT_PHP_RETIRE, "k", RetirementMenu(self._changed))]
+            return
         label = f"PHP {version}" + (f" ({', '.join(view.builds)})" if view.builds else "")
         self.title = c_menu_block_items([
             (label, "c"),
@@ -808,7 +811,7 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose PHP inventory, guarded changes and diagnostics in SysApps."""
 
-    _VERSION_: str = "0.9.0"
+    _VERSION_: str = "0.10.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -885,7 +888,10 @@ class menu(c_menu):
             self._refresh_requested = False
             self._refresh_inventory()
         self.title = self._title()
-        self.menu = self._series_table() + [
+        self.menu = self._series_table()
+        if transition_present() or retired() or has_source_backup():
+            self.menu.append(c_menu_item(TXT_PHP_RETIRE, "k", RetirementMenu(self._request_refresh)))
+        self.menu += [
             c_menu_item(TXT_PHP_CHECK_UPDATE, "u", self._check_updates, processingText=TXT_PHP_CHECK_APT),
             c_menu_item(TXT_PHP_TEMPLATES, "t", self._templates_menu),
             c_menu_item(TXT_PHP_INSTALL_82, "a", self._add_managed_php82),

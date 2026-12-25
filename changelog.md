@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.18-rc.22
+
+- PHP Manager 0.10.0 přidává po ověřeném přechodu z APT volbu `k`. Balíky PHP 8.2 umí samostatně zazálohovat včetně seznamu verzí a odebrat až po převzetí poolů vlastní službou. Kontroluje CLI, FPM a web. Při chybě vrací balíky i původní službu. Ruční obnova je dostupná i po zmizení řady z APT (#3556).
+- Samostatná kontrola zdroje Surý používá dočasnou mezipaměť. Vypnutí vyžaduje opakované potvrzení chybějícího souboru Release a souhlas správce. Původní definici lze obnovit. Běžná úprava balíků a přepnutí FPM mají opět vlastní potvrzovací texty.
+
 ## v2.26.18-rc.21
 
 - PHP Manager 0.9.0 umožňuje u balíkového PHP 8.2 po kontrole a potvrzení převést celou službu FPM na vlastní 8.2.37. Zachová původní pooly a sockety, uloží seznam balíků a ověří moduly zvlášť pro CLI i FPM. Samostatné CLI je v `/opt/phpsys/apt82/current/bin/php`. Systémové PHP, CGI, balíky, repozitáře a registrace ISPConfig zůstávají beze změny (#3556).

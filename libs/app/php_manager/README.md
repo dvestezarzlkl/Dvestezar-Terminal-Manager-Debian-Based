@@ -250,6 +250,38 @@ CI retention expires.
    `/usr/bin/php8.2`. A failed return reactivates the managed runtime.
    Preserve the checked tree under `/opt/phpsys/apt82/builds` for audit.
 
+#### Optional package removal and repository repair
+
+Leave the packages installed while testing. Open **PHP Manager → k** after
+the transfer, or **system 8.2 → Updates → k**. Each action needs separate
+confirmation. The top-level entry stays available after removal.
+
+* **i** offers the optional `setup.sh --php-repack` if dpkg-repack is missing.
+  Normal SysApps updates do not install it. **d** shows the exact installed
+  8.2 packages and versions after checking the website and APT simulation.
+  Move cron jobs to the managed CLI and check external scripts, CGI callers,
+  ISPConfig registrations and custom vhosts first. Unknown Apache usage
+  requires operator review. Default alternatives, assigned ISPConfig sites,
+  extra removals, changed plans and held packages block removal.
+* The private `/opt/phpsys/apt82/backups/<SHA256>/` contains `packages.tsv`
+  and locally reconstructed packages. Protect these files like host
+  configuration. Keep a separate host backup. The standalone
+  `phpsys-apt82-fpm.service` takes over copied pools and existing sockets.
+  A restart briefly interrupts requests. The manager checks the site before
+  removal and after restart, keeps conffiles and never runs autoremove.
+  Failure triggers restoration and verification. Inspect both units, the
+  archive and the drop-in if the recovery check reports an incomplete return.
+* **b** restores package versions offline and hands pools back to the
+  original service, still on managed PHP. **8.2 → Updates → r** then returns
+  to the distro runtime. Keep the health endpoint until verification ends.
+* **s1**, **s2** etc. check a single dedicated Ondřej PHP PPA or Surý PHP
+  file against private APT lists. Only repeated missing Release errors
+  with HTTP 404 allow disabling it. This affects **all** PHP series using
+  that file. Mixed files and uncertain errors are left alone. Selecting
+  the disabled source again restores its original contents from
+  `/opt/phpsys/apt82/sources/` if the disabled copy still matches.
+  This does not refresh the global APT cache.
+
 The profile needs an active stock unit without other drop-ins, local Unix
 sockets, matching CLI/FPM versions and the 20220829 NTS ABI. It accepts
 versioned, dpkg-verified local PECL modules (igbinary, msgpack, memcached,

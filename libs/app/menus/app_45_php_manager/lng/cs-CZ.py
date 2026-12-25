@@ -243,9 +243,16 @@ TXT_PHP_APT_RETURN = "Vrátit původní PHP 8.2 z APT"
 TXT_PHP_APT_ACTIVE = "APT → vlastní FPM 8.2.37, samostatné CLI"
 TXT_PHP_APT_WEB = "Povinná místní sonda na tomto FPM, např. web.test/health.php.\nMusí vrátit i pole modules podle návodu. Spojení vede přes 127.0.0.1."
 TXT_PHP_APT_SCOPE = "Změna zasáhne všechny pooly této služby. APT, CGI, ISPConfig a systémové CLI se nezmění."
-TXT_PHP_APT_CONFIRM = "Přepnout CLI v /opt/phpsys/apt82, restartovat FPM a ověřit web?"
-TXT_PHP_APT_OK = "Ověřeno PHP {version} v CLI, FPM i na webu."
+TXT_PHP_TRANSFER_CONFIRM = "Přepnout CLI v /opt/phpsys/apt82, restartovat FPM a ověřit web?"
+TXT_PHP_TRANSFER_OK = "Ověřeno PHP {version} v CLI, FPM i na webu."
 TXT_PHP_APT_ERRORS = {
+    "apt_in_use": "Byly nalezeny vazby webů na původní PHP nebo je nelze vyloučit.",
+    "source_changed": "Zdroj, jeho dostupnost nebo záloha se změnily. Opakujte kontrolu.",
+    "apt_default": "Výchozí systémový odkaz používá PHP 8.2.",
+    "apt_archive": "Místní záloha balíků není úplná nebo se změnila.",
+    "apt_package_operation": "Kontrola balíků nebo operace dpkg selhala.",
+    "apt_repack": "Chybí ověřený nástroj dpkg-repack.",
+    "apt_package_set": "Balíky nebo závislosti neodpovídají přesnému plánu odebrání.",
     "apt_modules": "Nepodařilo se zachovat rozšíření",
     "apt_runtime": "Nelze ověřit shodu CLI a FPM.",
     "apt_config": "Konfiguraci nelze bezpečně převzít.",
@@ -254,3 +261,25 @@ TXT_PHP_APT_ERRORS = {
     "probe_input": "Zadejte místní web a cestu ke kontrolnímu skriptu PHP.",
     "rollback_incomplete": "Nelze ověřit návrat. Zkontrolujte aktuální odkaz, drop-in a službu php8.2-fpm.",
 }
+
+TXT_PHP_RETIRE = "PHP 8.2 po přechodu z APT"
+TXT_PHP_RESTORE = "Obnovit původní balíky z místní zálohy"
+TXT_PHP_REPACK = "Připravit nástroj pro zálohu balíků"
+TXT_PHP_REMOVE = "Zálohovat a odebrat původní balíky PHP 8.2"
+TXT_PHP_SOURCE_UNDO = "Obnovit zdroj PHP"
+TXT_PHP_SOURCE_CHECK = "Prověřit zdroj PHP"
+TXT_PHP_REPACK_CONFIRM = "Nainstalovat dpkg-repack přes APT pro místní zálohu a obnovu?"
+TXT_PHP_REMOVE_NOTE = "Původní CLI a CGI zmizí. Předem ověřte cron, skripty a registrace ISPConfig.\nPooly převezme vlastní služba. Konfigurace i seznam verzí zůstanou uložené."
+TXT_PHP_RESTORE_NOTE = "Web zůstane na vlastním PHP. Původní runtime lze následně vrátit v aktualizacích PHP 8.2."
+TXT_PHP_REMOVE_CONFIRM = "Zálohovat, předat FPM vlastní službě a odebrat pouze tyto balíky?"
+TXT_PHP_RESTORE_CONFIRM = "Obnovit uvedené balíky a předat pooly původní službě?"
+TXT_PHP_REMOVE_OK = "Balíky odebrány. Vlastní CLI, FPM a web ověřeny."
+TXT_PHP_RESTORE_OK = "Původní balíky obnoveny. Web stále používá vlastní PHP."
+TXT_PHP_RETIRE_ERROR = "Operace s balíky nebo zdrojem selhala."
+TXT_PHP_SOURCE_NOTE = "Tento zdroj může sloužit více řadám PHP. Změna se týká celého souboru."
+TXT_PHP_SOURCE_ENABLE = "Obnovit původní definici zdroje ze zálohy?"
+TXT_PHP_SOURCE_DISABLE = "Soubor Release chybí (404). Zálohovat a vypnout tento zdroj pro všechny řady?"
+TXT_PHP_SOURCE_OK = "Zdroj je dostupný. Zůstává zapnutý."
+TXT_PHP_SOURCE_UNKNOWN = "Chybějící Release se nepodařilo prokázat. Zdroj zůstává zapnutý."
+TXT_PHP_SOURCE_RESTORED = "Původní zdroj obnoven."
+TXT_PHP_SOURCE_DISABLED = "Zdroj vypnut. Obnovu najdete ve stejné nabídce."

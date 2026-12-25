@@ -243,9 +243,16 @@ TXT_PHP_APT_RETURN = "Restore the original APT PHP 8.2"
 TXT_PHP_APT_ACTIVE = "APT → managed FPM 8.2.37, separate CLI"
 TXT_PHP_APT_WEB = "Local probe required on this FPM, e.g. web.test/health.php.\nInclude the modules array as documented. Requests use 127.0.0.1."
 TXT_PHP_APT_SCOPE = "Affects all pools on this service. APT, CGI, ISPConfig and system CLI stay unchanged."
-TXT_PHP_APT_CONFIRM = "Switch CLI in /opt/phpsys/apt82, restart FPM and check the site?"
-TXT_PHP_APT_OK = "Verified PHP {version} in CLI, FPM and on the website."
+TXT_PHP_TRANSFER_CONFIRM = "Switch CLI in /opt/phpsys/apt82, restart FPM and check the site?"
+TXT_PHP_TRANSFER_OK = "Verified PHP {version} in CLI, FPM and on the website."
 TXT_PHP_APT_ERRORS = {
+    "apt_in_use": "Websites still reference the original PHP or could not be verified.",
+    "source_changed": "Source, availability or backup changed. Review again.",
+    "apt_default": "A system default link uses PHP 8.2.",
+    "apt_archive": "Local package backup is incomplete or changed.",
+    "apt_package_operation": "Package check or dpkg operation failed.",
+    "apt_repack": "A verified dpkg-repack is required.",
+    "apt_package_set": "Package or dependency set differs from the exact removal plan.",
     "apt_modules": "Could not retain extensions",
     "apt_runtime": "Cannot verify CLI and FPM.",
     "apt_config": "Cannot safely import this configuration.",
@@ -254,3 +261,25 @@ TXT_PHP_APT_ERRORS = {
     "probe_input": "Enter the local website and the path to its PHP probe.",
     "rollback_incomplete": "Restore not verified. Check current, the drop-in and php8.2-fpm.",
 }
+
+TXT_PHP_RETIRE = "PHP 8.2 after APT migration"
+TXT_PHP_RESTORE = "Restore original packages from local backup"
+TXT_PHP_REPACK = "Install the package backup tool"
+TXT_PHP_REMOVE = "Back up and remove original PHP 8.2 packages"
+TXT_PHP_SOURCE_UNDO = "Restore PHP source"
+TXT_PHP_SOURCE_CHECK = "Check PHP source"
+TXT_PHP_REPACK_CONFIRM = "Install dpkg-repack with APT for local backup and recovery?"
+TXT_PHP_REMOVE_NOTE = "The original CLI and CGI will disappear. Check cron, scripts and ISPConfig registrations first.\nA standalone service will take over the pools. The configuration and version list will be retained."
+TXT_PHP_RESTORE_NOTE = "The site stays on managed PHP. To switch back afterwards, open PHP 8.2 updates."
+TXT_PHP_REMOVE_CONFIRM = "Back up, hand FPM to the standalone service and remove only these packages?"
+TXT_PHP_RESTORE_CONFIRM = "Restore the listed packages and hand the pools back to the original service?"
+TXT_PHP_REMOVE_OK = "Packages removed. Managed CLI, FPM and website verified."
+TXT_PHP_RESTORE_OK = "Original packages restored. The website still runs managed PHP."
+TXT_PHP_RETIRE_ERROR = "Package or source operation failed."
+TXT_PHP_SOURCE_NOTE = "This source may serve several PHP series. The change covers the whole file."
+TXT_PHP_SOURCE_ENABLE = "Restore the original source definition from backup?"
+TXT_PHP_SOURCE_DISABLE = "Release file missing (404). Back up and disable this source for all series?"
+TXT_PHP_SOURCE_OK = "Source available. It remains enabled."
+TXT_PHP_SOURCE_UNKNOWN = "Missing Release could not be confirmed. The source remains enabled."
+TXT_PHP_SOURCE_RESTORED = "Original source restored."
+TXT_PHP_SOURCE_DISABLED = "Source disabled. Restore it from the same menu."

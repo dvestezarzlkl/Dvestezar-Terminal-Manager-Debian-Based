@@ -294,16 +294,23 @@ def _switch(change: Transfer, candidate: Path, service: c_service) -> None:
         raise ManagedInstallError("restored", f"{code} {detail}".rstrip()) from failure
 
 
-def apply_transfer(reviewed: Transfer) -> None:
-    """Rebuild the plan under a transient lock on the PHP 8.2 configuration directory, before any cutover."""
+@contextmanager
+def retirement_lock() -> Iterator[None]:
+    """Serialize APT cutover, retirement, source edits and local recovery."""
     import fcntl
 
-    fd = os.open(CONFIG, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    fd = os.open(CONFIG if CONFIG.is_dir() else ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def apply_transfer(reviewed: Transfer) -> None:
+    """Rebuild the plan under the same transient lock as removal and recovery."""
+    with retirement_lock():
         with _review(reviewed.archive, reviewed.probe) as (fresh, candidate, service):
             if fresh != reviewed:
                 raise ManagedInstallError("plan_changed")
             _switch(fresh, candidate, service)
-    finally:
-        os.close(fd)

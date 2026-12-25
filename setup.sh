@@ -6,12 +6,18 @@ RUN_APP=true
 
 show_help() {
     cat <<'EOF'
-Usage: ./setup.sh [--no-run]
+Usage: ./setup.sh [--no-run | --php-repack]
+
+  --php-repack  Install only the optional dpkg-repack helper for PHP rollback.
 
   --no-run    Install/update sys_apps without starting run.sh.
   -h, --help  Show this help.
 EOF
 }
+
+if [ "$#" -eq 1 ] && [ "$1" = "--php-repack" ]; then
+    exec /usr/bin/apt-get --no-install-recommends --no-remove --no-upgrade install dpkg-repack
+fi
 
 for arg in "$@"; do
     case "$arg" in
