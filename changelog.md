@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.18-rc.24
+
+- Odpojené menu se po 15 minutách nečinnosti samo ukončí v bezpečném bodě a uvolní zámek pro aktualizace (#3859). Připojený terminál se neukončuje. Návrat z operace začíná nový interval.
+- JBLibs 1.3.3 přidává společnou idle politiku nad řetězcem menu. Rozpracované editory, potvrzení a vstupy zůstávají chráněné. HOME a přehledy PHP potvrzují bezpečný stav, PHP Manager 0.10.1 kontroluje i změněný výběr rozšíření. Lokální limit `MENU_DETACHED_IDLE_SECONDS` má výchozích 900 sekund.
+
 ## v2.26.18-rc.23
 
 - Interaktivní SysApps uchová v GNU Screen menu a rozpracovanou operaci i při výpadku SSH. Ctrl+A a potom D odpojí terminál, druhé spuštění nabídne pod `a` návrat nebo sdílení živého okna (#3859).

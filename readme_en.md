@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager – Debian-Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.26.18-rc.23
+v2.26.18-rc.24
 
 [CZ](readme.md)
 
@@ -11,7 +11,9 @@ v2.26.18-rc.23
 
 On a plain terminal, `sys_apps` and `sys_apps --local-settings` run the menu in a private GNU Screen session. HOME shows the session status. Press **Ctrl+A**, then **D** to detach. Menu state and running operations survive a dropped SSH connection when the host keeps user processes alive at logout.
 
-Reconnect to the same host with the same account and sudo context, start `sys_apps` and choose **a**. If the original terminal is still attached, both displays control the same menu. Exit normally from HOME to release the menu lock. While detached, scheduled updates wait and confirmation deadlines and rollback timers keep running.
+Reconnect to the same host with the same account and sudo context, start `sys_apps` and choose **a**. If the original terminal is still attached, both displays control the same menu. Exit normally from HOME to release the menu lock. A detached session also ends itself after 15 idle minutes when every open menu explicitly declares its state safe to discard. Reattaching resets the deadline. Actions and input prompts are never interrupted.
+
+Local `MENU_DETACHED_IDLE_SECONDS` defaults to 900 and is excluded from centralized settings. HOME and PHP overviews support idle exit, including an unchanged extension draft. Dirty editors and menus without an explicit safe state stay open. Confirmation deadlines and rollback timers keep running.
 
 Setup attempts to install `screen`. Without it the menu runs directly. Inside an existing Screen or tmux session use that session's controls. CLI and scheduled jobs run directly. A reboot or application crash ends the session.
 

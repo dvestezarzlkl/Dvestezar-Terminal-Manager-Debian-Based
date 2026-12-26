@@ -82,6 +82,7 @@ class menuBoss(menu):
     """
     
     # override protected
+    idleExitSafe = True
     choiceBack=None
     ESC_is_quit=False
     showGlobalTitle=False  # HOME already shows FQDN in its own system summary
@@ -165,7 +166,7 @@ class menuBoss(menu):
             from libs.app.menu_screen import menu_hint
             hint = menu_hint()
             if hint:
-                self.afterTitle.append(hint)
+                self.afterTitle.extend(hint.splitlines())
         
     def showSystemInfo(self,selItem:c_menu_item) -> onSelReturn:
         """
@@ -687,7 +688,11 @@ def init() -> bool:
             perf_counter() - init_started,
             choice_counter,
         )
-        x=menuBoss().run()
+        from libs.app.menu_screen import DetachedMenuIdle
+
+        root_menu = menuBoss()
+        root_menu.idleExitCheck = DetachedMenuIdle().should_close
+        x = root_menu.run()
         if x:
             if isinstance(x,str):
                 print(f"Returned error: {x}")

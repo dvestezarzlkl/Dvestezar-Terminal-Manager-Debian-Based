@@ -2,15 +2,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import os
 from pathlib import Path
 import stat
 import sys
+import time
+
+from libs.JBLibs.c_menu import MenuIdleState
+from libs.JBLibs.helper import getLogger
 from typing import NoReturn
 
 from libs.JBLibs.helper import loadLng
-from libs.app.lng.default import TXT_SCREEN_HINT, TXT_SCREEN_MISSING
-from libs.app.runtime_lock import RuntimeLockOwner, _scheduled_owner, owner_still_matches
+from libs.app.lng.default import TXT_SCREEN_HINT, TXT_SCREEN_MISSING, TXT_SCREEN_IDLE
+from libs.app.runtime_lock import (
+    LOCK_PATH, RuntimeLockOwner, _scheduled_owner, owner_still_matches,
+    inspect_lock_owner, runtime_operation_active,
+)
 
 
 _SCREEN = Path("/usr/bin/screen")
@@ -18,6 +26,8 @@ _ROOT = Path(__file__).resolve().parents[2]
 _RUNNER = _ROOT / "venv_run.py"
 _RC = _ROOT / "assets/sysapps.screenrc"
 _NAME = "sysapps"
+DETACHED_IDLE_SECONDS = 15 * 60
+log = getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -59,11 +69,24 @@ def plain_terminal(args: list[str]) -> bool:
     )
 
 
+def detached_idle_seconds() -> float:
+    """Return the local timeout, using 15 minutes for invalid configuration."""
+    from libs.app import cfg
+
+    try:
+        seconds = float(cfg.MENU_DETACHED_IDLE_SECONDS)
+        if math.isfinite(seconds) and seconds >= 1:
+            return seconds
+    except (TypeError, ValueError):
+        pass
+    return float(DETACHED_IDLE_SECONDS)
+
+
 def menu_hint() -> str | None:
     """Describe our own prefix only. An outer screen or tmux has its own bindings."""
     if os.environ.get("STY") == f"{os.getppid()}.{_NAME}":
         loadLng()
-        return TXT_SCREEN_HINT
+        return TXT_SCREEN_HINT + "\n" + TXT_SCREEN_IDLE.format(minutes=f"{detached_idle_seconds() / 60:g}")
     if not os.environ.get("STY") and not os.environ.get("TMUX"):
         loadLng()
         return TXT_SCREEN_MISSING
@@ -116,6 +139,40 @@ def target(owner: RuntimeLockOwner, path: Path) -> ScreenTarget | None:
         return ScreenTarget(name, mode == 0o700, socket.st_ino)
     except (OSError, ValueError):
         return None
+
+
+class DetachedMenuIdle:
+    """Allow a cooperative menu exit after continuous detached inactivity.
+
+    The Screen socket and kernel lock are freshly checked. A terminal
+    reattaching, an unsafe menu or a tracked operation resets the deadline.
+    The input wait has its own age so finishing work starts a fresh interval.
+    """
+
+    def __init__(self, timeout_seconds: float | None = None) -> None:
+        if timeout_seconds is None:
+            timeout_seconds = detached_idle_seconds()
+        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
+        self.timeout_seconds = timeout_seconds
+        self._detached_since: float | None = None
+
+    def should_close(self, state: MenuIdleState) -> bool:
+        owner = inspect_lock_owner(LOCK_PATH)
+        session = target(owner, LOCK_PATH) if owner is not None else None
+        if session is None or session.attached or runtime_operation_active() or not state.safe_to_close:
+            self._detached_since = None
+            return False
+        now = time.monotonic()
+        if self._detached_since is None:
+            self._detached_since = now
+        if min(now - self._detached_since, state.idle_seconds) < self.timeout_seconds:
+            return False
+        if target(owner, LOCK_PATH) != session or runtime_operation_active():
+            self._detached_since = None
+            return False
+        log.info("Closing detached idle menu after %.0f seconds", self.timeout_seconds)
+        return True
 
 
 def attach(owner: RuntimeLockOwner, path: Path, expected: ScreenTarget) -> None:

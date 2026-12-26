@@ -547,6 +547,11 @@ def try_acquire_interactive_lock(path: Path = LOCK_PATH) -> tuple[InteractiveRun
     return lock, None
 
 
+def runtime_operation_active() -> bool:
+    """Return whether this process holds the menu lock with a tracked operation."""
+    return _active_lock is not None and bool(_active_lock.operation)
+
+
 def touch_runtime_operation() -> None:
     lock = _active_lock
     if lock is not None:

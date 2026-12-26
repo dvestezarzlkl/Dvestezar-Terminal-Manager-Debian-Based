@@ -227,6 +227,7 @@ TXT_SCHEDULER_INSTALL_CONFIRM = "Automatická instalace kompatibilních vydání
 TXT_SCHEDULER_SAVE_FAILED = "Nastavení scheduleru se nepodařilo uložit."
 TXT_SCHEDULER_SAVED = "Nastavení scheduleru uloženo."
 
+TXT_SCREEN_IDLE = "Bezpečné odpojené menu se po {minutes} min ukončí"
 TXT_SCREEN_HINT = "GNU Screen · odpojit Ctrl+A, pak D · návrat přes sys_apps"
 TXT_SCREEN_MISSING = "Přímá relace · výpadek terminálu může přerušit práci"
 TXT_SCREEN_RESUME = "Pokračovat v odpojeném menu SysApps"

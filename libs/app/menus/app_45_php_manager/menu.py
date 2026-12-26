@@ -236,6 +236,13 @@ class _PackagesMenu(_ExtensionDraftMenu):
         self.title = f"PHP {series} / {TXT_PHP_APT_PACKAGES}"
         self.selected = set(self.snapshot.modules) & self.snapshot.installed.keys()
 
+    @property
+    def idleExitSafe(self) -> bool:
+        """Only a draft identical to the installed extension set may expire."""
+        if not hasattr(self, "snapshot") or not hasattr(self, "selected"):
+            return False
+        return self.selected == set(self.snapshot.modules) & self.snapshot.installed.keys()
+
     def onShowMenu(self) -> None:
         self.menu = [
             _section(TXT_PHP_PACKAGES_EXT),
@@ -385,6 +392,8 @@ def _sapi_usage_rows(sapi: str, usage: InstallationUsage) -> tuple[tuple[str, st
 
 class _SapiMenu(c_menu):
     """Display the observed paths for one SAPI of a PHP series."""
+
+    idleExitSafe = True
 
     ESC_is_quit = True
 
@@ -543,6 +552,8 @@ def _transfer_preview(change: Transfer) -> None:
 class _UpdatesMenu(c_menu):
     """Review candidates separately from applying a confirmed update."""
 
+    idleExitSafe = True
+
     ESC_is_quit = True
 
     def __init__(self, changed: Callable[[], None]) -> None:
@@ -687,6 +698,8 @@ class _UpdatesMenu(c_menu):
 class _SeriesMenu(c_menu):
     """Keep same-series binary and service observations individually visible."""
 
+    idleExitSafe = True
+
     ESC_is_quit = True
 
     def __init__(self, changed: Callable[[], None]):
@@ -768,6 +781,8 @@ class _SeriesMenu(c_menu):
 class _ISPConfigMenu(c_menu):
     """Instructions and YAML review for the selected installation only."""
 
+    idleExitSafe = True
+
     ESC_is_quit = True
 
     def onEnterMenu(self) -> None:
@@ -811,7 +826,9 @@ class _ISPConfigMenu(c_menu):
 class menu(c_menu):
     """Expose PHP inventory, guarded changes and diagnostics in SysApps."""
 
-    _VERSION_: str = "0.10.0"
+    idleExitSafe = True
+
+    _VERSION_: str = "0.10.1"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -1058,6 +1075,8 @@ class menu(c_menu):
 
 class _DiagnosticsMenu(c_menu):
     """Local refresh and explicit export of the sanitized PHP inventory."""
+
+    idleExitSafe = True
 
     ESC_is_quit = True
 

@@ -6,11 +6,12 @@ from libs.JBLibs.machine_info import c_machine_info
 from ..app import g_def as defs
 
 # cspell:ignore fullchain
-VERSION = "2.26.18-rc.23"
+VERSION = "2.26.18-rc.24"
 MAIN_TITLE: str = f"Dvestezar Terminal Manager (Debian Based) - version: {VERSION}"
 
 # **** následují proměnné které budou přepsány z config.ini který je v root-u hlavního skriptu, tzn jak je app.py ****
 
+MENU_DETACHED_IDLE_SECONDS: int = 900  # local only, safe detached menu idle timeout
 MIN_WIDTH: int            = 0
 LANGUAGE: str             = "en-US"                         # jazyk aplikace
 SERVER_URL:str            = ""                              # kompatibilní klíč: service host/FQDN/IP bez scheme, portu a path

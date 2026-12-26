@@ -302,6 +302,7 @@ TXT_SCHEDULER_INSTALL_CONFIRM = "Automatic installation of compatible releases: 
 TXT_SCHEDULER_SAVE_FAILED = "Scheduler settings could not be saved."
 TXT_SCHEDULER_SAVED = "Scheduler settings saved."
 
+TXT_SCREEN_IDLE = "Safe detached menus close after {minutes} min"
 TXT_SCREEN_HINT = "GNU Screen · Ctrl+A then D to detach · sys_apps to reconnect"
 TXT_SCREEN_MISSING = "Direct session · losing the terminal can interrupt work"
 TXT_SCREEN_RESUME = "Resume the detached SysApps menu"

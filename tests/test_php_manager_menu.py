@@ -10,6 +10,22 @@ from unittest.mock import patch
 
 
 class PHPManagerMenuTests(unittest.TestCase):
+    def test_idle_exit_respects_the_actual_extension_draft(self):
+        from libs.app.menus.app_45_php_manager.menu import _PackagesMenu
+
+        view = _PackagesMenu(lambda: None)
+        self.assertFalse(view.idleExitSafe)
+        view.snapshot = SimpleNamespace(
+            modules=("php8.2-cli", "php8.2-apcu"),
+            installed={"php8.2-cli": "8.2.37", "php8.2-apcu": "5.1.28"},
+        )
+        view.selected = {"php8.2-cli", "php8.2-apcu"}
+        self.assertTrue(view.idleExitSafe)
+        view.selected.add("php8.2-xdebug")
+        self.assertFalse(view.idleExitSafe)
+        view.selected.discard("php8.2-xdebug")
+        self.assertTrue(view.idleExitSafe)
+
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
     def test_menu_contract_is_discoverable_on_standalone_host(self):
         menu_path = Path(__file__).parents[1] / "libs" / "app" / "menus" / "app_45_php_manager" / "menu.py"
@@ -28,7 +44,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.10.0")
+        self.assertEqual(php_menu.menu._VERSION_, "0.10.1")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
