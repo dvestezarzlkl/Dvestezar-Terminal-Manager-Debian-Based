@@ -238,6 +238,13 @@ if [ "$VENV_READY" != true ]; then
     fi
 fi
 
+# A working venv skips the initial package pass. Cover upgrades as well.
+# SSH persistence is optional on minimal/offline systems.
+if [ ! -x /usr/bin/screen ] && apt_package_available screen; then
+    DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --no-remove --no-upgrade install screen \
+        || echo "GNU Screen není dostupný. Interaktivní menu poběží přímo." >&2
+fi
+
 # Vytvoření virtuálního prostředí
 if [ "$VENV_READY" != true ]; then
     echo "Vytvářím virtuální prostředí ($VENV_DIR)..."

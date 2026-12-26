@@ -302,6 +302,11 @@ TXT_SCHEDULER_INSTALL_CONFIRM = "Automatic installation of compatible releases: 
 TXT_SCHEDULER_SAVE_FAILED = "Scheduler settings could not be saved."
 TXT_SCHEDULER_SAVED = "Scheduler settings saved."
 
+TXT_SCREEN_HINT = "GNU Screen · Ctrl+A then D to detach · sys_apps to reconnect"
+TXT_SCREEN_MISSING = "Direct session · losing the terminal can interrupt work"
+TXT_SCREEN_RESUME = "Resume the detached SysApps menu"
+TXT_SCREEN_SHARE = "Join the live menu (both terminals can type)"
+TXT_SCREEN_CHANGED = "Could not verify or attach to the same session. Run sys_apps again."
 TXT_RUNTIME_LOCK_TITLE = "SysApps is already running."
 TXT_RUNTIME_LOCK_PID = "PID"
 TXT_RUNTIME_LOCK_USER = "User"

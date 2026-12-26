@@ -162,6 +162,10 @@ class menuBoss(menu):
                 "JBLibs: "+libsVersion,
                 "SysApps Hub: "+_hub_status_text_colored(),
             ]
+            from libs.app.menu_screen import menu_hint
+            hint = menu_hint()
+            if hint:
+                self.afterTitle.append(hint)
         
     def showSystemInfo(self,selItem:c_menu_item) -> onSelReturn:
         """

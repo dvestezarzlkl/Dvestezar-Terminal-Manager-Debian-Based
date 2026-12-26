@@ -1,11 +1,19 @@
 # Dvestezar Terminal Manager – Debian-Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.26.18-rc.22
+v2.26.18-rc.23
 
 [CZ](readme.md)
 
 [Preview](preview_v1-3-1.mp4)
+
+## Resuming a terminal session
+
+On a plain terminal, `sys_apps` and `sys_apps --local-settings` run the menu in a private GNU Screen session. HOME shows the session status. Press **Ctrl+A**, then **D** to detach. Menu state and running operations survive a dropped SSH connection when the host keeps user processes alive at logout.
+
+Reconnect to the same host with the same account and sudo context, start `sys_apps` and choose **a**. If the original terminal is still attached, both displays control the same menu. Exit normally from HOME to release the menu lock. While detached, scheduled updates wait and confirmation deadlines and rollback timers keep running.
+
+Setup attempts to install `screen`. Without it the menu runs directly. Inside an existing Screen or tmux session use that session's controls. CLI and scheduled jobs run directly. A reboot or application crash ends the session.
 
 ## Application Description
 

@@ -227,6 +227,11 @@ TXT_SCHEDULER_INSTALL_CONFIRM = "Automatická instalace kompatibilních vydání
 TXT_SCHEDULER_SAVE_FAILED = "Nastavení scheduleru se nepodařilo uložit."
 TXT_SCHEDULER_SAVED = "Nastavení scheduleru uloženo."
 
+TXT_SCREEN_HINT = "GNU Screen · odpojit Ctrl+A, pak D · návrat přes sys_apps"
+TXT_SCREEN_MISSING = "Přímá relace · výpadek terminálu může přerušit práci"
+TXT_SCREEN_RESUME = "Pokračovat v odpojeném menu SysApps"
+TXT_SCREEN_SHARE = "Připojit se k živému menu (ovládají oba terminály)"
+TXT_SCREEN_CHANGED = "Stejnou relaci nelze ověřit nebo připojit. Spusťte sys_apps znovu."
 TXT_RUNTIME_LOCK_TITLE = "SysApps už běží v jiné instanci."
 TXT_RUNTIME_LOCK_PID = "PID"
 TXT_RUNTIME_LOCK_USER = "Uživatel"

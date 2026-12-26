@@ -324,6 +324,8 @@ def _wait_for_reacquire(path: Path, seconds: float) -> InteractiveRuntimeLock | 
 
 def acquire_interactive_lock_with_recovery(
     path: Path = LOCK_PATH,
+    *,
+    allow_attach: bool = False,
 ) -> InteractiveRuntimeLock | None:
     """Acquire the interactive lock or offer guarded recovery of a verified owner."""
     from libs.JBLibs.c_menu import c_menu_block_items
@@ -376,6 +378,16 @@ def acquire_interactive_lock_with_recovery(
         choices = [
             select_item(TXT_RUNTIME_LOCK_WAIT, "w", "wait"),
         ]
+        screen = None
+        if allow_attach and not _scheduled_owner(owner):
+            from libs.app import menu_screen
+
+            screen = menu_screen.target(owner, path)
+            if screen is not None:
+                label = TXT_SCREEN_SHARE if screen.attached else TXT_SCREEN_RESUME
+                choices.insert(0, select_item(label, "a", "attach"))
+                details.append(TXT_SCREEN_HINT)
+
         message = None
         if _scheduled_owner(owner):
             message = TXT_RUNTIME_LOCK_SCHEDULED
@@ -400,6 +412,13 @@ def acquire_interactive_lock_with_recovery(
             return None
 
         action = str(selected.data)
+        if action == "attach" and screen is not None:
+            menu_screen.attach(owner, path, screen)
+            # A successful exec replaces this process. A stale selection must
+            # never start a replacement session or signal the original owner.
+            print(TXT_SCREEN_CHANGED)
+            return None
+
         if action == "wait":
             recovered = _wait_for_reacquire(path, 15.0)
             if recovered is not None:

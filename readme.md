@@ -1,11 +1,21 @@
 # Dvestezar Terminal Manager - Debian Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.26.18-rc.22
+v2.26.18-rc.23
 
 [ENG](readme_en.md)
 
 [Náhled](preview_v1-3-1.mp4)
+
+## Návrat po výpadku terminálu
+
+Interaktivní `sys_apps` i `sys_apps --local-settings` na běžném terminálu spustí menu v soukromé relaci GNU Screen. Řádek v HOME ukazuje, zda je tato ochrana aktivní.
+
+- **Odpojení** — stiskněte Ctrl+A a pak D. Menu i rozpracovaná operace zůstávají spuštěné. Stejně se zachová výpadek SSH, pokud systém při odhlášení neukončuje procesy uživatele.
+- **Návrat** — přihlaste se na stejný stroj pod stejným účtem se stejným způsobem použití sudo. Spusťte `sys_apps` a vyberte `a`. Pokud je původní terminál stále připojený, oba terminály zobrazují i ovládají totéž menu.
+- **Ukončení** — skončete běžně v HOME. Odpojení ponechá zámek menu aktivní a automatická aktualizace počká. Časové limity potvrzení i automatický rollback dál běží.
+
+Setup se pokusí zajistit balík `screen`. Bez něj poběží menu přímo. V existujícím Screen nebo tmux použijte ovládání vlastní relace. Příkazy CLI a plánovač běží přímo. Restart stroje ani pád samotného programu tato ochrana nepokrývá.
 
 ## Instalace
 

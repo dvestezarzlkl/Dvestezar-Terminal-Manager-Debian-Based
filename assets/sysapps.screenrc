@@ -1,0 +1,13 @@
+# SysApps owns one window. Keep only detach and literal Ctrl+A on the prefix.
+# Apply to the first display as well as clients connecting later.
+startup_message off
+autodetach on
+defscrollback 0
+deflog off
+shell /bin/false
+defescape ""
+escape ""
+bindkey ^A command -c sysapps
+bind -c sysapps d detach
+bind -c sysapps D detach
+bind -c sysapps a stuff \001
