@@ -100,7 +100,9 @@ def target(owner: RuntimeLockOwner, path: Path) -> ScreenTarget | None:
         if parent.stat().st_uid != 0 or not (parent / "exe").samefile(_SCREEN):
             return None
         argv = (child / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")
-        if argv[:2] != [os.fsencode(sys.executable), os.fsencode(_RUNNER)]:
+        # The updater may activate the same Python via venv310 or the
+        # staged runtime's absolute path. Verify the running executable.
+        if not (child / "exe").samefile(sys.executable) or argv[1:2] != [os.fsencode(_RUNNER)]:
             return None
         if argv[2:] not in ([], [b"--local-settings"]):
             return None

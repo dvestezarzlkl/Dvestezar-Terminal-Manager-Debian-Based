@@ -5,6 +5,8 @@
 - Interaktivní SysApps uchová v GNU Screen menu a rozpracovanou operaci i při výpadku SSH. Ctrl+A a potom D odpojí terminál, druhé spuštění nabídne pod `a` návrat nebo sdílení živého okna (#3859).
 - Před připojením se znovu ověří držitel zámku, proces Screenu a soukromý socket téhož správce. Příkazy z CLI a plánovač se nemění. Setup zajistí dostupný balík screen, na minimálních instalacích zůstává přímý běh.
 
+- Při návratu se porovnává spuštěný interpreter. Přístup přes odkaz `venv310` i přímo přes aktivní runtime po aktualizaci vede ke stejné instanci.
+
 ## v2.26.18-rc.22
 
 - PHP Manager 0.10.0 přidává po ověřeném přechodu z APT volbu `k`. Balíky PHP 8.2 umí samostatně zazálohovat včetně seznamu verzí a odebrat až po převzetí poolů vlastní službou. Kontroluje CLI, FPM a web. Při chybě vrací balíky i původní službu. Ruční obnova je dostupná i po zmizení řady z APT (#3556).

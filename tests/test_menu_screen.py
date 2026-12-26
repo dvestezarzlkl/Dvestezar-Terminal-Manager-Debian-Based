@@ -108,7 +108,12 @@ class MenuScreenTests(unittest.TestCase):
             sock.st_uid = 0
             parent.return_value = False
             self.assertIsNone(current())
+            parent.side_effect = [True, False]
+            self.assertIsNone(current())
+            parent.side_effect = None
             parent.return_value = True
+            argv.return_value = command.replace(os.fsencode(sys.executable), b"/opt/venv310/bin/python")
+            self.assertEqual(current(), self.session)
             argv.return_value = command + b"--scheduler-tick\0"
             self.assertIsNone(current())
             argv.return_value = command.replace(b"venv_run.py", b"else/venv_run.py")
