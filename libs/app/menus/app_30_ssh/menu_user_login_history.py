@@ -35,6 +35,8 @@ def format_login_method(event: SshLoginEvent) -> str:
 
 
 class menu_user_login_history(ssh_menu):
+
+    idleExitSafe = True
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True

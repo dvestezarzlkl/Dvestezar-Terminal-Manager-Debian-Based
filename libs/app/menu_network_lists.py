@@ -17,6 +17,8 @@ from libs.app.hub.runtime import hub_runtime
 
 
 class menu_network_lists(c_menu):
+
+    idleExitSafe = True
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True

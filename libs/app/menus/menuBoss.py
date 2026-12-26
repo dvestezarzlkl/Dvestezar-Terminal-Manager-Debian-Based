@@ -220,6 +220,8 @@ class menuBoss(menu):
 class m_mail_settings(c_menu):
     """Global mailing settings for the whole application."""
 
+    idleExitSafe = True
+
     choiceBack = None
     ESC_is_quit = True
 

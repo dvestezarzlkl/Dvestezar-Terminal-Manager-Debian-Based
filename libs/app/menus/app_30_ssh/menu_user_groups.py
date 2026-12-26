@@ -191,6 +191,8 @@ def _primary_choices(summary: UserGroupSummary) -> tuple[tuple[str, int], ...]:
 
 class menu_user_groups(ssh_menu):
     """Inspect all memberships; change one explicit group after confirmation."""
+
+    idleExitSafe = True
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True

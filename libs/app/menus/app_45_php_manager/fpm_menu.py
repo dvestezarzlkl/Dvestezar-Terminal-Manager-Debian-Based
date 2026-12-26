@@ -33,6 +33,8 @@ def fpm_state(value: str) -> str:
 class FpmServiceMenu(c_menu):
     """Offer the same service management for verified APT and managed PHP."""
 
+    idleExitSafe = True
+
     ESC_is_quit = True
 
     def onEnterMenu(self) -> None:

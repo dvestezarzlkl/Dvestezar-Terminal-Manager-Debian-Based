@@ -14,6 +14,8 @@ from .user_smb_profile import health
 
 
 class menu_user_smb_only(menu_user_base):
+
+    idleExitSafe = True
     smb_only = True
     titleShowSshPort = False
 

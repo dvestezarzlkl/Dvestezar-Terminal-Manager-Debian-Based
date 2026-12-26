@@ -208,6 +208,8 @@ def _edit_ban(
 
 
 class VpnServersMenu(c_menu):
+
+    idleExitSafe = True
     ESC_is_quit = True
     minMenuWidth = 78
 
@@ -272,6 +274,8 @@ class VpnServersMenu(c_menu):
 
 
 class VpnServerRulesMenu(c_menu):
+
+    idleExitSafe = True
     ESC_is_quit = True
     minMenuWidth = 78
 

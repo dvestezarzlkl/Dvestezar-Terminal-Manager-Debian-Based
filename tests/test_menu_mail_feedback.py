@@ -125,9 +125,9 @@ class MenuAndMailFeedbackTests(unittest.TestCase):
         self.assertEqual(menuBoss._format_menu_version(""), "?")
         for menu_cls in (node_red_menu.menu, ssh_menu.menu, sftp_menu.menu):
             self.assertEqual(menuBoss._get_menu_version(menu_cls), menu_cls._VERSION_)
-        self.assertEqual(node_red_menu.menu._VERSION_, "1.1.1")
-        self.assertEqual(ssh_menu.menu._VERSION_, "1.5.12")
-        self.assertEqual(sftp_menu.menu._VERSION_, "1.3.13")
+        self.assertEqual(node_red_menu.menu._VERSION_, "1.1.2")
+        self.assertEqual(ssh_menu.menu._VERSION_, "1.5.13")
+        self.assertEqual(sftp_menu.menu._VERSION_, "1.3.14")
 
     def test_global_host_context_uses_fqdn_and_home_avoids_duplicate(self):
         original = menuBoss.c_menu.globalTitle

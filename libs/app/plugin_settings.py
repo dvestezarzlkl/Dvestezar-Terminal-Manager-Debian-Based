@@ -41,6 +41,8 @@ def _token_state(registry: PluginRegistry, token_id: str, fallback_id: str | Non
 class PluginSettingsMenu(c_menu):
     """Display catalog plugins in a disk-manager style status table."""
 
+    idleExitSafe = True
+
     choiceBack = None
     ESC_is_quit = True
     minMenuWidth = 100
@@ -123,6 +125,8 @@ class PluginSettingsMenu(c_menu):
 
 class TokenSettingsMenu(c_menu):
     """Manage one local Git access token without ever displaying its value."""
+
+    idleExitSafe = True
 
     choiceBack = None
     ESC_is_quit = True
@@ -207,6 +211,8 @@ class TokenSettingsMenu(c_menu):
 
 class PluginDetailMenu(c_menu):
     """Manage one plugin's local enabled, install and token state."""
+
+    idleExitSafe = True
 
     choiceBack = None
     ESC_is_quit = True

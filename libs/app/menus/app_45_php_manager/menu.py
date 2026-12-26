@@ -306,6 +306,10 @@ class _PackagesMenu(_ExtensionDraftMenu):
 class _SourceBuildMenu(_ExtensionDraftMenu):
     """Review portable requirements for a pinned, independently built runtime."""
 
+    @property
+    def idleExitSafe(self) -> bool:
+        return hasattr(self, "selected") and not self.selected
+
     def onEnterMenu(self) -> None | onSelReturn:
         if isinstance(self._runSelItem.data, str):
             profiles = tuple(p for p in source_build_profiles(include_previous=True)
@@ -461,14 +465,20 @@ class _SapiMenu(c_menu):
 
 
 class _CliMenu(_SapiMenu):
+
+    idleExitSafe = True
     sapi = "cli"
 
 
 class _CgiMenu(_SapiMenu):
+
+    idleExitSafe = True
     sapi = "cgi"
 
 
 class _FpmMenu(_SapiMenu):
+
+    idleExitSafe = True
     sapi = "fpm"
 
     def __init__(self):
@@ -828,7 +838,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.10.1"
+    _VERSION_: str = "0.10.2"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 

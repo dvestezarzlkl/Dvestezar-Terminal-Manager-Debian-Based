@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from copy import deepcopy
+
 from .lng.default import *
 from libs.JBLibs.helper import getLogger, loadLng
 
@@ -37,15 +39,20 @@ _MENU_NAME_: str = TXT_UART_MENU_NAME
 class menu(c_menu):
     """Menu wrapper for the UART tester library."""
 
-    _VERSION_: str = "1.1.0"
+    _VERSION_: str = "1.1.1"
     ESC_is_quit: bool = True
     minMenuWidth: int = 80
 
     settings: UartSettings
     port_count: int = 0
 
+    @property
+    def idleExitSafe(self) -> bool:
+        return hasattr(self, "_idle_saved_settings") and self.settings == self._idle_saved_settings
+
     def onEnterMenu(self) -> None:
         self.settings = load_settings()
+        self._idle_saved_settings: UartSettings = deepcopy(self.settings)
 
     def onShowMenu(self) -> None:
         ports = list_serial_ports()
@@ -465,6 +472,7 @@ class menu(c_menu):
 
     def _save(self) -> None:
         save_settings(self.settings)
+        self._idle_saved_settings = deepcopy(self.settings)
         self.menuRecycle = True
 
     def _try_save_error(self) -> str | None:

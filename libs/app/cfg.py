@@ -6,7 +6,7 @@ from libs.JBLibs.machine_info import c_machine_info
 from ..app import g_def as defs
 
 # cspell:ignore fullchain
-VERSION = "2.26.18-rc.24"
+VERSION = "2.26.18-rc.25"
 MAIN_TITLE: str = f"Dvestezar Terminal Manager (Debian Based) - version: {VERSION}"
 
 # **** následují proměnné které budou přepsány z config.ini který je v root-u hlavního skriptu, tzn jak je app.py ****
@@ -89,18 +89,24 @@ inicializuje se v menu0.py
 
 machineInfo: c_machine_info = c_machine_info()
 
-def load():
-    from libs.JBLibs.helper import load_config
+_saved_values: dict[str, str] | None = None
+
+
+def load() -> None:
+    global _saved_values
+    from libs.JBLibs.helper import load_config, config_values
     load_config(
         configName=defs.CONFIG_NAME,
         fromEtc=defs.CONFIG_ETC,
         appName=defs.APP_NAME
     )
+    _saved_values = config_values(sys.modules[__name__])
 
 
-def save():
-    """Persist the app runtime config back to the shared config.ini."""
-    from libs.JBLibs.helper import save_config
+def save() -> None:
+    """Persist settings and remember the baseline only after a successful write."""
+    global _saved_values
+    from libs.JBLibs.helper import save_config, config_values
 
     save_config(
         config_module=sys.modules[__name__],
@@ -108,6 +114,14 @@ def save():
         configName=defs.CONFIG_NAME,
         appName=defs.APP_NAME,
     )
+    _saved_values = config_values(sys.modules[__name__])
+
+def has_unsaved_changes() -> bool:
+    """Compare effective settings with the last successful load/save."""
+    from libs.JBLibs.helper import config_values
+
+    return _saved_values is None or config_values(sys.modules[__name__]) != _saved_values
+
 
 # příklad ini souboru
 """

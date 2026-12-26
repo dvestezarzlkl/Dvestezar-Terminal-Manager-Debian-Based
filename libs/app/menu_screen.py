@@ -158,9 +158,12 @@ class DetachedMenuIdle:
         self._detached_since: float | None = None
 
     def should_close(self, state: MenuIdleState) -> bool:
+        from libs.app import cfg
+
         owner = inspect_lock_owner(LOCK_PATH)
         session = target(owner, LOCK_PATH) if owner is not None else None
-        if session is None or session.attached or runtime_operation_active() or not state.safe_to_close:
+        if (session is None or session.attached or runtime_operation_active()
+                or cfg.has_unsaved_changes() or not state.safe_to_close):
             self._detached_since = None
             return False
         now = time.monotonic()

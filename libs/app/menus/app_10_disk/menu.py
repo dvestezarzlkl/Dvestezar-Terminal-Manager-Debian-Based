@@ -207,8 +207,10 @@ class c_partOper:
 class menu(c_menu):
     """Menu pro utilitiy disku.
     """
+
+    idleExitSafe = True
     
-    _VERSION_:str="3.6.9"
+    _VERSION_:str="3.6.10"
     
     # choiceBack=None
     # ESC_is_quit=False
@@ -332,6 +334,8 @@ class menu(c_menu):
 class m_disk_oper(c_menu):
     """Menu pro vybraný disk.    
     """
+
+    idleExitSafe = True
     
     _mData:lsblkDiskInfo=None
     
@@ -793,6 +797,8 @@ class image_nfo:
 class m_image_oper(c_menu):
     """Menu pro vybraný image soubor.
     """
+
+    idleExitSafe = True
     
     selectedImage:Path=None
     nfoImage:image_nfo=None
@@ -900,6 +906,8 @@ class m_image_oper(c_menu):
 class m_disk_part(c_menu):
     """Menu pro vybranou partition disku.    
     """    
+
+    idleExitSafe = True
     
     selectedPartition:str=None
     minMenuWidth=80

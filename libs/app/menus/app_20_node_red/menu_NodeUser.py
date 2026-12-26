@@ -11,6 +11,11 @@ from libs.JBLibs.helper import getLogger
 log = getLogger(__name__)
 
 class menuEdit_nodeUser(nd_menu):
+    @property
+    def idleExitSafe(self) -> bool:
+        return (self._mData is not None and self._mData.cfg is not None
+                and not self._mData.cfg.changed)
+
     
     # own
     _mData:menu_data=None

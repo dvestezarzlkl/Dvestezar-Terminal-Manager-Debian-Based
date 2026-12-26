@@ -25,6 +25,8 @@ _PAGE_SIZE = 25
 class _AdminAuditLegend(c_menu):
     """Describe audit values without contributing to the audit menu width."""
 
+    idleExitSafe = True
+
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True
@@ -57,6 +59,8 @@ class _AdminAuditLegend(c_menu):
 
 class menu_admin_security(ssh_menu):
     """Read-only overview of accounts with administrative privileges."""
+
+    idleExitSafe = True
 
     choiceBack = None
     choiceQuit = None

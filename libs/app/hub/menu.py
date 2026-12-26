@@ -32,6 +32,8 @@ from libs.app.menu_network_lists import network_lists_menu_item
 
 
 class HubSettingsMenu(c_menu):
+
+    idleExitSafe = True
     choiceBack = None
     ESC_is_quit = True
 

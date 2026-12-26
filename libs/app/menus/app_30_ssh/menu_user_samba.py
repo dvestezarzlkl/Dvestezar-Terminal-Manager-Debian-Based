@@ -253,6 +253,8 @@ def delete_system_user(username: str):
 
 
 class menu_user_samba(ssh_menu):
+
+    idleExitSafe = True
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True

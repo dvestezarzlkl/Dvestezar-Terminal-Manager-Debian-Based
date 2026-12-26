@@ -42,6 +42,8 @@ def apt_failure(error: ManagedInstallError) -> onSelReturn:
 class RetirementMenu(c_menu):
     """Remain reachable even if apt no longer supplies an entry in the series list."""
 
+    idleExitSafe = True
+
     ESC_is_quit = True
 
     def __init__(self, changed: Callable[[], None]) -> None:

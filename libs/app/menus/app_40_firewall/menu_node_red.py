@@ -75,6 +75,8 @@ def node_red_firewall_status(system_user: str) -> str:
 
 
 class NodeRedFirewallListMenu(c_menu):
+
+    idleExitSafe = True
     ESC_is_quit = True
     minMenuWidth = 78
 
@@ -149,6 +151,8 @@ class NodeRedFirewallListMenu(c_menu):
 
 
 class NodeRedFirewallInstanceMenu(c_menu):
+
+    idleExitSafe = True
     ESC_is_quit = True
     minMenuWidth = 78
     system_user = ""

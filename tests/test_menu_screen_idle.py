@@ -17,13 +17,16 @@ class DetachedMenuIdleTests(unittest.TestCase):
         self.detached = screen.ScreenTarget("111.sysapps", False, 42)
         self.now = 0.0
         self.owner = SimpleNamespace(identity=SimpleNamespace(pid=112))
+        from libs.app import cfg
+
         self.patches = [
+            patch.object(cfg, "has_unsaved_changes", return_value=False),
             patch.object(screen, "inspect_lock_owner", return_value=self.owner),
             patch.object(screen, "target", return_value=self.detached),
             patch.object(screen, "runtime_operation_active", return_value=False),
             patch.object(screen.time, "monotonic", side_effect=lambda: self.now),
         ]
-        self.owner_mock, self.target, self.busy, _ = [p.start() for p in self.patches]
+        _, self.owner_mock, self.target, self.busy, _ = [p.start() for p in self.patches]
         for p in self.patches:
             self.addCleanup(p.stop)
 
@@ -35,6 +38,17 @@ class DetachedMenuIdleTests(unittest.TestCase):
                 self.assertEqual(screen.DetachedMenuIdle().timeout_seconds, 900)
         with patch.object(cfg, "MENU_DETACHED_IDLE_SECONDS", 3):
             self.assertEqual(screen.DetachedMenuIdle().timeout_seconds, 3)
+
+    def test_unsaved_global_config_blocks_even_a_readonly_child(self) -> None:
+        from libs.app import cfg
+
+        policy = screen.DetachedMenuIdle(10)
+        policy.should_close(self.safe)
+        self.now = 100
+        with patch.object(cfg, "has_unsaved_changes", return_value=True):
+            self.assertFalse(policy.should_close(self.safe))
+        self.now = 101
+        self.assertFalse(policy.should_close(self.safe))
 
     def test_default_and_continuous_detached_deadline(self) -> None:
         policy = screen.DetachedMenuIdle()

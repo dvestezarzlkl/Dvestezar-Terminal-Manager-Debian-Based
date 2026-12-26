@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.26.18-rc.25
+
+- Sdílený idle odchod je zapojený do všech vestavěných menu včetně SSH, SFTP, Firewallu, disku, swapu, Node-REDu, UART, konfigurace a Hubu. Kontrola celého řetězce zachová rozpracovaný stav v rodiči i dítěti (#3859).
+- JBLibs 1.3.4 při bezpečném odchodu volá existující exit hooky. Veto nebo chyba zachová dané menu bez opakovaného onEnterMenu. Callbacky a vstupní dialogy se nepřerušují.
+- SFTP porovnává načtenou konfiguraci, Firewall návrh pravidla a portů, Node-RED skutečné changed příznaky. Nastavení aplikace a UART zůstávají chráněné i při chybě uložení. Serializace globální konfigurace sdílí jeden helper s jejím zápisem.
+- Přidána mapa všech 77 tříd menu a jejich ochrany. Verze dotčených podaplikací zvýšeny, výchozí limit zůstává 900 sekund.
+
 ## v2.26.18-rc.24
 
 - Odpojené menu se po 15 minutách nečinnosti samo ukončí v bezpečném bodě a uvolní zámek pro aktualizace (#3859). Připojený terminál se neukončuje. Návrat z operace začíná nový interval.

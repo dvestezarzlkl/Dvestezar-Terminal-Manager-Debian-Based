@@ -82,6 +82,8 @@ def _next_due_text(
 
 
 class SchedulerMenu(c_menu):
+
+    idleExitSafe = True
     choiceBack = None
     ESC_is_quit = True
 

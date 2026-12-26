@@ -27,6 +27,8 @@ def _terminal_safe(value: str) -> str:
 class menu_user_authorized_keys(ssh_menu):
     """Read-only view of the effective ~/.ssh/authorized_keys entries."""
 
+    idleExitSafe = True
+
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True

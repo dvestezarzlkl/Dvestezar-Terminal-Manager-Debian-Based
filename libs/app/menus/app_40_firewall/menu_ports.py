@@ -34,6 +34,8 @@ def _refs_label(refs: tuple[str, ...] | list[str]) -> str:
 class PortListCatalogMenu(c_menu):
     """Manage user-owned named port groups without changing firewall rules."""
 
+    idleExitSafe = True
+
     ESC_is_quit = True
     choiceQuit = None
     minMenuWidth = 78
@@ -170,6 +172,7 @@ class FirewallPortEditorMenu(c_menu):
         self.direction = direction
         self.direct = direct
         self.refs = tuple(refs)
+        self._idle_saved_ports: tuple[str, tuple[str, ...]] = (self.direct, self.refs)
         self.result: tuple[str, tuple[str, ...]] | None = None
         self.catalog = PortLists({})
         self.ssh_ports: tuple[int, ...] = ()
@@ -183,6 +186,10 @@ class FirewallPortEditorMenu(c_menu):
             quitEnable=False,
             title=title,
         )
+
+    @property
+    def idleExitSafe(self) -> bool:
+        return self.result is None and (self.direct, self.refs) == self._idle_saved_ports
 
     @property
     def _title(self) -> str:

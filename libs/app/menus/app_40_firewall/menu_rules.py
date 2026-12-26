@@ -1,6 +1,8 @@
 """Interactive local standard Firewall Manager rule editor."""
 from __future__ import annotations
 
+from copy import deepcopy
+
 from dataclasses import replace
 
 from .lng.default import *
@@ -164,6 +166,11 @@ class FirewallRuleEditorMenu(c_menu):
         )
         self.result: FirewallRule | None = None
         self._tested = False
+        self._idle_saved_rule: FirewallRule = deepcopy(self.draft)
+
+    @property
+    def idleExitSafe(self) -> bool:
+        return self.result is None and self.draft == self._idle_saved_rule
 
     def _context(self) -> dict[str, str]:
         return _rule_context(self.draft)
@@ -604,6 +611,8 @@ class FirewallRuleEditorMenu(c_menu):
 
 
 class FirewallRulesMenu(c_menu):
+
+    idleExitSafe = True
     ESC_is_quit = True
     minMenuWidth = 78
 

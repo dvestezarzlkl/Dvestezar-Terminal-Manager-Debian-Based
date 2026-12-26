@@ -60,6 +60,8 @@ def _host(row) -> str:
 class HubSshSecurityInventoryMenu(c_menu):
     """Read-only cross-host SSH administrator security inventory."""
 
+    idleExitSafe = True
+
     choiceBack = None
     ESC_is_quit = True
     minMenuWidth = 100

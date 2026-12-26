@@ -34,6 +34,9 @@ log = getLogger(__name__)
 
 class menuEdit_edit_nodeInstance(nd_menu):
     """ edituje instanci nudou podle vybraného systémového uživatele """
+    @property
+    def idleExitSafe(self) -> bool:
+        return self.cfg is not None and not self.cfg.changed
     
     # own
     cfg:cfg_data=None

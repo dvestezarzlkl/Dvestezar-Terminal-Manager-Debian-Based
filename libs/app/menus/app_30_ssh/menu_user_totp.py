@@ -20,6 +20,8 @@ from .totp_manager import (
 
 
 class menu_user_totp(ssh_menu):
+
+    idleExitSafe = True
     def _managed_control(self):
         return managed_profile_control(self._user())
 

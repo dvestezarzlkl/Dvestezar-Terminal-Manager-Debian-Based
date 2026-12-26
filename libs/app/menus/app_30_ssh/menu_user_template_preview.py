@@ -54,6 +54,8 @@ def _yes_no(value: object) -> str:
 
 
 class menu_user_template_preview(ssh_menu):
+
+    idleExitSafe = True
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True

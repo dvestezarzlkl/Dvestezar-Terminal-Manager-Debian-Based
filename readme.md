@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager - Debian Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.26.18-rc.24
+v2.26.18-rc.25
 
 [ENG](readme_en.md)
 
@@ -15,7 +15,7 @@ Interaktivní `sys_apps` i `sys_apps --local-settings` na běžném terminálu s
 - **Návrat** — přihlaste se na stejný stroj pod stejným účtem se stejným způsobem použití sudo. Spusťte `sys_apps` a vyberte `a`. Pokud je původní terminál stále připojený, oba terminály zobrazují i ovládají totéž menu.
 - **Ukončení** — skončete běžně v HOME. Odpojené menu se po 15 minutách nečinnosti ukončí samo, pokud lze bezpečně opustit všechna otevřená menu. Zámek se tím uvolní pro automatickou aktualizaci. Připojení terminálu čekání zruší. Běžící operace se nepřerušuje a po jejím návratu začíná nový interval. Časové limity potvrzení i automatický rollback dál běží.
 
-Limit určuje místní `MENU_DETACHED_IDLE_SECONDS` v config.ini, výchozí hodnota je 900. Do centrálních balíků nastavení se nepřenáší. Automatické ukončení je zapojené pro HOME a přehledy PHP včetně čistého editoru balíků. Změněný draft, vstupní dialog a menu bez výslovného potvrzení bezpečného ukončení zůstanou otevřené. Nová menu používají [společný kontrakt JBLibs](libs/JBLibs/c_menu.md#ukončení-nečinného-menu).
+Limit určuje místní `MENU_DETACHED_IDLE_SECONDS` v config.ini, výchozí hodnota je 900. Do centrálních balíků nastavení se nepřenáší. Automatické ukončení používají všechny vestavěné podaplikace i menu nastavení a Hubu. SFTP chrání rozpracovanou konfiguraci celého stromu, Firewall návrhy pravidel a portů a Node-RED změněnou konfiguraci instance. Selhání uložení globálního nastavení nebo UART také zachová rozpracovaný stav. Exit hook může odchod odmítnout bez znovunačtení menu. Vstupní a výběrové dialogy zůstávají chráněné. [Mapa všech menu a jejich kontrol](docs/menu-idle.md) ukazuje přesné zapojení. Nová menu používají [společný kontrakt JBLibs](libs/JBLibs/c_menu.md#ukončení-nečinného-menu).
 
 Setup se pokusí zajistit balík `screen`. Bez něj poběží menu přímo. V existujícím Screen nebo tmux použijte ovládání vlastní relace. Příkazy CLI a plánovač běží přímo. Restart stroje ani pád samotného programu tato ochrana nepokrývá.
 

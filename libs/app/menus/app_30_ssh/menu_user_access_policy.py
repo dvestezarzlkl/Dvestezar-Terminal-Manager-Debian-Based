@@ -98,6 +98,8 @@ def wait_user_access_ack(
 
 
 class menu_user_access_policy(ssh_menu):
+
+    idleExitSafe = True
     def _managed_control(self):
         return managed_profile_control(self._user())
 

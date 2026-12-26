@@ -36,8 +36,10 @@ _MENU_NAME_:str = "Swap manager"
 class menu(c_menu):
     """Menu pro správu SWAP souborů
     """
+
+    idleExitSafe = True
     
-    _VERSION_:str="2.5.3"
+    _VERSION_:str="2.5.4"
     
     minMenuWidth=80
     
@@ -136,6 +138,8 @@ class menu(c_menu):
 class m_swap_img_mngr(c_menu):
     """Menu pro správu vybraného SWAP .img souboru
     """
+
+    idleExitSafe = True
     
     minMenuWidth=80
     selectedImage:swp.swap_info=None

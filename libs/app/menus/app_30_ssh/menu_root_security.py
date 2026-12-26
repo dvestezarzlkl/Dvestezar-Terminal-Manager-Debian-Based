@@ -21,6 +21,8 @@ from .ssh_menu import SSH_ACK_KEY, ssh_menu, wait_ssh_ack
 
 
 class menu_root_security(ssh_menu):
+
+    idleExitSafe = True
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True

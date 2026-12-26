@@ -21,6 +21,8 @@ _MENU_NAME_:str = TXT_MAIN_NAME
 
 # ******* SSH    MANAGER   MENU    *******
 class menu_user_key_edit(ssh_menu):
+
+    idleExitSafe = True
     def _managed_guard(self):
         username=self._mData.selectedUser.userName
         control=managed_profile_control(username)

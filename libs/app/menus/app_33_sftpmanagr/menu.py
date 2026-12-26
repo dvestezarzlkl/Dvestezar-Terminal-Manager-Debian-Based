@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from copy import deepcopy
+
 import os
 
 from .lng.default import *
@@ -78,7 +80,7 @@ class menu(c_menu):
     # aktuální konfigurace
     cfg:Dict
 
-    _VERSION_: str = "1.3.13"
+    _VERSION_: str = "1.3.14"
     __VERSION__ = _VERSION_
 
     def user_menu(self, username: str) -> "m_user":
@@ -112,6 +114,11 @@ class menu(c_menu):
         
         return header
 
+    @property
+    def idleExitSafe(self) -> bool:
+        return (hasattr(self, "_idle_saved_cfg") and not self.changed
+                and self.cfg == self._idle_saved_cfg)
+
     def onEnterMenu(self) -> None:
         # Load configuration fresh each time the menu is entered so that
         # changes performed in submenus are visible here.
@@ -122,6 +129,7 @@ class menu(c_menu):
         self.cfg = cfg
         self.users = list_users(self.cfg)
         self.changed = False
+        self._idle_saved_cfg: dict[str, object] = deepcopy(self.cfg)
 
     def onExitMenu(self):
         if not self.changed:
@@ -301,6 +309,8 @@ class menu(c_menu):
 class m_user(c_menu):
     """Submenu for a specific SFTP user."""
 
+    idleExitSafe = True
+
     # vybrané username
     username:str=""
     
@@ -389,6 +399,8 @@ class m_user(c_menu):
 
 class m_user_mountpoints(c_menu):
     """Submenu for listing and editing a user's SFTP mountpoints."""
+
+    idleExitSafe = True
 
     # vybrané username
     username:str=""
@@ -600,6 +612,8 @@ class m_user_mountpoints(c_menu):
 class m_key_actions(c_menu):
     """Submenu with actions for a single SFTP key entry."""
 
+    idleExitSafe = True
+
     # vybrané username
     username: str = ""
 
@@ -730,6 +744,8 @@ class m_key_actions(c_menu):
 
 class m_user_keys(c_menu):
     """Submenu for listing and editing a user's authorised keys."""
+
+    idleExitSafe = True
 
     # vybrané username
     username:str=""

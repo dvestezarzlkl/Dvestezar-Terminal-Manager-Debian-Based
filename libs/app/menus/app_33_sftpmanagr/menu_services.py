@@ -85,6 +85,8 @@ def services_summary() -> str:
 class m_services(c_menu):
     """SFTP-related service status and guarded restart actions."""
 
+    idleExitSafe = True
+
     ESC_is_quit = True
 
     def __init__(self, main_menu):

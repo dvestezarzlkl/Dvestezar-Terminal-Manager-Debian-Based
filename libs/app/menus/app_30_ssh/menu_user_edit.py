@@ -39,6 +39,8 @@ _MENU_NAME_: str = TXT_MAIN_NAME
 class _UserSection(ssh_menu):
     """A detail page whose items reuse the selected account's callbacks."""
 
+    idleExitSafe = True
+
     choiceBack = None
     choiceQuit = None
     ESC_is_quit = True
@@ -60,6 +62,8 @@ class _UserSection(ssh_menu):
 
 
 class menu_user_edit(menu_user_base):
+
+    idleExitSafe = True
     def _managed_control(self) -> ManagedProfileControl:
         return managed_profile_control(self._mData.selectedUser.userName)
 

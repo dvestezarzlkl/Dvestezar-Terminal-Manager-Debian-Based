@@ -25,7 +25,9 @@ def hub_collect(context):
     return collect_node_red_snapshot(context)
 
 class menu (nd_menu):
-    _VERSION_: str = "1.1.1"
+
+    idleExitSafe = True
+    _VERSION_: str = "1.1.2"
 
     # own
     serviceVersion="1.1.1"

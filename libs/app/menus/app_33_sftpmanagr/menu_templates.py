@@ -40,6 +40,8 @@ _TEMPLATE_NAME_FIELD = TableField(
 
 
 class m_mountpoint_templates(c_menu):
+
+    idleExitSafe = True
     ESC_is_quit = True
 
     def __init__(self, mainMenu) -> None:
@@ -143,6 +145,8 @@ class m_mountpoint_templates(c_menu):
 
 
 class m_mountpoint_template(c_menu):
+
+    idleExitSafe = True
     ESC_is_quit = True
 
     def __init__(self, template_name: str, mainMenu) -> None:
@@ -334,6 +338,8 @@ class m_mountpoint_template(c_menu):
 class m_template_users(c_menu):
     """Navigate from a template to the existing SFTP user management menu."""
 
+    idleExitSafe = True
+
     ESC_is_quit = True
 
     def __init__(self, template_name: str, mainMenu) -> None:
@@ -364,6 +370,8 @@ class m_template_users(c_menu):
 
 
 class m_user_templates(c_menu):
+
+    idleExitSafe = True
     ESC_is_quit = True
 
     def __init__(self, username: str, mainMenu) -> None:

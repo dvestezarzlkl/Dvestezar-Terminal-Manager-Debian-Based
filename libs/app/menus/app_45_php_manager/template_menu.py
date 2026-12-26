@@ -52,6 +52,8 @@ def review_template_choice(
 class TemplatesMenu(c_menu):
     """Edit a named catalog entry or create an independent template."""
 
+    idleExitSafe = True
+
     ESC_is_quit = True
 
     def onShowMenu(self) -> None:

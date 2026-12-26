@@ -16,6 +16,10 @@ log = getLogger(__name__)
 
 class menuEdit_edit_nodeInstance_user(nd_menu):
     """ edituje instanci nudou podle vybraného systémového uživatele """
+    @property
+    def idleExitSafe(self) -> bool:
+        return (self._mData is not None and self._mData.cfg is not None
+                and not self._mData.cfg.changed)
         
     # own
     _mData:menu_data=None

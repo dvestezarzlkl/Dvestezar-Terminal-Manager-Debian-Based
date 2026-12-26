@@ -15,6 +15,8 @@ from libs.JBLibs.input import anyKey,confirm
 from libs.JBLibs.c_menu import onSelReturn
 
 class menuEdit_select_nodeInstance(nd_menu):
+
+    idleExitSafe = True
     afterMenu = TXT_MENUSEL_AFTERMN
     choiceQuit = False
 

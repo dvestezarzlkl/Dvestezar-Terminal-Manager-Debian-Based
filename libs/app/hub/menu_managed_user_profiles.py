@@ -34,6 +34,8 @@ def _fit(value: str, width: int) -> str:
 class HubManagedUserProfilesMenu(c_menu):
     """Read-only cross-host managed user profile inventory."""
 
+    idleExitSafe = True
+
     choiceBack = None
     ESC_is_quit = True
     minMenuWidth = 112

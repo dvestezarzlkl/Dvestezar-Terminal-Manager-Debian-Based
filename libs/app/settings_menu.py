@@ -31,6 +31,8 @@ from libs.app.settings_package import (
 
 
 class SettingsPackageMenu(c_menu):
+
+    idleExitSafe = True
     choiceBack = None
     ESC_is_quit = True
 
