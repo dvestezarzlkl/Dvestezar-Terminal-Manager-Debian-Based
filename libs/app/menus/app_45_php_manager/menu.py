@@ -35,7 +35,7 @@ from libs.app.php_manager.apt_review import (
 from libs.app.php_manager.catalog import collect_observed_versions, detect_platform
 from libs.app.php_manager.discovery import as_json, discover_php
 from libs.app.php_manager.extension_templates import (
-    TemplateAvailability, load_catalog,
+    ExtensionTemplate, TemplateAvailability, load_catalog,
 )
 from libs.app.php_manager.managed_install import (
     ManagedInstallError, ManagedInstallPlan, install_managed_php, plan_managed_php82, review_managed_artifact,
@@ -44,7 +44,8 @@ from libs.app.php_manager.managed_install import (
 from libs.app.php_manager.managed_health import WebProbe
 from libs.app.php_manager.managed_revisions import BuildIdentity
 from libs.app.php_manager.managed_update import Change, apply_change, build_labels, review_change
-from libs.app.php_manager.source_builds import source_build_profiles
+from libs.app.php_manager.source_builds import SourceBuildProfile, source_build_profiles
+from libs.app.php_manager.profiles import load_profile, make_profile, render_profile
 from libs.app.php_manager.ispconfig_export import (
     ISPConfigExportBlocked,
     build_ispconfig_export,
@@ -192,24 +193,59 @@ class _ExtensionDraftMenu(c_menu):
     def _add_template_extensions(self, extensions: tuple[str, ...]) -> None:
         raise NotImplementedError
 
+    def _profile_target(self) -> tuple[str, SourceBuildProfile | None]:
+        raise NotImplementedError
+
+    def _profile_items(self) -> tuple[c_menu_item, ...]:
+        return (
+            c_menu_item(TXT_PHP_TEMPLATE_LOAD, "t", self._load_extension_template),
+            c_menu_item(TXT_PHP_PROFILE_IMPORT, "i", self._import_profile),
+            c_menu_item(TXT_PHP_PROFILE_EXPORT, "x", self._export_profile),
+        )
+
+    def _accept_template(self, template: ExtensionTemplate) -> onSelReturn:
+        selected, unavailable = self._template_state()
+        preview = review_template_choice(template, selected, unavailable)
+        if preview is None:
+            return onSelReturn()
+        if not preview.added:
+            return onSelReturn(ok=TXT_PHP_NO_CHANGES)
+        self._add_template_extensions(preview.added)
+        return onSelReturn(ok=TXT_PHP_TEMPLATE_DRAFT.format(name=template.name))
+
     def _load_extension_template(self, item: c_menu_item) -> onSelReturn:
         try:
             catalog = load_catalog()
             if not catalog.templates:
                 return onSelReturn(ok=TXT_PHP_TEMPLATE_EMPTY)
             template = choose_template(catalog, TXT_PHP_TEMPLATE_LOAD)
-            if template is None:
-                return onSelReturn()
-            selected, unavailable = self._template_state()
-            preview = review_template_choice(template, selected, unavailable)
-            if preview is None:
-                return onSelReturn()
-            if not preview.added:
-                return onSelReturn(ok=TXT_PHP_NO_CHANGES)
-            self._add_template_extensions(preview.added)
-            return onSelReturn(ok=TXT_PHP_TEMPLATE_DRAFT.format(name=template.name))
+            return onSelReturn() if template is None else self._accept_template(template)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
             return onSelReturn(err=str(error))
+
+    def _import_profile(self, item: c_menu_item) -> onSelReturn:
+        entered = get_input(TXT_PHP_PROFILE_PATH, accept_empty=True, clearScreen=True)
+        if entered is None:
+            return onSelReturn()
+        path = Path(entered) if entered else selectFile(
+            "/var/tmp", message=[TXT_PHP_PROFILE_PATH], filterList=r"(?i).*\.ya?ml$",
+        )
+        if path is None:
+            return onSelReturn()
+        try:
+            profile = load_profile(path)
+            profile.require_target(*self._profile_target())
+            return self._accept_template(profile.template)
+        except (ImportError, OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            return onSelReturn(err=TXT_PHP_PROFILE_ERROR)
+
+    def _export_profile(self, item: c_menu_item) -> onSelReturn:
+        try:
+            series, build = self._profile_target()
+            selected, _ = self._template_state()
+            return _save_report(render_profile(make_profile(series, selected, build=build)), ".yaml")
+        except (ImportError, OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            return onSelReturn(err=TXT_PHP_PROFILE_ERROR)
 
     @staticmethod
     def _show_report(lines: Iterable[str]) -> onSelReturn:
@@ -252,8 +288,11 @@ class _PackagesMenu(_ExtensionDraftMenu):
             c_menu_item(TXT_PHP_APPLY_EXT, "a", self._apply_modules),
             c_menu_item(TXT_PHP_PKG_LIST, "l", self._list),
             _section(TXT_PHP_TEMPLATES),
-            c_menu_item(TXT_PHP_TEMPLATE_LOAD, "t", self._load_extension_template),
+            *self._profile_items(),
         ]
+
+    def _profile_target(self) -> tuple[str, None]:
+        return self.snapshot.series, None
 
     def _template_state(self) -> tuple[set[str], dict[str, TemplateAvailability]]:
         self.snapshot = read_apt_series(self.snapshot.series)
@@ -338,8 +377,11 @@ class _SourceBuildMenu(_ExtensionDraftMenu):
                         atRight=f"{len(self.selected)} {TXT_PHP_SELECTED}"),
             c_menu_item(TXT_PHP_PREVIEW, "p", self._plan),
             _section(TXT_PHP_TEMPLATES),
-            c_menu_item(TXT_PHP_TEMPLATE_LOAD, "t", self._load_extension_template),
+            *self._profile_items(),
         ]
+
+    def _profile_target(self) -> tuple[str, SourceBuildProfile]:
+        return self.profile.version.rsplit(".", 1)[0], self.profile
 
     def _template_state(self) -> tuple[set[str], dict[str, TemplateAvailability]]:
         return self.selected, self.profile.unavailable
@@ -838,7 +880,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.11.0"
+    _VERSION_: str = "0.12.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 

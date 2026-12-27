@@ -109,6 +109,51 @@ The **Source build requirements** item reports runtime capabilities and ABI
 checks for a proposed build. The **Packages and extensions** menu owns the
 APT dependency simulation and package transactions.
 
+### YAML profiles and lifecycle CLI
+
+Use SysApps' Python environment from its installation directory. The module
+and source-build screens export the current draft with **x** and import with
+**i**. Import uses the same preview and confirmation as a Hub template. It
+adds applicable choices to the draft while preserving its existing selection.
+The package screen shows the APT simulation before its separate Apply.
+
+```bash
+./venv310/bin/python php_mng.py 8.2 -l php82-modules.yaml
+./venv310/bin/python php_mng.py --export-profile 8.2 --source-build 8.2.37 --enable apcu -l php82-build.yaml
+./venv310/bin/python php_mng.py --import-profile php82-build.yaml
+./venv310/bin/python php_mng.py --import-profile php82-modules.yaml -l php82-copy.yaml
+```
+
+`phpsys-profile/v1` carries a PHP minor, name, extension choices and optional
+PHP source and APCu pins. Import checks the exact pinned build against the
+catalogue in this installation. The preview reports unavailable choices and
+the APT simulation or the source profile's build targets and dependencies.
+An exported profile is portable between hosts of the declared PHP minor.
+Runtime state and ISPConfig fields have their own inventory and export formats.
+`-l` creates a new owner-only YAML file. `--export-profile` without a file
+prints YAML.
+
+The CLI selects **managed** for standalone m8.2 or **migrated** for a PHP 8.2
+runtime already transferred from APT. The migrated operation takes a
+loopback HTTP probe. Managed PHP can also use its CLI/FPM/socket checks alone.
+The update and rollback commands preview by default. `--apply` runs the same
+fresh review, guarded switch, FPM and web checks, and recovery as the menu.
+Run lifecycle commands as root.
+
+```bash
+sudo ./venv310/bin/python php_mng.py --verify migrated --web example.test/health.php
+sudo ./venv310/bin/python php_mng.py --update migrated --artifact php82.zip --web example.test/health.php --dry-run
+sudo ./venv310/bin/python php_mng.py --update migrated --artifact php82.zip --web example.test/health.php --apply
+sudo ./venv310/bin/python php_mng.py --rollback migrated --web example.test/health.php --apply
+```
+
+Check the selected FPM unit, sockets, and affected websites in the preview.
+The JSON result distinguishes `preview`, `verified`, `applied`, `blocked`,
+and `failed`. A failed switch still exits nonzero when the previous build was
+successfully restored. The rollback action selects the retained managed build.
+Original APT package restoration and return to distribution PHP remain
+separate actions in the menu.
+
 ## Terminal workflow
 
 Choose a PHP installation to review configured use, CLI/CGI/FPM and

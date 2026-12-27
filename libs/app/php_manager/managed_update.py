@@ -29,6 +29,23 @@ from .managed_revisions import (
 
 
 @dataclass(frozen=True)
+class ActiveRuntime:
+    """Verified active runtime and the context needed to review a transition."""
+
+    origin: Revision
+    receipt: ManagedPathSnapshot
+    service: c_service
+    legacy: bool
+    configuration: str
+    unit_digest: str
+    enabled: bool
+    pid: int
+    sockets: tuple[str, ...]
+    websites: tuple[str, ...] | None
+    apache: int | None
+
+
+@dataclass(frozen=True)
 class Change:
     plan: ManagedInstallPlan
     archive: Path | None
@@ -70,9 +87,8 @@ def _candidate(plan: ManagedInstallPlan, archive: Path | None,
             yield root, revision(build, root, _receipt(plan, root))
 
 
-@contextmanager
-def _review(archive: Path | None, probe: WebProbe | None) -> Iterator[tuple[Change, Path, c_service]]:
-    plan = target_php82()
+def review_active(plan: ManagedInstallPlan, probe: WebProbe | None) -> ActiveRuntime:
+    """Check receipt, actual FPM config, running binary, sockets and optional HTTP."""
     usage = next((row for row in read_installation_usage(discover_php())
                   if row.installation.managed and row.installation.series == plan.build.series), None)
     if usage is None:
@@ -97,19 +113,29 @@ def _review(archive: Path | None, probe: WebProbe | None) -> Iterator[tuple[Chan
     sockets = tuple(sorted(usage.installation.sockets | {str(build.socket)}))
     pid = check_running(origin, verified.service, enabled, sockets, probe)
     touch_runtime_operation()
-    with _candidate(plan, archive, receipt.data) as (candidate, target):
-        if target.identity == origin.identity:
+    return ActiveRuntime(
+        origin, receipt, verified.service, legacy, configuration, unit_digest,
+        enabled, pid, sockets, websites, usage.apache_vhosts,
+    )
+
+
+@contextmanager
+def _review(archive: Path | None, probe: WebProbe | None) -> Iterator[tuple[Change, Path, c_service]]:
+    plan = target_php82()
+    live = review_active(plan, probe)
+    with _candidate(plan, archive, live.receipt.data) as (candidate, target):
+        if target.identity == live.origin.identity:
             raise ManagedInstallError("same_build")
-        if archive is not None and target.patch < origin.patch:
+        if archive is not None and target.patch < live.origin.patch:
             raise ManagedInstallError("downgrade")
-        for item in (origin, target):
+        for item in (live.origin, target):
             if json.loads(item.receipt).get("target", plan.artifact.target) != plan.artifact.target:
                 raise ManagedInstallError("platform")
         check_candidate(target, candidate)
         yield Change(
-            plan, archive, probe, origin, target, receipt, legacy, configuration, unit_digest,
-            enabled, pid, sockets, websites, usage.apache_vhosts,
-        ), candidate, verified.service
+            plan, archive, probe, live.origin, target, live.receipt, live.legacy, live.configuration,
+            live.unit_digest, live.enabled, live.pid, live.sockets, live.websites, live.apache,
+        ), candidate, live.service
 
 
 def review_change(archive: Path | None, probe: WebProbe | None) -> Change:

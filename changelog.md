@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.18-rc.28
+
+- PHP Manager 0.12.0 umí vyexportovat výběr rozšíření i připnutý source build do verzovaného YAML profilu. Import do návrhu ukazuje dostupné volby před potvrzením. Katalog Hubu a runtime používají dosavadní samostatné formáty (#3553).
+- CLI `php_mng.py` nabízí kontrolu, náhled aktualizace a návratu i explicitní Apply pro samostatné a APT-migrované PHP 8.2. Používá stejné ověření, přepnutí a obnovu jako terminálové menu.
+
 ## v2.26.18-rc.27
 
 - PHP Manager 0.11.0 přidává aktualizaci už migrovaného PHP 8.2 a návrat na předchozí vlastní build v nabídce `k`. Používá stejný postup v původní službě i po odebrání APT balíků ve vlastní službě (#3556).

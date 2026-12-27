@@ -2,7 +2,7 @@
 
 Tento přehled vychází z živého [Redmine #3550](https://plan.zlkl.tech/issues/3550)
 a všech osmi podúkolů. Navazuje na [revizi 12449](https://plan.zlkl.tech/issues/3550#note-12449)
-a pozdější přejímky RC.17–RC.27. Aktuální workflow řídí Redmine.
+a pozdější přejímky RC.17–RC.28. Aktuální workflow řídí Redmine.
 Vývojové RC samo neznamená schválení stabilního vydání.
 
 ## Doložený rozsah a otevřené body
@@ -11,10 +11,10 @@ Vývojové RC samo neznamená schválení stabilního vydání.
 | --- | --- | --- |
 | [3551 – architektura](https://plan.zlkl.tech/issues/3551) | Jedno c_menu, sdílené select_check, barvy, service helpery, typy a mapa JBLibs. | Uživatelská přejímka konečného rozsahu. Nevytvářet další framework. |
 | [3552 – inventura](https://plan.zlkl.tech/issues/3552) | Přesné buildy, SAPI, registrace a přiřazené weby. CLI úlohy a nejednoznačné Apache vazby zůstávají neověřené. | Znovu ověřit finální sestavení, včetně odlišení zachovaných APT balíků od aktivního migrovaného FPM. |
-| [3553 – YAML a CLI](https://plan.zlkl.tech/issues/3553) | Sdílený read-only backend, JSON, YAML šablona, dependency plan a ISPConfig export. | Úplný round-trip modulových/build profilů a provozní CLI verify/update/rollback nad stejným backendem. |
+| [3553 – YAML a CLI](https://plan.zlkl.tech/issues/3553) | Verzovaný YAML profil rozšíření a source buildu, náhled importu a CLI verify/update/rollback nad backendem menu v RC.28. Inventura a ISPConfig export mají samostatný formát. | Uživatelská přejímka YAML a provozního CLI. |
 | [3554 – rozšíření](https://plan.zlkl.tech/issues/3554) | APT výběr a Apply backend, zachování 65 CLI/FPM modulů při migraci a doplnění APCu. Verifikace místních verzovaných PECL pro stejné ABI. | Skutečná běžná APT změna, plošné per-SAPI/Imagick/ImageMagick ověření, ABI a reprodukovatelný export na schválených OS. |
 | [3555 – ISPConfig](https://plan.zlkl.tech/issues/3555) | Export, přesné cesty a ověření registrace i webu #13. | Výslovně uzavřít rozsah API diff/sync. Zápis jen pro doložené metody a ověřené vlastnictví; bez přímého SQL. |
-| [3556 – lifecycle](https://plan.zlkl.tech/issues/3556) | Instalace prvního managed 8.2, update dvou buildů i 8.2.36/37, automatický a ruční návrat. APT migrace, samostatné odebrání balíků a offline obnova v izolaci. | RC.27 pokrývá update již migrované instalace s balíky i samostatnou službou. Zbývá uživatelská přejímka tohoto postupu a provozní CLI v 3553. |
+| [3556 – lifecycle](https://plan.zlkl.tech/issues/3556) | Instalace prvního managed 8.2, update dvou buildů i 8.2.36/37, automatický a ruční návrat. APT migrace, samostatné odebrání balíků a offline obnova v izolaci. | RC.27 pokrývá update již migrované instalace s balíky i samostatnou službou. Zbývá uživatelská přejímka tohoto postupu a CLI z RC.28. |
 | [3557 – UI a Hub](https://plan.zlkl.tech/issues/3557) | Atomická menu, R/W přehledy, sdílené tabulky, Hub 017 a verzované šablony s náhledem před převzetím. | Konečná UI přejímka, uzavření desired/observed rozsahu a čerstvý report finálního kandidáta po schválení. |
 | [3558 – integrace](https://plan.zlkl.tech/issues/3558) | Dev-vm 24.04, skutečný web/FPM/APCu, rollbacky a čisté izolované instalace; samostatné buildy 20.04 a 24.04. | Celá runtime matice 20.04/22.04/24.04, další větve a scénáře CGI/Jailkit/Imagick, knihovny, chybějící modul a drift. CI build se nerovná úplné runtime přejímce. |
 
@@ -52,8 +52,7 @@ původního funkčního managed runtime.
 
 ## Pořadí dokončení
 
-1. Uživatelská přejímka RC.27 v 3556 a dokončení provozních kroků
-   YAML a CLI v 3553 nad stejnými typovanými modely.
+1. Uživatelská přejímka lifecycle v 3556 a YAML/CLI v 3553 s RC.28.
 2. Doložit zbytek per-SAPI, modulové a OS matice v 3554/3558.
 3. Uzavřít podporovaný ISPConfig API a Hub desired/observed rozsah,
    poslední UI přejímku a čerstvý report schváleného finálního kandidáta.
