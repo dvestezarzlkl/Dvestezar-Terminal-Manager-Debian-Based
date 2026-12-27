@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.18-rc.32
+
+- PHP Manager 0.15.0 umí po kontrole použití odebrat vlastní PHP podle řady přímo z menu i v CLI. Odebrání uvolní slot k nové instalaci, odpojí vlastní FPM a uloží spravované soubory do chráněné zálohy. Registrace ISPConfigu a použití PHP jsou vidět už v náhledu (#3556).
+- Hlavní nabídka PHP Manageru přidává nastavení a test ISPConfig Remote API. Stejný ověřený klient porovnává existující globální registrace PHP. Přihlašovací údaje zůstávají v lokální konfiguraci serveru (#3555).
+
 ## v2.26.18-rc.31
 
 - PHP Manager 0.14.0 přidává vlastní PHP 8.3.38, 8.4.29 a 8.5.14 pro Ubuntu 20.04 a 24.04 x86-64. Instalace, CLI/FPM, aktualizace, návrat a ISPConfig používají jeden slot podle řady. Cesty existujících instalací 8.2 a 8.6 zůstávají platné.
