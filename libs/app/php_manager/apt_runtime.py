@@ -106,6 +106,19 @@ def inspect_runtime(root: Path | None, *, live: bool = False) -> Runtime:
     return Runtime(versions[0], loaded[0], loaded[1], (_digest(cli), _digest(fpm)))
 
 
+def inspect_apcu_version(root: Path) -> str:
+    """Read APCu from this verified runtime, independent of future build pins.
+
+    The caller has already checked the immutable tree and CLI/FPM identity.
+    Comparing this value with the website also checks both SAPIs agree.
+    """
+    version = _php(root / "bin/php", "-c", str(root / "cli/php.ini"),
+                   "-r", 'echo phpversion("apcu") ?: "";')
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[A-Za-z][A-Za-z0-9.-]*)?", version):
+        raise ManagedInstallError("apt_runtime", "apcu")
+    return version
+
+
 def _pecl(module: str, target: Path) -> None:
     """Only carry a local versioned dpkg module with its original checksums, never an arbitrary .so."""
     path = Path("/usr/lib/php/20220829") / (module + ".so")

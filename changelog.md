@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.18-rc.26
+
+- PHP Manager 0.10.3 ověřuje návrat z APT migrace podle chráněného záznamu skutečně nainstalovaného buildu. Změna pinu nového vydání už nezneplatní původní rollback; kontrola balíků, konfigurace, webů a fingerprintu zůstává přesná (#3556).
+- HTTP kontrola migrovaného a osamostatněného FPM používá verzi APCu ověřovaného runtime, nikoli budoucího build profilu. Zachovává kontrolu skutečného workeru, modulů i zápisu a čtení cache.
+- Doplněny regrese změny release pinu, metadat a neúplného runtime a přehled doložených i otevřených podmínek před mainem v docs/php-manager-readiness.md.
+
 ## v2.26.18-rc.25
 
 - Sdílený idle odchod je zapojený do všech vestavěných menu včetně SSH, SFTP, Firewallu, disku, swapu, Node-REDu, UART, konfigurace a Hubu. Kontrola celého řetězce zachová rozpracovaný stav v rodiči i dítěti (#3859).

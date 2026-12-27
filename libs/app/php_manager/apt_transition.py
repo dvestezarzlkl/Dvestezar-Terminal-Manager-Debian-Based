@@ -20,7 +20,7 @@ from libs.app.runtime_lock import touch_runtime_operation
 from .apt_review import read_apt_series
 from .apt_runtime import (
     APT_CLI, APT_FPM, CONFIG, CURRENT, POOL_CONFIG, ROOT, Runtime, _ini_sources,
-    configure_candidate, inspect_runtime, transition_plan,
+    configure_candidate, inspect_apcu_version, inspect_runtime, transition_plan,
 )
 from .discovery import discover_php
 from .fpm_service import validate_fpm_config, verify_fpm
@@ -180,21 +180,43 @@ def _health(service: c_service, source: Baseline, expected: Runtime, managed: bo
     for path in source.sockets:
         _wait_socket(Path(path))
     probe.verify_runtime(expected.version, status.MainPID,
-                         transition_plan().profile.apcu_version if managed else None, expected.fpm)
+                         inspect_apcu_version(CURRENT) if managed else None, expected.fpm)
     return status.MainPID
 
 
-def _manifest(source: Baseline, target: Runtime) -> bytes:
-    plan = transition_plan()
+def _manifest(source: Baseline, target: Runtime, *, artifact: str | None = None) -> bytes:
+    """Serialize a new transfer or revalidate its original artifact identity."""
+    if artifact is None:
+        artifact = transition_plan().artifact.sha256
+    if not isinstance(artifact, str) or not re.fullmatch(r"[0-9a-f]{64}", artifact):
+        raise ManagedInstallError("receipt_check")
     return json.dumps({
-        "schema": 1, "unit": UNIT, "artifact": plan.artifact.sha256,
+        "schema": 1, "unit": UNIT, "artifact": artifact,
         "baseline": asdict(source), "managed": asdict(target),
     }, sort_keys=True, indent=2).encode()
 
 
+def _verify_saved_manifest(build: Path, source: Baseline, target: Runtime) -> None:
+    """Validate schema-1 records without consulting the next release's pins.
+
+    The pointer has verified the complete immutable build fingerprint. Only
+    its recorded artifact hash is retained; every baseline and runtime field
+    must still match freshly observed data, including the exact serialization.
+    """
+    saved = snapshot_managed_path(build / "transition.json").data
+    try:
+        record = json.loads(saved)
+        artifact = record["artifact"]
+        if not isinstance(artifact, str):
+            raise ValueError("Invalid recorded artifact identity")
+    except (ValueError, KeyError, TypeError) as error:
+        raise ManagedInstallError("receipt_check") from error
+    if saved != _manifest(source, target, artifact=artifact):
+        raise ManagedInstallError("plan_changed")
+
+
 @contextmanager
 def _review(archive: Path | None, probe: WebProbe) -> Iterator[tuple[Transfer, Path, c_service]]:
-    plan = transition_plan()
     if not isinstance(probe, WebProbe) or WebProbe.parse(probe.host + probe.path) != probe:
         raise ManagedInstallError("probe_input")
     previous = _pointer()
@@ -206,11 +228,11 @@ def _review(archive: Path | None, probe: WebProbe) -> Iterator[tuple[Transfer, P
     if active:
         build = active_transition()
         target = inspect_runtime(CURRENT, live=True)
-        if snapshot_managed_path(build / "transition.json").data != _manifest(source, target):
-            raise ManagedInstallError("plan_changed")
+        _verify_saved_manifest(build, source, target)
         pid = _health(service, source, target, True, probe)
         yield Transfer(None, probe, source, target, build, previous, pid), build, service
         return
+    plan = transition_plan()
     if (int(source.runtime.version.rsplit(".", 1)[1]) > int(plan.build.version.rsplit(".", 1)[1])):
         raise ManagedInstallError("downgrade")
     pid = _health(service, source, source.runtime, False, probe)

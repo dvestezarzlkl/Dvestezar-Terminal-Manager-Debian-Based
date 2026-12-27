@@ -250,6 +250,18 @@ CI retention expires.
    `/usr/bin/php8.2`. A failed return reactivates the managed runtime.
    Preserve the checked tree under `/opt/phpsys/apt82/builds` for audit.
 
+The return validates the original artifact hash in the protected, fingerprinted
+schema-1 manifest together with the freshly observed package, configuration,
+service and site baseline. It does not resolve the next release's build profile.
+This keeps an installed runtime recoverable when a later SysApps release changes
+its download pin or APCu version. The website must still report the same APCu
+version as the checked managed CLI, all expected FPM extensions, the selected
+master's worker and a working cache. Malformed manifests, drift and failed
+health checks continue to stop or reverse the operation.
+
+See [the PHP main acceptance checklist](../../../docs/php-manager-readiness.md)
+for the current limits, including subsequent updates of an APT-migrated runtime.
+
 #### Optional package removal and repository repair
 
 Leave the packages installed while testing. Open **PHP Manager → k** after
