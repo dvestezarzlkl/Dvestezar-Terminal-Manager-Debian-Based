@@ -26,15 +26,13 @@ from libs.app.runtime_lock import touch_runtime_operation
 
 from .catalog import PlatformMismatchError, detect_platform
 from .fpm_service import _execution_config, validate_fpm_config
-from .managed_inventory import PHP82_PREFIX, ManagedPhp, _digest, _protected, managed_php, read_managed_builds
+from .managed_inventory import ManagedPhp, _digest, _protected, managed_php, read_managed_builds
 from .source_builds import SourceBuildProfile, source_build_profiles
 
 
-_VERSION = "8.2.37"
-_RUN_ID = 52133038814
-_SOURCE_COMMIT = "ab40049c55e937086546e7770a2646f6ceeb1945"
-_BUILD_PREFIX = PurePosixPath("opt/phpsys") / PHP82_PREFIX
-_OPCACHE = Path("lib/php/extensions/no-debug-non-zts-20220829/opcache.so")
+# The migrated APT 8.2 workflow retains its established module ABI.
+_OPCACHE = managed_php("8.2.37").opcache_module
+assert _OPCACHE is not None
 _MASKED_RUNTIME_ENV = {"PATH": os.defpath, "LC_ALL": "C"}
 
 
@@ -61,44 +59,46 @@ class ManagedArtifact:
         return f"Ubuntu {self.ubuntu} x86_64"
 
 
-# Exact tar.gz payload and original GitHub Actions ZIP from the same job.
-_ARTIFACTS = {
-    artifact.ubuntu: artifact for artifact in (
-        ManagedArtifact("20.04", 17985247963, 46423454,
-                        "dfe1ff8caacf54eea74470bbd5d3dee2dbd2f070b265c0ef212805c4524d3c82",
-                        45776692, "c6e2a74cc0f813bf7df657d55b8e2ceefcc14d21a52f87135705ee2f67b66699",
-                        "d857afbeea7ae26e650abfbd59e7083e69592fcf24da1a6d806400ad402340ad"),
-        ManagedArtifact("24.04", 17985822254, 39414735,
-                        "c95fec222c633acc3c4b2f262a6391fc127d11d3a291fe531ca9cf7a4a6cadaa",
-                        39115800, "3e5ef923aabae8d6d990d1e856738a5e053b78f72a62d401458df10bfb18621b",
-                        "9e62944a66e0cb3f6e670ec2c17d70a9e7d7fc3c86e075517634ce4284a3f65d"),
-    )
-}
-
-_ARTIFACTS_86 = {
-    artifact.ubuntu: artifact for artifact in (
-        ManagedArtifact("20.04", 17986190382, 60834226,
-                        "e3a9238d636d84a3b420c9ebeae0fa71612899dd204b2561a8605bd4c89728e6",
-                        60012787, "9ca833281a93b0f129773ca2338f3f9294b4742e039c7d362aef53add6c021e6",
-                        "c6f68fca0b4dad797f7051c8744ee48fed20ef8ed840a59180d7c05fb34440c6"),
-        ManagedArtifact("24.04", 17985712384, 53172182,
-                        "5dd623c0c11b92c9500c9b0d394d022a0904ad3f200c9a1e6f1cb51fbcb230a1",
-                        52756965, "19a5d58c9e4ee8554cbc35c5c1554caf9abd50bb87e3b0eb159b5c91b2d8d037",
-                        "d0b366afb1f1731fb2bb3ca363ff19d5ead090267865ce0bd9ca3440bb988cbd"),
-    )
-}
-
-
 @dataclass(frozen=True)
 class PublishedBuild:
-    version: str
+    profile: SourceBuildProfile
+    release_tag: str
     run: int
     commit: str
     artifacts: dict[str, ManagedArtifact]
 
 
-_PHP86 = PublishedBuild("8.6.1", _RUN_ID, _SOURCE_COMMIT, _ARTIFACTS_86)
-MANAGED_SERIES = ("8.2", "8.6")
+def _load_published_builds() -> dict[str, PublishedBuild]:
+    """Read immutable asset pins from the same catalog used by download and selection."""
+    raw = json.loads(Path(__file__).with_name("published_builds.json").read_text(encoding="ascii"))
+    if raw["format"] != 1:
+        raise ValueError("Invalid managed PHP release catalog")
+    profiles = {profile.version: profile for profile in source_build_profiles(include_previous=True)}
+    releases: dict[str, PublishedBuild] = {}
+    for entry in raw["builds"]:
+        profile = profiles[entry["version"]]
+        tag, run, commit = entry["release_tag"], entry["run"], entry["commit"]
+        if (profile.series in releases or not re.fullmatch(r"sys-apps-v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?", tag)
+                or type(run) is not int or run < 1 or not re.fullmatch(r"[a-f0-9]{40}", commit)):
+            raise ValueError("Invalid managed PHP release")
+        artifacts: dict[str, ManagedArtifact] = {}
+        for pins in entry["artifacts"]:
+            artifact = ManagedArtifact(**pins)
+            if (artifact.ubuntu in artifacts or artifact.target not in profile.targets
+                    or any(type(value) is not int or value < 1
+                           for value in (artifact.artifact_id, artifact.size, artifact.zip_size))
+                    or not all(re.fullmatch(r"[a-f0-9]{64}", digest)
+                               for digest in (artifact.sha256, artifact.zip_sha256, artifact.cli_sha256))):
+                raise ValueError("Invalid managed PHP artifact pins")
+            artifacts[artifact.ubuntu] = artifact
+        if not artifacts:
+            raise ValueError("Managed PHP release has no compatible artifact")
+        releases[profile.series] = PublishedBuild(profile, tag, run, commit, artifacts)
+    return releases
+
+
+_PUBLISHED_BUILDS = _load_published_builds()
+MANAGED_SERIES = tuple(sorted(_PUBLISHED_BUILDS, key=lambda version: tuple(map(int, version.split(".")))))
 
 
 class RuntimeProfile(Protocol):
@@ -116,8 +116,9 @@ class ManagedInstallPlan:
     build: ManagedPhp
     artifact: ManagedArtifact
     profile: SourceBuildProfile
-    workflow_run: int = _RUN_ID
-    source_commit: str = _SOURCE_COMMIT
+    workflow_run: int
+    source_commit: str
+    release_tag: str
 
 
 def _check_destination(build: ManagedPhp) -> None:
@@ -133,13 +134,12 @@ def _check_destination(build: ManagedPhp) -> None:
 
 def compatible_managed(host: dict[str, str], series: str) -> ManagedInstallPlan:
     """Resolve a published build for the detected host and explicitly selected series."""
-    release = {"8.2": PublishedBuild(_VERSION, _RUN_ID, _SOURCE_COMMIT, _ARTIFACTS), "8.6": _PHP86}.get(series)
+    release = _PUBLISHED_BUILDS.get(series)
     artifact = release.artifacts.get(host["version_id"]) if release else None
     if host["os_id"] != "ubuntu" or host["arch"] != "x86_64" or release is None or artifact is None:
         raise ManagedInstallError("platform")
-    build = managed_php(release.version)
-    profile = next(profile for profile in source_build_profiles() if profile.version == build.version)
-    return ManagedInstallPlan(build, artifact, profile, release.run, release.commit)
+    build = managed_php(release.profile.version)
+    return ManagedInstallPlan(build, artifact, release.profile, release.run, release.commit, release.release_tag)
 
 
 def compatible_php82(host: dict[str, str]) -> ManagedInstallPlan:
@@ -165,7 +165,7 @@ def target_php82() -> ManagedInstallPlan:
 
 def plan_managed_php(series: str) -> ManagedInstallPlan:
     """Select the pinned artifact and check that the independent slot is free."""
-    plan = target_php82() if series == "8.2" else target_managed(series)
+    plan = target_managed(series)
     _check_destination(plan.build)
     return plan
 
@@ -233,7 +233,7 @@ def verify_managed_artifact(
         raise ManagedInstallError("artifact_file") from exc
 
 
-def _unpack_php(archive: BinaryIO, destination: Path, build_prefix: PurePosixPath = _BUILD_PREFIX) -> None:
+def _unpack_php(archive: BinaryIO, destination: Path, build_prefix: PurePosixPath) -> None:
     """Extract the PHP recipe's fixed prefix and its one internal phar link."""
     archive.seek(0)
     phar = PurePosixPath("bin/phar")
@@ -266,16 +266,11 @@ def _unpack_php(archive: BinaryIO, destination: Path, build_prefix: PurePosixPat
                 raise ManagedInstallError("artifact_layout")
 
 
-def shared_opcache(build: ManagedPhp) -> Path | None:
-    """The pinned 8.2 build loads a module. The 8.6 build contains OPcache."""
-    return _OPCACHE if build.series == "8.2" else None
-
-
 def _write_php_configuration(plan: ManagedInstallPlan) -> None:
     build = plan.build
     ini = build.prefix / "etc/php.ini"
     php_ini = ini.read_bytes()
-    if (relative := shared_opcache(build)) is not None:
+    if (relative := build.opcache_module) is not None:
         opcache = build.prefix / relative
         if not opcache.is_file():
             raise ManagedInstallError("artifact_layout")
@@ -323,7 +318,7 @@ def _check_cli(plan: RuntimeProfile, prefix: Path, ini: Path | None = None) -> N
     # mysql's display entry represents the compiled mysqlnd/mysqli/PDO feature set.
     modules = {
         "mysql": ("mysqli", "pdo_mysql", "mysqlnd"),
-        "opcache": ("Zend OPcache",) if ini is not None else (),
+        "opcache": ("Zend OPcache",) if ini is not None or plan.build.opcache_module is None else (),
         "xml": ("dom", "xml", "xmlreader", "xmlwriter"),
     }
     expected = tuple(module for name in plan.profile.extensions for module in modules.get(name, (name,)))
@@ -399,7 +394,7 @@ def _receipt(plan: ManagedInstallPlan, runtime: Path | None = None) -> bytes:
 def _staged_php(plan: ManagedInstallPlan, path: Path) -> Iterator[Path]:
     """Use the same private staging area and runtime checks for preview and Apply."""
     build = plan.build
-    with tempfile.TemporaryDirectory(prefix=".php82-stage-", dir=build.prefix.parent.parent) as work:
+    with tempfile.TemporaryDirectory(prefix=".phpsys-stage-", dir=build.prefix.parent.parent) as work:
         candidate = Path(work) / build.prefix.name
         with tempfile.TemporaryFile(dir=work) as checked:
             verify_managed_artifact(plan, path, checked)
@@ -407,7 +402,7 @@ def _staged_php(plan: ManagedInstallPlan, path: Path) -> Iterator[Path]:
             _unpack_php(checked, candidate, build_prefix)
         if _digest(candidate / "bin/php") != plan.artifact.cli_sha256:
             raise ManagedInstallError("artifact_digest")
-        _check_runtime_libraries(candidate, shared_opcache(build))
+        _check_runtime_libraries(candidate, build.opcache_module)
         yield candidate
 
 
@@ -419,7 +414,7 @@ def review_managed_artifact(plan: ManagedInstallPlan, path: Path) -> None:
 
 def install_managed_php(plan: ManagedInstallPlan, path: Path) -> ManagedPhp:
     """Revalidate the plan and archive, then install and verify an independent runtime."""
-    check = plan_managed_php82() if plan.build.series == "8.2" else plan_managed_php(plan.build.series)
+    check = plan_managed_php(plan.build.series)
     if check != plan:
         raise ManagedInstallError("plan_changed")
     build = plan.build

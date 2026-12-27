@@ -13,7 +13,6 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .managed_install import ManagedInstallError, ManagedInstallPlan, _copy_verified
 
 
-RELEASE_TAG = "sys-apps-v2.26.18-rc.29"
 _RELEASE_ROOT = "https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/releases/download"
 _DOWNLOAD_HOSTS = frozenset({"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"})
 
@@ -39,7 +38,7 @@ def download_managed_release(plan: ManagedInstallPlan) -> Iterator[Path]:
     """Stage verified bytes privately, removing them on cancellation or failure."""
     name = release_asset_name(plan)
     artifact = plan.artifact
-    request = Request(f"{_RELEASE_ROOT}/{RELEASE_TAG}/{name}", headers={"Accept": "application/octet-stream"})
+    request = Request(f"{_RELEASE_ROOT}/{plan.release_tag}/{name}", headers={"Accept": "application/octet-stream"})
     with tempfile.TemporaryDirectory(prefix="phpsys-release-") as directory:
         path = Path(directory) / name
         try:

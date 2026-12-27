@@ -185,7 +185,7 @@ class ManagedChangeTests(unittest.TestCase):
         def recheck(*args: object) -> Iterator[tuple[object, Path, Mock]]:
             yield replace(self.change, pid=999), self.stage, self.service
 
-        with patch.object(self.update, "target_php82", return_value=self.plan), \
+        with patch.object(self.update, "target_managed", return_value=self.plan), \
                 patch.object(self.update, "_review", recheck), \
                 self.assertRaisesRegex(self.update.ManagedInstallError, "plan_changed"):
             self.update.apply_change(self.change)

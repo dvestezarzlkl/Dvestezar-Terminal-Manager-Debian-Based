@@ -16,7 +16,7 @@ from libs.JBLibs.systemdService import c_service
 
 from .fpm_service import validate_fpm_config
 from .managed_install import (
-    ManagedInstallError, RuntimeProfile, _check_cli, _MASKED_RUNTIME_ENV, shared_opcache,
+    ManagedInstallError, RuntimeProfile, _check_cli, _MASKED_RUNTIME_ENV,
 )
 
 
@@ -100,12 +100,12 @@ def check_candidate(plan: RuntimeProfile, runtime: Path) -> None:
     config = plan.build.prefix / "etc"
     binary = runtime / "sbin/php-fpm"
     _check_fpm_version(plan, binary)
-    with tempfile.TemporaryDirectory(prefix="php82-", dir="/run") as tmp:
+    with tempfile.TemporaryDirectory(prefix="phpsys-check-", dir="/run") as tmp:
         root = Path(tmp)
         ini = root / "php.ini"
         # Test OPcache even when the administrator has disabled it in the active ini.
         raw = (config / "php.ini").read_bytes()
-        if (opcache := shared_opcache(plan.build)) is not None:
+        if (opcache := plan.build.opcache_module) is not None:
             raw = raw.replace(os.fsencode(plan.build.prefix / opcache), os.fsencode(runtime / opcache))
             if not re.search(rb"(?im)^\s*zend_extension\s*=[^\n;]*opcache", raw):
                 raw += b'\nzend_extension="' + os.fsencode(runtime / opcache) + b'"\n'

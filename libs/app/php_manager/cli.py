@@ -19,12 +19,13 @@ from .discovery import as_json, discover_php
 from .extension_templates import EXTENSIONS, preview_template
 from .installation_usage import read_installation_usage, usage_inventory
 from .ispconfig_export import ISPConfigExportBlocked, export_installation, render_export_yaml, select_installation
+from .managed_install import MANAGED_SERIES, ManagedInstallError
 from .planning import DependencyPlanError, build_dependency_plan
 from .profiles import SERIES, PhpProfile, load_profile, make_profile, render_profile, source_profile
 from .template import TemplateValidationError, default_template_path, load_template
 
 
-_TARGETS = ("managed", "migrated")
+_TARGETS = ("managed", "migrated", *(f"m{series}" for series in MANAGED_SERIES))
 
 
 def _render_structured(value: object, *, as_yaml: bool) -> str:
@@ -154,9 +155,9 @@ def _parser() -> argparse.ArgumentParser:
     actions.add_argument("--export", metavar="INSTALLATION", help="ISPConfig fields, e.g. m8.2 or apt:8.2")
     actions.add_argument("--export-profile", metavar="PHP_VERSION", help="export the declared module/build profile")
     actions.add_argument("--import-profile", type=Path, metavar="YAML", help="validate a profile and preview its additions")
-    actions.add_argument("--verify", choices=_TARGETS, help="verify the selected managed PHP 8.2 runtime")
-    actions.add_argument("--update", choices=_TARGETS, help="review a verified archive for the selected PHP 8.2 runtime")
-    actions.add_argument("--rollback", choices=_TARGETS, help="review the selected PHP 8.2 runtime's previous build")
+    actions.add_argument("--verify", choices=_TARGETS, help="verify the selected PHP runtime, e.g. m8.5")
+    actions.add_argument("--update", choices=_TARGETS, help="review a verified archive for the selected PHP runtime")
+    actions.add_argument("--rollback", choices=_TARGETS, help="review the selected PHP runtime's previous build")
     parser.add_argument("-l", "--profile-output", type=Path, metavar="YAML", help="write the profile to a new YAML file")
     parser.add_argument("--source-build", metavar="PHP_VERSION", help="export a specific pinned source build")
     parser.add_argument("--name", help="name of the exported profile")
@@ -179,11 +180,14 @@ def _lifecycle(options: argparse.Namespace, operation: str, target: str) -> int:
         return 2
 
     from .cli_lifecycle import Operation, Target, run
-    from .managed_install import ManagedInstallError
+    series = "8.2"
+    runtime = target
+    if target[1:] in MANAGED_SERIES:
+        series, runtime = target[1:], "managed"
 
     try:
-        result = run(Operation(operation), Target(target), archive=options.artifact,
-                     endpoint=options.web.strip(), apply=options.apply)
+        result = run(Operation(operation), Target(runtime), archive=options.artifact,
+                     endpoint=options.web.strip(), apply=options.apply, series=series)
     except (ManagedInstallError, ManagedFsError, OSError, ValueError, subprocess.SubprocessError,
             tarfile.TarError, zipfile.BadZipFile) as error:
         code = str(error) if isinstance(error, ManagedInstallError) else type(error).__name__

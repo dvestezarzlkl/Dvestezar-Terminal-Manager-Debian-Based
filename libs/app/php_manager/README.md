@@ -183,26 +183,35 @@ The configured usage counts describe inventory, not live traffic.
 
 ## Pinned PHP source builds
 
-The prerelease workflow builds PHP 8.2.36 and 8.2.37 with APCu 5.1.28 and PHP 8.6.1
-with APCu 5.2.0 for Ubuntu 20.04 and Ubuntu 24.04 x86-64. Source pins and
-supported extensions are in `build_profiles.tsv`. PHP 8.2.36 is the
-upgrade test baseline. Only the newest pinned patch of each series is
-offered in the new-build picker. All 8.2 binaries use the original
-`/opt/phpsys/php-8.2.37` prefix, including the default ini and extension
-paths. Other series use `/opt/phpsys/php-<version>`. CI verifies CLI and
-FPM versions, APCu and the FPM configuration. Run
-`bash libs/app/php_manager/build_php82.sh OUTPUT_DIRECTORY 8.6.1` as an
+The build workflow reads the source hashes, module profile, stable slot path
+and OPcache capability from `build_profiles.tsv`. PHP 8.2 through 8.6 are built
+for Ubuntu 20.04 and Ubuntu 24.04 x86-64. The newest source patch of each
+series is offered by the build planner. The install picker reads
+`published_builds.json` for the one published patch, exact release asset,
+hashes and compatible platforms in each series.
+
+Each managed series has one stable directory. New installations from 8.3
+through 8.5 use `/opt/phpsys/php-<major.minor>`. The existing 8.2 and 8.6
+directories, service names and ISPConfig paths are preserved. PHP 8.2
+through 8.4 load the pinned shared OPcache module. PHP 8.5 and 8.6 have
+OPcache built in and use their normal INI settings. The builds share the
+same extension profile, including APCu.
+
+CI checks the CLI and FPM versions and modules, FPM configuration and an
+actual private FastCGI request that writes and reads APCu. To run the same
+source recipe, use
+`bash libs/app/php_manager/build_php82.sh OUTPUT_DIRECTORY 8.5.14` as an
 unprivileged user on a matching build host with the workflow dependencies.
 
-### Managed PHP 8.2 updates and rollback
+### Standalone managed PHP updates and rollback
 
-Use **PHP Manager → m8.2 → u**. Each row shows the PHP version and
+Open a managed row, for example **PHP Manager → m8.5 → u**. Each row shows the PHP version and
 the first 12 characters of the CLI SHA-256. For example, an installed
 8.2.36 can move to the pinned 8.2.37. Different builds of the same patch
 are also supported. The backend checks full hashes for CLI, FPM and
 the entire runtime tree.
 
-1. Choose **u** for an update using the matching archive linked below.
+1. Choose **u** and download the pinned release build or select its verified local archive.
    The updater rejects older archives. **r** selects the previous verified
    build without an archive, including a previous patch release.
 2. Enter a local HTTP probe as `example.test/health.php` or press Enter for
@@ -383,8 +392,8 @@ an incomplete restore. No package removal or repository changes are made.
 ### Add parallel managed PHP
 
 1. Open **PHP Manager → a · Add managed PHP**. Select the compatible
-   PHP 8.2.37 or 8.6.1 CLI/FPM build. Both are published for Ubuntu 20.04
-   and 24.04 x86-64.
+   CLI/FPM build for PHP 8.2.37, 8.3.38, 8.4.29, 8.5.14 or 8.6.1. The published
+   builds cover Ubuntu 20.04 and 24.04 x86-64.
 2. Keep the published module profile or preview a synchronized extension
    template against it. A template with unsupported modules cannot be applied
    to the prebuilt binary. **Source build draft** shows the inputs needed to
@@ -401,6 +410,9 @@ an incomplete restore. No package removal or repository changes are made.
 The managed row's **Updates** menu uses the same published source for
 standalone updates. It keeps stable ISPConfig paths and the verified module
 profile. The saved previous build can be restored without downloading it.
+The CLI uses the same lifecycle with an exact slot such as
+`php_mng.py --verify m8.5`, `--update m8.5 --artifact FILE` or
+`--rollback m8.5`. The legacy selector `managed` still selects PHP 8.2.
 
 ### ISPConfig Additional PHP Versions
 

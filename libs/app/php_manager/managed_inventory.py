@@ -8,14 +8,13 @@ from pathlib import Path
 import re
 import stat
 
+from .source_builds import source_build_profiles
+
 
 _RECORDS = Path("/etc/jb_sys_apps/php-builds")
 _PREFIX_ROOT = Path("/opt/phpsys")
 _UNIT_PREFIX = "phpsys"
-# The first 8.2 installation fixed this path in systemd, ISPConfig and php-config.
-# The active patch version comes from the verified receipt, never the directory.
-PHP82_PREFIX = "php-8.2.37"
-PHP86_PREFIX = "php-8.6.1"
+_SLOT_PROFILES = {profile.series: profile for profile in source_build_profiles()}
 _VERSION = re.compile(r"[1-9][0-9]?\.[0-9]{1,2}\.[0-9]{1,3}")
 _SHA = re.compile(r"[0-9a-f]{64}")
 RUNTIME_DIRS = ("bin", "sbin", "lib", "include", "php")
@@ -30,6 +29,7 @@ class ManagedPhp:
     series: str
     unit: str
     socket: Path
+    opcache_module: Path | None = None
 
     @property
     def receipt(self) -> Path:
@@ -59,9 +59,11 @@ def managed_php(version: str) -> ManagedPhp:
         raise ValueError("Invalid managed PHP version")
     series = version.rsplit(".", 1)[0]
     name = f"{_UNIT_PREFIX}-php{series.replace('.', '')}"
-    directory = {"8.2": PHP82_PREFIX, "8.6": PHP86_PREFIX}.get(series, f"php-{version}")
+    slot = _SLOT_PROFILES.get(series)
+    directory = slot.prefix_name if slot else f"php-{version}"
+    opcache = Path(slot.opcache_module) if slot and slot.opcache_module else None
     return ManagedPhp(version, _PREFIX_ROOT / directory, series,
-                      f"{name}-fpm.service", Path("/run") / name / "www.sock")
+                      f"{name}-fpm.service", Path("/run") / name / "www.sock", opcache)
 
 
 def _protected(path: Path, mode: int) -> bool:

@@ -16,12 +16,27 @@ class ParallelPHPTests(TestCase):
         focal = {"os_id": "ubuntu", "version_id": "20.04", "arch": "x86_64"}
         noble = {**focal, "version_id": "24.04"}
         plans = [compatible_managed(platform, series)
-                 for platform in (focal, noble) for series in ("8.2", "8.6")]
-        self.assertEqual(len({managed_download.release_asset_name(plan) for plan in plans}), 4)
-        self.assertEqual(len({plan.artifact.sha256 for plan in plans}), 4)
-        self.assertEqual({plan.build.version for plan in plans}, {"8.2.37", "8.6.1"})
+                 for platform in (focal, noble) for series in ("8.2", "8.3", "8.4", "8.5", "8.6")]
+        self.assertEqual(len({managed_download.release_asset_name(plan) for plan in plans}), 10)
+        self.assertEqual(len({plan.artifact.sha256 for plan in plans}), 10)
+        self.assertEqual({plan.build.version for plan in plans}, {"8.2.37", "8.3.38", "8.4.29", "8.5.14", "8.6.1"})
+        self.assertEqual(len({plan.build.prefix for plan in plans}), 5)
         with self.assertRaisesRegex(ManagedInstallError, "platform"):
             compatible_managed({**focal, "arch": "aarch64"}, "8.2")
+
+    def test_slot_layout_and_opcache_are_stable_across_patches(self) -> None:
+        from libs.app.php_manager.managed_inventory import managed_php
+
+        for older, current in (("8.2.36", "8.2.37"), ("8.5.13", "8.5.14")):
+            with self.subTest(series=current):
+                new = managed_php(current)
+                self.assertEqual(managed_php(older), replace(new, version=older))
+        self.assertEqual(managed_php("8.2.37").prefix.name, "php-8.2.37")
+        self.assertEqual(managed_php("8.6.1").prefix.name, "php-8.6.1")
+        self.assertEqual(managed_php("8.3.38").prefix.name, "php-8.3")
+        self.assertEqual(managed_php("8.4.29").opcache_module.name, "opcache.so")
+        self.assertIsNone(managed_php("8.5.14").opcache_module)
+        self.assertIsNone(managed_php("8.6.1").opcache_module)
 
     def test_fetch_checks_bytes_and_removes_private_staging(self) -> None:
         plan = compatible_managed({"os_id": "ubuntu", "version_id": "20.04", "arch": "x86_64"}, "8.2")
@@ -32,6 +47,7 @@ class ParallelPHPTests(TestCase):
             with managed_download.download_managed_release(plan) as path:
                 self.assertEqual(path.read_bytes(), payload)
             self.assertFalse(path.exists())
+            self.assertIn(f"/{plan.release_tag}/", build_opener.return_value.open.call_args.args[0].full_url)
             build_opener.return_value.open.return_value = BytesIO(b"X" * len(payload))
             with self.assertRaises(ManagedInstallError), managed_download.download_managed_release(plan):
                 self.fail("Changed bytes must not reach the caller")

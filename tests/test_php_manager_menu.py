@@ -44,7 +44,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.13.1")
+        self.assertEqual(php_menu.menu._VERSION_, "0.14.0")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -116,20 +116,22 @@ class PHPManagerMenuTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
     def test_first_managed_php_action_confirms_before_install_and_refreshes(self):
         from libs.app.menus.app_45_php_manager import menu as pm
-        from libs.app.php_manager.managed_inventory import managed_php
-        from libs.app.php_manager.managed_install import ManagedInstallError, ManagedInstallPlan, _ARTIFACTS
-        from libs.app.php_manager.source_builds import source_build_profiles
+        from libs.app.php_manager.managed_install import ManagedInstallError, compatible_php82
 
         instance = pm.menu()
         instance.onEnterMenu()
         instance._refresh_requested = False
-        plan = ManagedInstallPlan(managed_php("8.2.37"), _ARTIFACTS["24.04"], source_build_profiles()[0])
+        plan = compatible_php82(dict(os_id="ubuntu", version_id="24.04", arch="x86_64"))
         path = Path("/var/tmp/php-8.2.37-cli-fpm.tar.gz")
         plan_choice = SimpleNamespace(item=SimpleNamespace(data=plan))
         file_choice = SimpleNamespace(item=SimpleNamespace(data="file"))
         choices = [None, plan_choice, file_choice, plan_choice, file_choice, plan_choice, file_choice]
-        with patch.object(pm, "plan_managed_php82", return_value=plan), \
-                patch.object(pm, "plan_managed_php", side_effect=ManagedInstallError("occupied")), \
+        def installation_plan(series: str):
+            if series != plan.build.series:
+                raise ManagedInstallError("occupied")
+            return plan
+
+        with patch.object(pm, "plan_managed_php", side_effect=installation_plan), \
                 patch.object(pm, "select", side_effect=choices), \
                 patch.object(pm, "load_catalog", return_value=SimpleNamespace(templates=())), \
                 patch.object(pm, "get_input", side_effect=["", str(path), ""]), \
@@ -164,7 +166,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.php_manager.source_builds import source_build_profiles
 
         platform = dict(os_id="ubuntu", version_id="24.04", arch="x86_64")
-        plan = pm.compatible_php82(platform)
+        plan = pm.compatible_managed(platform, "8.2")
         old = pm.BuildIdentity(managed_php("8.2.36"), "f" * 64)
         new = pm.BuildIdentity(plan.build, plan.artifact.cli_sha256)
         self.assertNotIn(old.build.version, [p.version for p in source_build_profiles()])
@@ -174,7 +176,7 @@ class PHPManagerMenuTests(unittest.TestCase):
             view = InstallationView("8.2", (ref.build.version,), [], [], [], managed=True)
             return InstallationUsage(view, "confirmed-absent", RegistrationMatch("not_registered"), 0)
 
-        with patch.object(pm, "target_php82", return_value=plan), \
+        with patch.object(pm, "target_managed", return_value=plan), \
                 patch.object(pm, "detect_platform", return_value=platform), \
                 patch.object(pm, "build_labels", return_value=(old, None)) as labels:
             updates = pm._UpdatesMenu(lambda: None)
@@ -192,6 +194,8 @@ class PHPManagerMenuTests(unittest.TestCase):
             self.assertEqual(set(actions), {"c", "r"})
             self.assertEqual(actions["r"].atRight, old.label)
             self.assertEqual(pm._cached_update(updates.usage).status, pm.TXT_PHP_TABLE_CURRENT)
+            labels.return_value = (None, None)
+            self.assertEqual(pm._cached_update(updates.usage).status, pm.TXT_PHP_NOT_VERIFIED)
 
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
     def test_root_table_separates_apt_and_managed_and_shows_repository_candidate(self):
@@ -215,8 +219,11 @@ class PHPManagerMenuTests(unittest.TestCase):
         )
         snapshot = AptSeries("8.2", {"php8.2-fpm": "8.2.30-1"}, {"php8.2-fpm": "1:8.2.36-1"},
                              frozenset({"php8.2-fpm"}))
+        plan = pm.compatible_managed(dict(os_id="ubuntu", version_id="24.04", arch="x86_64"), "8.2")
+        current = pm.BuildIdentity(plan.build, plan.artifact.cli_sha256)
         with patch.object(pm, "discover_php", return_value={}), \
                 patch.object(pm, "read_installation_usage", return_value=usages), \
+                patch.object(pm, "build_labels", return_value=(current, None)), \
                 patch.object(pm, "read_apt_series_batch", return_value={"8.2": snapshot}), \
                 patch.object(pm, "detect_platform", return_value={
                     "os_id": "ubuntu", "version_id": "24.04", "arch": "x86_64",

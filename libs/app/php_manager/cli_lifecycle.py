@@ -9,7 +9,7 @@ from . import apt_retirement, apt_update, managed_update
 from .apt_runtime import CURRENT, Runtime
 from .apt_transition import UNIT
 from .managed_health import WebProbe
-from .managed_install import ManagedInstallError, target_php82
+from .managed_install import ManagedInstallError, target_managed
 from .managed_revisions import Revision
 
 
@@ -74,13 +74,13 @@ def _migrated(
 
 
 def _managed(
-    operation: Operation, archive: Path | None, probe: WebProbe | None, apply: bool,
+    operation: Operation, archive: Path | None, probe: WebProbe | None, apply: bool, series: str,
 ) -> dict[str, object]:
     change = None
     if operation is Operation.VERIFY:
-        active = managed_update.review_active(target_php82(), probe)
+        active = managed_update.review_active(target_managed(series), probe)
     else:
-        change = managed_update.review_change(archive, probe)
+        change = managed_update.review_change(archive, probe, series=series)
         active = change
     result: dict[str, object] = {
         "current": _managed_build(active.origin),
@@ -100,7 +100,7 @@ def _managed(
 
 def run(
     operation: Operation, target: Target, *,
-    archive: Path | None = None, endpoint: str = "", apply: bool = False,
+    archive: Path | None = None, endpoint: str = "", apply: bool = False, series: str = "8.2",
 ) -> dict[str, object]:
     """Run a local review or the same guarded Apply used by the terminal menu."""
     if (operation is Operation.UPDATE) != (archive is not None) or (apply and operation is Operation.VERIFY):
@@ -123,7 +123,7 @@ def run(
                 assert probe is not None
                 result = _migrated(operation, archive, probe, apply)
             else:
-                result = _managed(operation, archive, probe, apply)
+                result = _managed(operation, archive, probe, apply, series)
         if apply:
             # Backends complete the health checks before returning from Apply.
             result["previous"] = result.pop("current")

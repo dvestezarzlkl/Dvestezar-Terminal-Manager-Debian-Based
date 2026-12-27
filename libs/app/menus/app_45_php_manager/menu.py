@@ -39,8 +39,8 @@ from libs.app.php_manager.extension_templates import (
     ExtensionTemplate, TemplateAvailability, load_catalog,
 )
 from libs.app.php_manager.managed_install import (
-    ManagedInstallError, ManagedInstallPlan, install_managed_php, plan_managed_php82, review_managed_artifact,
-    MANAGED_SERIES, compatible_managed, compatible_php82, plan_managed_php, target_managed, target_php82,
+    MANAGED_SERIES, ManagedInstallError, ManagedInstallPlan, compatible_managed, install_managed_php,
+    plan_managed_php, review_managed_artifact, target_managed,
 )
 from libs.app.php_manager.managed_download import download_managed_release
 from libs.app.php_manager.managed_health import WebProbe
@@ -109,35 +109,21 @@ def _cached_update(view: InstallationUsage, snapshot: AptSeries | None = None) -
     if installation.managed:
         version = installation.builds[0]
         platform = detect_platform()
-        target = f"Ubuntu {platform['version_id']} {platform['arch']}"
-        profiles = tuple(p for p in source_build_profiles()
-                         if p.version.rsplit(".", 1)[0] == installation.series
-                         and platform["os_id"] == "ubuntu" and target in p.targets)
-        if not profiles:
+        try:
+            plan = compatible_managed(platform, installation.series)
+        except ManagedInstallError:
             return _UpdateReview(TXT_PHP_TABLE_NO_TARGET, None, (TXT_PHP_NO_MANAGED_CANDIDATE,))
-        latest = max(profiles, key=lambda profile: tuple(map(int, profile.version.split("."))))
-        if installation.series in MANAGED_SERIES:
-            try:
-                plan = compatible_php82(platform) if installation.series == "8.2" else compatible_managed(platform, installation.series)
-                current, _ = build_labels(plan.build)
-                target_build = BuildIdentity(plan.build, plan.artifact.cli_sha256)
-                if current and (current.build.version != version or current.patch > target_build.patch):
-                    return _UpdateReview(TXT_PHP_NOT_VERIFIED, None, (TXT_PHP_NO_MANAGED_CANDIDATE,))
-                if current and current != target_build:
-                    same = version == plan.build.version
-                    return _UpdateReview(
-                        TXT_PHP_SWITCH_AVAILABLE if same else TXT_PHP_TABLE_UPDATE,
-                        target_build.identity[:12] if same else plan.build.version,
-                        (f"PHP {current.label} → {target_build.label}", f"GitHub Actions #{plan.artifact.artifact_id}"),
-                    )
-            except ManagedInstallError:
-                return _UpdateReview(TXT_PHP_NOT_VERIFIED, None, (TXT_PHP_NO_MANAGED_CANDIDATE,))
-        newer = tuple(map(int, latest.version.split("."))) > tuple(map(int, version.split(".")))
+        current, _ = build_labels(plan.build)
+        target = BuildIdentity(plan.build, plan.artifact.cli_sha256)
+        if current is None or current.build.version != version or current.patch > target.patch:
+            return _UpdateReview(TXT_PHP_NOT_VERIFIED, None, (TXT_PHP_NO_MANAGED_CANDIDATE,))
+        if current == target:
+            return _UpdateReview(TXT_PHP_TABLE_CURRENT, None, (TXT_PHP_NO_NEWER_PIN,))
+        same_patch = current.patch == target.patch
         return _UpdateReview(
-            TXT_PHP_TABLE_UPDATE if newer else TXT_PHP_TABLE_CURRENT,
-            latest.version if newer else None,
-            (TXT_PHP_PINNED_SOURCE.format(version=latest.version),
-             TXT_PHP_BUILD_ARTIFACT if newer else TXT_PHP_NO_NEWER_PIN),
+            TXT_PHP_SWITCH_AVAILABLE if same_patch else TXT_PHP_TABLE_UPDATE,
+            target.identity[:12] if same_patch else target.build.version,
+            (f"PHP {current.label} → {target.label}", f"GitHub Actions #{plan.artifact.artifact_id}"),
         )
     if snapshot is None:
         snapshot = read_apt_series(installation.series)
@@ -657,7 +643,7 @@ class _UpdatesMenu(c_menu):
                 self.menu.append(c_menu_item(TXT_PHP_NO_MANAGED_CANDIDATE))
                 return
             try:
-                plan = target_php82() if view.series == "8.2" else target_managed(view.series)
+                plan = target_managed(view.series)
             except ManagedInstallError:
                 self.menu.append(c_menu_item(TXT_PHP_NO_MANAGED_CANDIDATE))
                 return
@@ -744,7 +730,7 @@ class _UpdatesMenu(c_menu):
         if not view.managed or view.series not in MANAGED_SERIES or item.choice not in ("u", "r"):
             return onSelReturn(err=TXT_PHP_NO_MANAGED_CANDIDATE)
         try:
-            plan = target_php82() if view.series == "8.2" else target_managed(view.series)
+            plan = target_managed(view.series)
             if self.current is None or view.builds != (self.current.build.version,):
                 raise ManagedInstallError("plan_changed")
             with (nullcontext(None) if rollback else _managed_archive(plan)) as archive:
@@ -955,7 +941,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.13.1"
+    _VERSION_: str = "0.14.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -1049,7 +1035,7 @@ class menu(c_menu):
             plans = []
             for series in MANAGED_SERIES:
                 try:
-                    plan = plan_managed_php82() if series == "8.2" else plan_managed_php(series)
+                    plan = plan_managed_php(series)
                 except ManagedInstallError:
                     continue
                 plans.append(plan)

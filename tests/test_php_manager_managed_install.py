@@ -25,14 +25,13 @@ class ManagedArtifactTests(unittest.TestCase):
         self.archive = self.root / "build.zip"
         with zipfile.ZipFile(self.archive, "w", zipfile.ZIP_DEFLATED) as bundle:
             bundle.write(self.raw, f"build.abc/{self.raw.name}")
+        plan = installer.compatible_php82(dict(os_id="ubuntu", version_id="24.04", arch="x86_64"))
         artifact = replace(
-            installer._ARTIFACTS["24.04"],
+            plan.artifact,
             size=self.raw.stat().st_size, sha256=hashlib.sha256(self.raw.read_bytes()).hexdigest(),
             zip_size=self.archive.stat().st_size, zip_sha256=hashlib.sha256(self.archive.read_bytes()).hexdigest(),
         )
-        self.plan = installer.ManagedInstallPlan(
-            installer.managed_php("8.2.37"), artifact, installer.source_build_profiles()[0],
-        )
+        self.plan = replace(plan, artifact=artifact)
 
     def test_zip_and_raw_share_one_staged_tar(self) -> None:
         for path in (self.archive, self.raw):

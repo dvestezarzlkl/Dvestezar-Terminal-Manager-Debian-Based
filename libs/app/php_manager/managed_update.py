@@ -19,7 +19,7 @@ from .installation_usage import read_installation_usage
 from .managed_health import WebProbe, check_candidate, check_running
 from .managed_install import (
     ManagedInstallError, ManagedInstallPlan, _check_cli, _check_runtime_libraries,
-    _receipt, _staged_php, shared_opcache, target_managed, target_php82,
+    _receipt, _staged_php, target_managed,
 )
 from .managed_inventory import ManagedPhp, _digest, read_managed_builds, runtime_root
 from .managed_revisions import (
@@ -80,7 +80,7 @@ def _candidate(plan: ManagedInstallPlan, archive: Path | None,
     build = plan.build
     if archive is None:
         root, target = previous_revision(build, receipt)
-        _check_runtime_libraries(root, shared_opcache(target.build))
+        _check_runtime_libraries(root, target.build.opcache_module)
         yield root, target
     else:
         with _staged_php(plan, archive) as root:
@@ -123,7 +123,7 @@ def review_active(plan: ManagedInstallPlan, probe: WebProbe | None) -> ActiveRun
 def _review(
     archive: Path | None, probe: WebProbe | None, series: str = "8.2",
 ) -> Iterator[tuple[Change, Path, c_service]]:
-    plan = target_php82() if series == "8.2" else target_managed(series)
+    plan = target_managed(series)
     live = review_active(plan, probe)
     with _candidate(plan, archive, live.receipt.data) as (candidate, target):
         if target.identity == live.origin.identity:
@@ -201,7 +201,7 @@ def apply_change(reviewed: Change) -> None:
     import fcntl
 
     series = reviewed.plan.build.series
-    plan = target_php82() if series == "8.2" else target_managed(series)
+    plan = target_managed(series)
     if plan != reviewed.plan:
         raise ManagedInstallError("plan_changed")
     fd = os.open(plan.build.receipt.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)

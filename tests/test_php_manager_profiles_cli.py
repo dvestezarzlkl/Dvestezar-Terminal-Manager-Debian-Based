@@ -170,6 +170,14 @@ class LifecycleTest(unittest.TestCase):
         self.assertIsNone(review.call_args.args[0])
         apply.assert_not_called()
 
+    def test_exact_managed_selector_reuses_lifecycle_for_php_85(self) -> None:
+        with patch.object(cli_lifecycle, "_managed", return_value={"status": "verified"}) as backend:
+            rc, result = self.invoke("--verify", "m8.5")
+        self.assertEqual(rc, 0)
+        self.assertEqual(result["target"], "managed")
+        self.assertEqual(backend.call_args.args[-1], "8.5")
+        self.assertEqual(backend.call_args.args[2].host, "example.test")
+
     def test_busy_process_blocks_apply_before_candidate_review(self) -> None:
         with (patch.object(cli_lifecycle, "try_acquire_interactive_lock", return_value=(None, None)),
               patch.object(cli_lifecycle.apt_update, "review_build_switch") as review):
