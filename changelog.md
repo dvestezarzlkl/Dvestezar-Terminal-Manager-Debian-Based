@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.18-rc.31
+
+- PHP Manager 0.14.0 přidává vlastní PHP 8.3.38, 8.4.29 a 8.5.14 pro Ubuntu 20.04 a 24.04 x86-64. Instalace, CLI/FPM, aktualizace, návrat a ISPConfig používají jeden slot podle řady. Cesty existujících instalací 8.2 a 8.6 zůstávají platné.
+- Katalog vybírá přesný kompatibilní vydaný artefakt podle řady a platformy. Build profil určuje načtení OPcache. PHP 8.2–8.4 používá sdílený modul a od 8.5 je OPcache vestavěný. CI ověřuje APCu i skutečným FastCGI požadavkem.
+- Ověření, aktualizace a návrat v CLI přijímají přesnou vlastní řadu, například `php_mng.py --verify m8.5`.
+
 ## v2.26.18-rc.30
 
 - PHP Manager 0.13.1 přebírá řadu vlastního PHP z ověřené instalace i pro její FPM pooly. Export ISPConfig tím funguje už pro čerstvě přidané PHP. Instalace i aktualizace používají stejné ověřené artefakty RC.29.
