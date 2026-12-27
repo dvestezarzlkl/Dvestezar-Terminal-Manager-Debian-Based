@@ -36,6 +36,28 @@ class ParallelPHPTests(TestCase):
             with self.assertRaises(ManagedInstallError), managed_download.download_managed_release(plan):
                 self.fail("Changed bytes must not reach the caller")
 
+    def test_new_managed_pool_is_exported_before_panel_registration(self) -> None:
+        from libs.app.php_manager.installation_usage import InstallationUsage, _managed_view
+        from libs.app.php_manager.ispconfig_export import export_installation
+        from libs.app.php_manager.ispconfig_registration import RegistrationMatch
+        from libs.app.php_manager.managed_inventory import managed_php
+
+        build = managed_php("8.6.1")
+        pool = {
+            "name": "www", "config": str(build.prefix / "etc/php-fpm.d/www.conf"),
+            "php_version": None,
+            "listen": {"state": "observed", "kind": "unix_socket", "path": str(build.socket)},
+        }
+        with patch("libs.app.php_manager.installation_usage.observe_fpm_service",
+                   return_value={"active_state": "active"}):
+            view = _managed_view(build, [pool])
+        self.assertIsNone(pool["php_version"])
+        usage = InstallationUsage(view, "confirmed-present", RegistrationMatch("not_registered"), None)
+        with patch("libs.app.php_manager.ispconfig_form._panel", return_value=(None, (), None)):
+            exported = export_installation(usage)
+        self.assertEqual(exported["pools"][0]["listen"]["path"], str(build.socket))
+        self.assertIsNone(exported["ispconfig_registration"]["identity"]["server_php_id"])
+
     def test_api_readback_is_scoped_to_exact_server_and_registration(self) -> None:
         fields = RegistrationFields(
             "Parallel PHP", "y", 1, 0, 100, None, None, "phpsys-php82-fpm.service",

@@ -116,7 +116,7 @@ def _managed_view(build: ManagedPhp, pools: list[dict[str, Any]]) -> Installatio
           "state": unit.get("active_state", "unknown"), "managed": True,
           "path": f"/etc/systemd/system/{build.unit}", "systemd_observation": unit,
           "state_source": "systemd_show" if unit else "systemd_probe_unavailable"}],
-        [pool for pool in pools if _under(pool, build.prefix / "etc/php-fpm.d")],
+        [{**pool, "php_version": build.series} for pool in pools if _under(pool, build.prefix / "etc/php-fpm.d")],
         managed=True,
     )
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.18-rc.30
+
+- PHP Manager 0.13.1 přebírá řadu vlastního PHP z ověřené instalace i pro její FPM pooly. Export ISPConfig tím funguje už pro čerstvě přidané PHP. Instalace i aktualizace používají stejné ověřené artefakty RC.29.
+
 ## v2.26.18-rc.29
 
 - PHP Manager selects a compatible, pinned PHP 8.2.37 or 8.6.1 artifact for Ubuntu 20.04 and 24.04 x86-64. The development release carries the original verified CLI/FPM builds.
