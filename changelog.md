@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.18-rc.29
+
+- PHP Manager selects a compatible, pinned PHP 8.2.37 or 8.6.1 artifact for Ubuntu 20.04 and 24.04 x86-64. The development release carries the original verified CLI/FPM builds.
+- Parallel managed installations use separate CLI and FPM endpoints. Install and update can fetch the release asset from the menu, with a verified local archive as a fallback.
+- The ISPConfig form and export describe the exact selected installation, server, client, priority, SAPI paths and registration. The optional JSON API connection can compare global FPM registrations.
+
 ## v2.26.18-rc.28
 
 - PHP Manager 0.12.0 umí vyexportovat výběr rozšíření i připnutý source build do verzovaného YAML profilu. Import do návrhu ukazuje dostupné volby před potvrzením. Katalog Hubu a runtime používají dosavadní samostatné formáty (#3553).
