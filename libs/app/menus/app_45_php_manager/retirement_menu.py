@@ -13,9 +13,11 @@ from libs.JBLibs.term import cls, print_processing_status
 from libs.app.php_manager.apt_archive import ARCHIVES, REPACK
 from libs.app.php_manager.apt_retirement import SERVICE, apply_retirement, retired, review_retirement
 from libs.app.php_manager.apt_sources import PhpSource, SourceState, apply_source, php_sources, review_source
+from libs.app.php_manager.apt_runtime import transition_plan
 from libs.app.php_manager.apt_transition import CLI, UNIT, transition_present
+from libs.app.php_manager.apt_update import apply_build_switch, migration_builds, review_build_switch
 from libs.app.php_manager.managed_health import WebProbe
-from libs.app.php_manager.managed_install import ManagedInstallError
+from libs.app.php_manager.managed_install import ManagedInstallError, ManagedInstallPlan
 from libs.app.runtime_lock import runtime_operation
 from .lng.default import *
 
@@ -46,9 +48,12 @@ class RetirementMenu(c_menu):
 
     ESC_is_quit = True
 
-    def __init__(self, changed: Callable[[], None]) -> None:
+    def __init__(
+        self, changed: Callable[[], None], choose_archive: Callable[[ManagedInstallPlan], Path | None],
+    ) -> None:
         super().__init__()
         self.changed = changed
+        self.choose_archive = choose_archive
 
     def onShowMenu(self) -> None:
         active, detached = transition_present(), retired()
@@ -57,6 +62,8 @@ class RetirementMenu(c_menu):
         if detached or active:
             self.title.append(("FPM", SERVICE if detached else UNIT))
             self.title.append(("CLI", str(CLI)))
+            self._show_build_actions()
+            self.menu.append(None)
             if detached:
                 self.menu.append(c_menu_item(TXT_PHP_RESTORE, "b", self._apply))
             elif not REPACK.exists():
@@ -69,8 +76,68 @@ class RetirementMenu(c_menu):
                 self.menu.append(c_menu_item(label, f"s{index}", self._apply, data=source,
                                              atRight=f"{source.path.name} · {source.suite}"))
 
+    def _show_build_actions(self) -> None:
+        try:
+            current, previous = migration_builds()
+        except (ManagedInstallError, ManagedFsError, OSError, ValueError):
+            self.menu.append(c_menu_item(TXT_PHP_INSTALL_ERRORS["receipt_check"]))
+            return
+        self.title.append((TXT_PHP_SWITCH_CURRENT, current.label))
+        try:
+            plan = transition_plan()
+        except ManagedInstallError:
+            self.menu.append(c_menu_item(TXT_PHP_NO_MANAGED_CANDIDATE))
+        else:
+            if current.artifact == plan.artifact.sha256:
+                self.menu.append(c_menu_item(TXT_PHP_SWITCH_ERRORS["same_build"]))
+            else:
+                self.menu.append(c_menu_item(
+                    TXT_PHP_SWITCH_UPDATE, "u", self._apply,
+                    atRight=f"{plan.build.version} · CI #{plan.artifact.artifact_id}",
+                ))
+        if previous is not None:
+            self.menu.append(c_menu_item(TXT_PHP_APT_BUILD_RETURN, "r", self._apply, atRight=previous.label))
+
+    def _change_build(self, choice: str) -> onSelReturn:
+        archive = None
+        if choice == "u":
+            archive = self.choose_archive(transition_plan())
+            if archive is None:
+                return onSelReturn()
+        probe = apt_probe()
+        if probe is None:
+            return onSelReturn()
+        print_processing_status(TXT_PHP_SWITCH_REVIEW)
+        with runtime_operation("php_review_migrated_build"):
+            change = review_build_switch(archive, probe)
+        origin, target = change.origin, change.target
+        sites = None if origin.backup else origin.baseline.websites
+        cls()
+        print("\n".join((
+            TXT_PHP_SWITCH_UPDATE if archive is not None else TXT_PHP_APT_BUILD_RETURN,
+            f"PHP {origin.managed.version} · {origin.build.name[:12]} → {target.label}",
+            f"FPM  {SERVICE if origin.backup else UNIT}  |  PID {origin.pid}",
+            f"FPM  {', '.join(origin.baseline.sockets)}",
+            f"CLI  {CLI}",
+            f"{TXT_PHP_EXTENSIONS}  CLI {len(origin.managed.cli)} → {len(target.runtime.cli)}"
+            f"  |  FPM {len(origin.managed.fpm)} → {len(target.runtime.fpm)}",
+            f"{TXT_PHP_SAPI_ISPCONFIG_WEBS}  {TXT_PHP_NOT_VERIFIED if sites is None else ', '.join(sites) or '0'}",
+            f"HTTP  {probe.host}{probe.path}",
+            TXT_PHP_SWITCH_SCOPE,
+        )), flush=True)
+        if not confirm(TXT_PHP_SWITCH_CONFIRM, processingText=TXT_PHP_SWITCH_PROGRESS):
+            return onSelReturn()
+        with runtime_operation("php_apply_migrated_build"):
+            try:
+                apply_build_switch(change)
+            finally:
+                self.changed()
+        return onSelReturn(ok=TXT_PHP_SWITCH_OK.format(build=target.label))
+
     def _apply(self, item: c_menu_item) -> onSelReturn:
         try:
+            if item.choice in ("u", "r"):
+                return self._change_build(item.choice)
             if item.choice == "i" and transition_present() and not retired() and not REPACK.exists():
                 if not confirm(TXT_PHP_REPACK_CONFIRM):
                     return onSelReturn()

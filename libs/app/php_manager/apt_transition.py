@@ -28,7 +28,7 @@ from .installation_usage import read_installation_usage
 from .managed_health import WebProbe, _wait_socket
 from .managed_install import ManagedInstallError, _staged_php
 from .managed_inventory import _digest, _protected
-from .managed_revisions import fingerprint, publish_link
+from .managed_revisions import _sync, fingerprint, publish_link
 
 UNIT = "php8.2-fpm.service"
 DROPIN = Path("/etc/systemd/system") / (UNIT + ".d") / "80-sysapps-php82.conf"
@@ -56,6 +56,13 @@ def _tree(path: Path) -> str:
     return fingerprint(path, tuple(sorted(entry.name for entry in path.iterdir())))
 
 
+def _checked_build(path: Path) -> Path:
+    if (path.parent != BUILDS or not re.fullmatch(r"[0-9a-f]{64}", path.name)
+            or _tree(path) != path.name):
+        raise ManagedInstallError("receipt_check")
+    return path
+
+
 def _pointer() -> Path | None:
     if os.path.lexists(ROOT) and not _protected(ROOT, stat.S_IFDIR):
         raise ManagedInstallError("unsafe_directory")
@@ -68,9 +75,8 @@ def _pointer() -> Path | None:
         link = path / "bin/php"
         if not _protected(link.parent, stat.S_IFDIR) or link.readlink() != APT_CLI:
             raise ManagedInstallError("apt_config")
-    elif (path.parent != BUILDS or not re.fullmatch("[0-9a-f]{64}", path.name)
-          or _tree(path) != path.name):
-        raise ManagedInstallError("receipt_check")
+    else:
+        _checked_build(path)
     return path
 
 
@@ -81,16 +87,20 @@ def active_transition() -> Path:
     return path
 
 
-def _check_override(active: bool) -> None:
-    """Do not take over a custom service, an existing override or a pending reload."""
-    expected = str(DROPIN) if active else ""
+def _check_service_configuration(unit: str, dropin: Path | None = None) -> None:
+    """Reject extra drop-ins and pending daemon reloads before changing FPM."""
+    expected = str(dropin) if dropin is not None else ""
     for key, value in (("DropInPaths", expected), ("NeedDaemonReload", "no")):
         result = subprocess.run(
-            ["/usr/bin/systemctl", "show", UNIT, "-p", key, "--value"],
+            ["/usr/bin/systemctl", "show", unit, "-p", key, "--value"],
             capture_output=True, check=False, timeout=8, text=True,
         )
         if result.returncode or result.stdout.strip() != value:
             raise ManagedInstallError("apt_override")
+
+
+def _check_override(active: bool) -> None:
+    _check_service_configuration(UNIT, DROPIN if active else None)
     if os.path.lexists(DROPIN.parent):
         if not _protected(DROPIN.parent, stat.S_IFDIR) or set(DROPIN.parent.glob("*.conf")) != (
                 {DROPIN} if active else set()):
@@ -107,6 +117,20 @@ class Baseline:
     apache: int | None
     enabled: bool
     registration: int | None
+
+
+@dataclass(frozen=True)
+class MigratedBuild:
+    """One immutable runtime with the original APT baseline for a full return."""
+
+    path: Path
+    baseline: Baseline
+    runtime: Runtime
+    artifact: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.runtime.version} · {self.path.name[:12]}"
 
 
 @dataclass(frozen=True)
@@ -196,24 +220,44 @@ def _manifest(source: Baseline, target: Runtime, *, artifact: str | None = None)
     }, sort_keys=True, indent=2).encode()
 
 
-def _verify_saved_manifest(build: Path, source: Baseline, target: Runtime) -> None:
-    """Validate schema-1 records without consulting the next release's pins.
-
-    The pointer has verified the complete immutable build fingerprint. Only
-    its recorded artifact hash is retained; every baseline and runtime field
-    must still match freshly observed data, including the exact serialization.
-    """
+def _load_manifest(build: Path) -> tuple[bytes, dict[str, object], str]:
     saved = snapshot_managed_path(build / "transition.json").data
     try:
         record = json.loads(saved)
         artifact = record["artifact"]
-        if not isinstance(artifact, str):
+        if not isinstance(artifact, str) or not re.fullmatch(r"[0-9a-f]{64}", artifact):
             raise ValueError("Invalid recorded artifact identity")
     except (ValueError, KeyError, TypeError) as error:
         raise ManagedInstallError("receipt_check") from error
+    return saved, record, artifact
+
+
+def _read_saved_build(build: Path) -> MigratedBuild:
+    """Decode the canonical manifest of a build already checked by fingerprint."""
+    saved, record, artifact = _load_manifest(build)
+    try:
+        base = record["baseline"]
+        if not isinstance(base, dict) or not isinstance(record["managed"], dict):
+            raise TypeError("Invalid PHP migration manifest")
+        baseline = Baseline(
+            Runtime.from_record(base["runtime"]), tuple((k, v) for k, v in base["packages"]),
+            tuple((k, v) for k, v in base["config"]), tuple(base["sockets"]),
+            None if base["websites"] is None else tuple(base["websites"]), base["apache"],
+            base["enabled"], base["registration"],
+        )
+        runtime = Runtime.from_record(record["managed"])
+        if saved != _manifest(baseline, runtime, artifact=artifact):
+            raise ManagedInstallError("receipt_check")
+        return MigratedBuild(build, baseline, runtime, artifact)
+    except (KeyError, TypeError, ValueError) as error:
+        raise ManagedInstallError("receipt_check") from error
+
+
+def _verify_saved_manifest(build: Path, source: Baseline, target: Runtime) -> None:
+    """Check all current baseline and runtime fields without resolving a future pin."""
+    saved, _, artifact = _load_manifest(build)
     if saved != _manifest(source, target, artifact=artifact):
         raise ManagedInstallError("plan_changed")
-
 
 @contextmanager
 def _review(archive: Path | None, probe: WebProbe) -> Iterator[tuple[Transfer, Path, c_service]]:
@@ -264,10 +308,18 @@ def _prepare(change: Transfer, candidate: Path) -> None:
         link.symlink_to(APT_CLI)
     if not link.is_symlink() or link.readlink() != APT_CLI:
         raise ManagedInstallError("occupied")
-    if not os.path.lexists(change.build):
-        candidate.rename(change.build)
-    if _tree(change.build) != change.build.name:
-        raise ManagedInstallError("receipt_check")
+    _publish_build(change.build, candidate)
+
+
+def _publish_build(destination: Path, candidate: Path) -> None:
+    """Store a staged tree without overwriting an existing revision."""
+    if not os.path.lexists(destination):
+        if (destination.parent != BUILDS or not re.fullmatch(r"[0-9a-f]{64}", destination.name)
+                or _tree(candidate) != destination.name):
+            raise ManagedInstallError("receipt_check")
+        candidate.rename(destination)
+        _sync(BUILDS)
+    _checked_build(destination)
 
 
 def _restart(service: c_service, change: Transfer, managed: bool) -> None:
@@ -318,10 +370,14 @@ def _switch(change: Transfer, candidate: Path, service: c_service) -> None:
 
 @contextmanager
 def retirement_lock() -> Iterator[None]:
-    """Serialize APT cutover, retirement, source edits and local recovery."""
+    """Serialize APT cutover, PHP updates, retirement, source edits and recovery."""
     import fcntl
 
-    fd = os.open(CONFIG if CONFIG.is_dir() else ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    # The lock must stay on the same inode when the distro configuration is removed.
+    directory = ROOT.parent.parent
+    if not _protected(directory, stat.S_IFDIR):
+        raise ManagedInstallError("unsafe_directory")
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield

@@ -609,7 +609,7 @@ class _UpdatesMenu(c_menu):
             ])
             if not retired():
                 self.menu.append(c_menu_item(TXT_PHP_APT_RETURN, "r", self._transfer))
-            self.menu.append(c_menu_item(TXT_PHP_RETIRE, "k", RetirementMenu(self.changed)))
+            self.menu.append(c_menu_item(TXT_PHP_RETIRE, "k", RetirementMenu(self.changed, _choose_archive)))
         else:
             self.menu.append(c_menu_item(TXT_PHP_UPGRADE, "u", self._upgrade))
             if view.series == "8.2":
@@ -739,7 +739,7 @@ class _SeriesMenu(c_menu):
         version, binaries, services, pools = view.series, view.binaries, view.services, view.pools
         if not view.managed and version == "8.2" and retired():
             self.title = TXT_PHP_RETIRE
-            self.menu = [c_menu_item(TXT_PHP_RETIRE, "k", RetirementMenu(self._changed))]
+            self.menu = [c_menu_item(TXT_PHP_RETIRE, "k", RetirementMenu(self._changed, _choose_archive))]
             return
         label = f"PHP {version}" + (f" ({', '.join(view.builds)})" if view.builds else "")
         self.title = c_menu_block_items([
@@ -838,7 +838,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.10.3"
+    _VERSION_: str = "0.11.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -917,7 +917,7 @@ class menu(c_menu):
         self.title = self._title()
         self.menu = self._series_table()
         if transition_present() or retired() or has_source_backup():
-            self.menu.append(c_menu_item(TXT_PHP_RETIRE, "k", RetirementMenu(self._request_refresh)))
+            self.menu.append(c_menu_item(TXT_PHP_RETIRE, "k", RetirementMenu(self._request_refresh, _choose_archive)))
         self.menu += [
             c_menu_item(TXT_PHP_CHECK_UPDATE, "u", self._check_updates, processingText=TXT_PHP_CHECK_APT),
             c_menu_item(TXT_PHP_TEMPLATES, "t", self._templates_menu),

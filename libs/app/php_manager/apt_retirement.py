@@ -18,8 +18,8 @@ from .apt_archive import Archive, Packages, archive, check_removal, remove_packa
 from .apt_review import read_apt_series
 from .apt_runtime import APT_FPM, POOL_CONFIG, ROOT, Runtime, inspect_runtime
 from .apt_transition import (
-    BUILDS, DROPIN, FPM, INI, UNIT, Baseline, _configuration, _health, _override, _pointer,
-    retirement_lock, review_transfer,
+    BUILDS, DROPIN, FPM, INI, UNIT, Baseline, _check_service_configuration, _configuration,
+    _health, _override, _pointer, _read_saved_build, retirement_lock, review_transfer,
 )
 from .discovery import discover_php
 from .fpm_service import _execution_config, validate_fpm_config
@@ -118,41 +118,32 @@ class Retirement:
         return self.baseline.packages
 
 
-def _runtime(data: dict[str, object]) -> Runtime:
-    def sequence(key: str) -> tuple[str, ...]:
-        raw = data[key]
-        if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
-            raise ManagedInstallError("receipt_check")
-        return tuple(raw)
-
-    cli, fpm = sequence("executables")
-    return Runtime(str(data["version"]), sequence("cli"), sequence("fpm"), (cli, fpm))
+def _state_data(change: Retirement) -> bytes:
+    if change.backup is None:
+        raise ManagedInstallError("apt_archive")
+    return json.dumps({
+        "build": change.build.name, "backup": change.backup.digest, "pools": change.pools_hash,
+    }, sort_keys=True).encode()
 
 
 def _read(probe: WebProbe) -> Retirement:
-    """Load only the protected manifest in the current fingerprinted runtime."""
+    """Load the retained package archive and the current fingerprinted runtime."""
     build = _pointer()
     if not build or build.parent != BUILDS or not _protected(STATE, stat.S_IFREG):
         raise ManagedInstallError("receipt_check")
+    original = _read_saved_build(build)
+    pools = fingerprint(POOLS, ("php-fpm.conf", "pool.d"))
     try:
-        state = json.loads(snapshot_managed_path(STATE).data)
-        data = json.loads(snapshot_managed_path(build / "transition.json").data)
-        if (state["build"] != build.name or data["unit"] != UNIT or data["schema"] != 1
-                or state["pools"] != fingerprint(POOLS, ("php-fpm.conf", "pool.d"))):
+        raw = snapshot_managed_path(STATE).data
+        state = json.loads(raw)
+        saved = Archive(state["backup"], original.baseline.packages)
+        value = Retirement(build, original.baseline, original.runtime, probe, 0, saved, pools)
+        if raw != _state_data(value):
             raise ManagedInstallError("receipt_check")
-        base = data["baseline"]
-        baseline = Baseline(
-            _runtime(base["runtime"]), tuple((k, v) for k, v in base["packages"]),
-            tuple((k, v) for k, v in base["config"]), tuple(base["sockets"]),
-            None if base["websites"] is None else tuple(base["websites"]), base["apache"],
-            base["enabled"], base["registration"],
-        )
-        saved = Archive(state["backup"], baseline.packages)
         saved.files()
-        return Retirement(build, baseline, _runtime(data["managed"]), probe, 0, saved, state["pools"])
+        return value
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise ManagedInstallError("receipt_check") from exc
-
 
 def _write(path: Path, data: bytes, mode: int = 0o644) -> None:
     ensure_managed_file(path, data, uid=0, gid=0, mode=mode)
@@ -168,6 +159,7 @@ def _action(service: c_service, action: ServiceAction) -> None:
 
 
 def _standalone() -> c_service:
+    _check_service_configuration(SERVICE)
     service = c_service(SERVICE)
     status = service.status()
     if (not status or status.FragmentPath != str(UNIT_FILE) or snapshot_managed_path(UNIT_FILE).data != _unit()
@@ -182,6 +174,19 @@ def _verified(change: Retirement) -> int:
             or fingerprint(POOLS, ("php-fpm.conf", "pool.d")) != change.pools_hash):
         raise ManagedInstallError("receipt_check")
     return _health(_standalone(), change.baseline, change.managed, True, change.probe)
+
+
+def review_migrated_runtime(probe: WebProbe) -> Retirement:
+    """Verify the current runtime and its owner before a managed build switch."""
+    if WebProbe.parse(probe.host + probe.path) != probe:
+        raise ManagedInstallError("probe_input")
+    if retired():
+        current = _read(probe)
+        if read_apt_series("8.2").installed:
+            raise ManagedInstallError("apt_package_set")
+        return replace(current, pid=_verified(current))
+    transfer = review_transfer(None, probe)
+    return Retirement(transfer.build, transfer.baseline, transfer.managed, probe, transfer.master)
 
 
 def verify_destination(probe: WebProbe | None) -> str:
@@ -300,9 +305,7 @@ def _retire(change: Retirement) -> Archive:
     try:
         change = replace(change, pools_hash=_save_pools())
         _write(UNIT_FILE, _unit())
-        _write(STATE, json.dumps({
-            "build": change.build.name, "backup": saved.digest, "pools": change.pools_hash,
-        }, sort_keys=True).encode(), 0o600)
+        _write(STATE, _state_data(change), 0o600)
         touch_runtime_operation()
         touched = True
         _detach(change)

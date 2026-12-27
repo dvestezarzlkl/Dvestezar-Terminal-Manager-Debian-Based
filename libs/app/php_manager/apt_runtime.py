@@ -8,6 +8,8 @@ import stat
 import subprocess
 import tempfile
 
+from libs.JBLibs.managed_fs import snapshot_managed_path
+
 from .discovery import _installed_dpkg_package
 from .managed_health import smoke_pool
 from .managed_install import (
@@ -23,17 +25,17 @@ APT_FPM = Path("/usr/sbin/php-fpm8.2")
 CONFIG = Path("/etc/php/8.2")
 POOL_CONFIG = CONFIG / "fpm/php-fpm.conf"
 MODULES = _OPCACHE.parent
-# actions/runs/51675082499 at 88012c2ffac2342783878490f229a53105b68b14
+# actions/runs/52115275498 at fca74fc211e2cd08746990fb78a9bd5c75ffea3b
 _ARTIFACTS = {
     artifact.ubuntu: artifact for artifact in (
-        ManagedArtifact("20.04", 17804253310, 48448148,
-                        "e8138af1dbe4e8d4ff3f35cd6c25e8f8535aeeaaf2397b7b1701fd86228289a4",
-                        47780653, "8eed89c91265bb94403e3f5c1c08402f174b3e9b234b23201386919e64a8f18d",
-                        "63522d54d4c296264e406b7caeee14ef6744652e5798ae154770d64424b6a3e5"),
-        ManagedArtifact("24.04", 17803159702, 40667910,
-                        "e445c94dca0099b740fb8c0b5b0b2b74bdb117066fa771562013d8a6376d2549",
-                        40365570, "796a2a67e4512f05ba19e0ef75445891b3e18b2915650d3f4b2cfdbb43643a68",
-                        "ef1656b3547f5a81158c738f58db42d2ef99b6319343351c56a7d58e1352d7cf"),
+        ManagedArtifact("20.04", 17978438983, 48442496,
+                        "7169d1de4d2ac37a66c56f0264a7a5e7ace1887466eb14108f4eaf094b3f5178",
+                        47779569, "475cea229a945d0cab41bc9ac3fc3df38268082a4709ba1662ad3edfbef30bc2",
+                        "8443806393e68bc5cfeba4f4051220bc37d661afa387907abaea884971ae5b77"),
+        ManagedArtifact("24.04", 17977923530, 40665127,
+                        "e7790d77a25d27d16f08b63f979859bda331b0bda10a80ab94bbd946384ee5f8",
+                        40361502, "2e2b7d5cc9a1b89f8d251081480bf730c02d79428ab36e08e4e78ab34c8a6d13",
+                        "e0a6cbe18b55853f66e859faf2b9c2181f1eb65dfb8e93ade68c4340da146a55"),
     )
 }
 _PECL = frozenset({"igbinary", "msgpack", "memcached", "redis", "xdebug", "imagick"})
@@ -54,6 +56,21 @@ class Runtime:
     cli: tuple[str, ...]
     fpm: tuple[str, ...]
     executables: tuple[str, str]
+
+    @classmethod
+    def from_record(cls, data: dict[str, object]) -> "Runtime":
+        """Read a saved per-SAPI runtime description from a build manifest."""
+        def sequence(key: str) -> tuple[str, ...]:
+            values = data[key]
+            if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+                raise ManagedInstallError("receipt_check")
+            return tuple(values)
+
+        version = data["version"]
+        if not isinstance(version, str) or not re.fullmatch(r"8\.2\.\d+", version):
+            raise ManagedInstallError("receipt_check")
+        cli, fpm = sequence("executables")
+        return cls(version, sequence("cli"), sequence("fpm"), (cli, fpm))
 
     def require(self, source: "Runtime") -> None:
         missing = [f"{sapi}: {name}" for sapi in ("cli", "fpm")
@@ -85,7 +102,9 @@ def _modules(binary: Path, args: tuple[str, ...]) -> tuple[str, ...]:
     return names
 
 
-def inspect_runtime(root: Path | None, *, live: bool = False) -> Runtime:
+def inspect_runtime(
+    root: Path | None, *, live: bool = False, ini_root: Path | None = None,
+) -> Runtime:
     """Check both SAPIs separately. Never log the phpinfo output or the contents of an ini."""
     cli, fpm = (root / "bin/php", root / "sbin/php-fpm") if root else (APT_CLI, APT_FPM)
     versions: list[str] = []
@@ -93,7 +112,7 @@ def inspect_runtime(root: Path | None, *, live: bool = False) -> Runtime:
     for sapi, binary in (("cli", cli), ("fpm", fpm)):
         args: tuple[str, ...] = ()
         if root and (not live or sapi == "fpm"):
-            args = ("-c", str(root / sapi / "php.ini"))
+            args = ("-c", str((ini_root or root) / sapi / "php.ini"))
         info = _php(binary, *args, "-i")
         version = re.search(r"(?m)^PHP Version => (8\.2\.\d+)$", info)
         if not version or not {"PHP Extension Build => API20220829,NTS",
@@ -106,13 +125,13 @@ def inspect_runtime(root: Path | None, *, live: bool = False) -> Runtime:
     return Runtime(versions[0], loaded[0], loaded[1], (_digest(cli), _digest(fpm)))
 
 
-def inspect_apcu_version(root: Path) -> str:
+def inspect_apcu_version(root: Path, ini: Path | None = None) -> str:
     """Read APCu from this verified runtime, independent of future build pins.
 
     The caller has already checked the immutable tree and CLI/FPM identity.
     Comparing this value with the website also checks both SAPIs agree.
     """
-    version = _php(root / "bin/php", "-c", str(root / "cli/php.ini"),
+    version = _php(root / "bin/php", "-c", str(ini or root / "cli/php.ini"),
                    "-r", 'echo phpversion("apcu") ?: "";')
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[A-Za-z][A-Za-z0-9.-]*)?", version):
         raise ManagedInstallError("apt_runtime", "apcu")
@@ -187,8 +206,49 @@ def _compose_ini(raw: str, wanted: tuple[str, ...], builtin: tuple[str, ...],
     return "\n".join(lines) + "\n"
 
 
+def _ini_header(directory: Path) -> bytes:
+    return f'extension_dir="{directory / MODULES}"\n'.encode()
+
+
+def validate_candidate(
+    root: Path, pool_config: Path, *, apcu_version: str | None = None,
+) -> Runtime:
+    """Load both SAPIs against this tree and start a temporary FPM listener."""
+    from .fpm_service import validate_fpm_config
+
+    with tempfile.TemporaryDirectory(prefix="apt82-", dir="/run") as tmp:
+        scratch = Path(tmp)
+        stable = _ini_header(CURRENT)
+        for sapi in ("cli", "fpm"):
+            saved = snapshot_managed_path(root / sapi / "php.ini")
+            if not saved.data.startswith(stable):
+                raise ManagedInstallError("apt_config")
+            folder = scratch / sapi
+            folder.mkdir(mode=0o700)
+            (folder / "php.ini").write_bytes(_ini_header(root) + saved.data[len(stable):])
+        target = inspect_runtime(root, ini_root=scratch)
+        apcu = inspect_apcu_version(root, scratch / "cli/php.ini")
+        if "apcu" not in target.fpm or (apcu_version is not None and apcu != apcu_version):
+            raise ManagedInstallError("apt_modules", "APCu")
+        binary, ini = root / "sbin/php-fpm", scratch / "fpm/php.ini"
+        if not validate_fpm_config(binary, pool_config, ini):
+            raise ManagedInstallError("fpm_check")
+        smoke_pool(binary, ini, scratch)
+        return target
+
+
+def _validate_artifact_runtime(
+    root: Path, source: Runtime, plan: ManagedInstallPlan, pool_config: Path,
+) -> Runtime:
+    target = validate_candidate(root, pool_config, apcu_version=plan.profile.apcu_version)
+    target.require(source)
+    if target.version != plan.build.version or target.executables[0] != plan.artifact.cli_sha256:
+        raise ManagedInstallError("artifact_digest")
+    return target
+
+
 def configure_candidate(root: Path, source: Runtime, plan: ManagedInstallPlan) -> Runtime:
-    """Validate the exact local profile before creating a drop-in or restarting a service."""
+    """Import the local APT profile for the first migration."""
     for sapi, executable in (("cli", "bin/php"), ("fpm", "sbin/php-fpm")):
         inputs = _ini_sources(sapi)
         text = "\n".join(path.read_text(encoding="utf-8") for path in inputs)
@@ -197,21 +257,33 @@ def configure_candidate(root: Path, source: Runtime, plan: ManagedInstallPlan) -
         folder.mkdir(mode=0o755)
         folder.chmod(0o755)
         ini = folder / "php.ini"
-        ini.write_text(f'extension_dir="{root / MODULES}"\n' + body, encoding="utf-8")
+        ini.write_bytes(_ini_header(CURRENT) + body.encode())
         ini.chmod(0o644 if sapi == "cli" and all(p.stat().st_mode & 4 for p in inputs) else 0o600)
-    target = inspect_runtime(root)
-    target.require(source)
-    if (target.version != plan.build.version or target.executables[0] != plan.artifact.cli_sha256
-            or "apcu" not in target.fpm or "apcu" not in target.cli):
-        raise ManagedInstallError("artifact_digest")
-    fpm, ini = root / "sbin/php-fpm", root / "fpm/php.ini"
-    from .fpm_service import validate_fpm_config
-    if not validate_fpm_config(fpm, POOL_CONFIG, ini):
-        raise ManagedInstallError("fpm_check")
-    with tempfile.TemporaryDirectory(prefix="apt82-", dir="/run") as tmp:
-        smoke_pool(fpm, ini, Path(tmp))
+    return _validate_artifact_runtime(root, source, plan, POOL_CONFIG)
+
+
+def configure_update_candidate(
+    root: Path, origin: Path, source: Runtime, plan: ManagedInstallPlan, pool_config: Path,
+) -> Runtime:
+    """Carry the checked local settings and native PECL modules without reading APT files."""
+    for name in sorted(_PECL.intersection((*source.cli, *source.fpm))):
+        saved = origin / MODULES / (name + ".so")
+        destination = root / MODULES / saved.name
+        if not _protected(saved, stat.S_IFREG) or destination.exists():
+            raise ManagedInstallError("apt_modules", name)
+        shutil.copyfile(saved, destination)
+        destination.chmod(0o644)
     for sapi in ("cli", "fpm"):
-        path = root / sapi / "php.ini"
-        path.write_bytes(path.read_bytes().replace(str(root / MODULES).encode(),
-                                                    str(CURRENT / MODULES).encode(), 1))
+        saved_ini = snapshot_managed_path(origin / sapi / "php.ini")
+        if saved_ini.kind != "file" or saved_ini.uid != 0 or saved_ini.mode not in (0o600, 0o644):
+            raise ManagedInstallError("apt_config")
+        folder = root / sapi
+        folder.mkdir(mode=0o755)
+        folder.chmod(0o755)
+        ini = folder / "php.ini"
+        ini.write_bytes(saved_ini.data)
+        ini.chmod(saved_ini.mode)
+    target = _validate_artifact_runtime(root, source, plan, pool_config)
+    if (target.cli, target.fpm) != (source.cli, source.fpm):
+        raise ManagedInstallError("apt_modules")
     return target

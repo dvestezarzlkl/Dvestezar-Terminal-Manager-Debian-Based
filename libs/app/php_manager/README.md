@@ -219,11 +219,11 @@ Use the **system 8.2 → Updates → m** entry. This changes every pool served
 by `php8.2-fpm.service`, including sites outside ISPConfig. Check the socket
 list and website assignments. Unknown Apache usage does not imply zero sites.
 Select the verified **apt-transition** ZIP for this x86-64 host from
-[Ubuntu 20.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51675082499/artifacts/17804253310) or
-[Ubuntu 24.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51675082499/artifacts/17803159702).
+[Ubuntu 20.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/52115275498/artifacts/17978438983) or
+[Ubuntu 24.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/52115275498/artifacts/17977923530).
 Original tar.gz files also work. Both artifacts use PHP 8.2.37, APCu 5.1.28
 and a separate set of optional shared extensions. Source CI commit
-`88012c2ffac2342783878490f229a53105b68b14`. The manager checks the exact digest
+`fca74fc211e2cd08746990fb78a9bd5c75ffea3b`. The manager checks the exact digest
 before extraction. For future releases retain both original archives before
 CI retention expires.
 
@@ -259,8 +259,40 @@ version as the checked managed CLI, all expected FPM extensions, the selected
 master's worker and a working cache. Malformed manifests, drift and failed
 health checks continue to stop or reverse the operation.
 
-See [the PHP main acceptance checklist](../../../docs/php-manager-readiness.md)
-for the current limits, including subsequent updates of an APT-migrated runtime.
+#### Update a migrated PHP 8.2 installation
+
+Open **PHP Manager → k**. Select **u · Update from verified archive**
+and choose the pinned apt-transition archive above. This is the same
+entry with all original packages installed or with the standalone
+`phpsys-apt82-fpm.service` in use. The preview identifies the current and
+target build, owning service, sockets, modules and required local HTTP
+probe. Confirm after checking the preview. The review runs again under
+the PHP migration lock before switching.
+
+Both PHP ini files and the loaded CLI/FPM module sets are carried over.
+Versioned PECL modules imported by migration come from the verified
+active build, including after package removal. The manager checks the
+staged CLI/FPM ABI, extensions and effective pool configuration before
+switching. It restarts the same service with the existing pools and
+checks the HTTP worker, modules and APCu. Failure restores the original
+build and service metadata and verifies the website again.
+
+**k → r** restores the last verified managed build without a download.
+It runs the same checks and keeps the build just replaced available for
+return. The small protected `previous.json` record is bound to the active
+build. Immutable trees under `/opt/phpsys/apt82/builds` retain the original
+APT baseline. Before and after removal, the package list and original
+recovery route stay available. After removal, **k → b** restores the
+saved packages and the original FPM unit on whichever managed build
+is active. **System 8.2 → Updates → r** then returns to distributed PHP.
+
+For another 8.2 patch, build the apt-transition profile on each supported
+host OS, pin the original archive and binaries in `apt_runtime.py`, and
+test installation, update and both recovery paths. The current 8.2.37
+archive is a newer build of the same upstream PHP release. The menu
+compares build identity as well as patch version.
+
+See [the PHP main acceptance checklist](../../../docs/php-manager-readiness.md).
 
 #### Optional package removal and repository repair
 
