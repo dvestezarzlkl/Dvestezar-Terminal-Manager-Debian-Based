@@ -158,6 +158,8 @@ def _parser() -> argparse.ArgumentParser:
     actions.add_argument("--verify", choices=_TARGETS, help="verify the selected PHP runtime, e.g. m8.5")
     actions.add_argument("--update", choices=_TARGETS, help="review a verified archive for the selected PHP runtime")
     actions.add_argument("--rollback", choices=_TARGETS, help="review the selected PHP runtime's previous build")
+    actions.add_argument("--remove", choices=tuple(f"m{series}" for series in MANAGED_SERIES),
+                         help="review removal of one independent managed PHP slot, e.g. m8.4")
     parser.add_argument("-l", "--profile-output", type=Path, metavar="YAML", help="write the profile to a new YAML file")
     parser.add_argument("--source-build", metavar="PHP_VERSION", help="export a specific pinned source build")
     parser.add_argument("--name", help="name of the exported profile")
@@ -169,7 +171,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--web", metavar="HOST/FILE.PHP", default="", help="local PHP-FPM check, required for migrated PHP")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="review a lifecycle change without activating it (default)")
-    mode.add_argument("--apply", action="store_true", help="activate a reviewed update or rollback locally")
+    mode.add_argument("--apply", action="store_true", help="apply a reviewed local update, rollback or removal")
     return parser
 
 
@@ -201,13 +203,13 @@ def _lifecycle(options: argparse.Namespace, operation: str, target: str) -> int:
         print(_render_structured(result, as_yaml=options.yaml))
         return 1 if failure else 2
     print(_render_structured(result, as_yaml=options.yaml))
-    return 0
+    return 2 if result["status"] == "blocked" else 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     options = parser.parse_args(argv)
-    lifecycle = [(command, getattr(options, command)) for command in ("verify", "update", "rollback")
+    lifecycle = [(command, getattr(options, command)) for command in ("verify", "update", "rollback", "remove")
                  if getattr(options, command) is not None]
     series = options.export_profile or (options.series if options.profile_output and not options.import_profile else None)
     if options.series and (options.plan or options.export or options.export_profile or options.import_profile or lifecycle):
@@ -222,9 +224,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--enable requires --plan or a PHP profile export")
     if bool(options.artifact) != bool(options.update):
         parser.error("--update requires --artifact; the other actions do not use it")
-    if (options.apply or options.dry_run) and not (options.update or options.rollback):
-        parser.error("--apply and --dry-run are for --update or --rollback")
-    if options.web and not lifecycle:
+    if (options.apply or options.dry_run) and not (options.update or options.rollback or options.remove):
+        parser.error("--apply and --dry-run are for --update, --rollback or --remove")
+    if options.web and (not lifecycle or options.remove):
         parser.error("--web requires --verify, --update or --rollback")
     if lifecycle and lifecycle[0][1] == "migrated" and not options.web.strip():
         parser.error("migrated PHP requires --web HOST/FILE.PHP")

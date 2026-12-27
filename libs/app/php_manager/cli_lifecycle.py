@@ -1,11 +1,12 @@
 """Headless entry points into the PHP Manager runtime workflows."""
 
+from dataclasses import asdict
 from enum import Enum
 from pathlib import Path
 
 from libs.app.runtime_lock import RuntimeLockError, runtime_operation, try_acquire_interactive_lock
 
-from . import apt_retirement, apt_update, managed_update
+from . import apt_retirement, apt_update, managed_remove, managed_update
 from .apt_runtime import CURRENT, Runtime
 from .apt_transition import UNIT
 from .managed_health import WebProbe
@@ -22,6 +23,7 @@ class Operation(str, Enum):
     VERIFY = "verify"
     UPDATE = "update"
     ROLLBACK = "rollback"
+    REMOVE = "remove"
 
 
 def _managed_build(build: Revision) -> dict[str, object]:
@@ -98,12 +100,40 @@ def _managed(
     return result
 
 
+def _remove(series: str, apply: bool) -> dict[str, object]:
+    removal = managed_remove.review_removal(series)
+    build = removal.origin.build
+    result: dict[str, object] = {
+        "current": {"id": removal.origin.identity, "version": build.version},
+        "prefix": str(build.prefix),
+        "fpm_unit": build.unit,
+        "unit_file": str(build.unit_file),
+        "receipt": str(build.receipt),
+        "config_dir": str(build.prefix / "etc"),
+        "pools": tuple(str(pool) for pool in removal.pools),
+        "sockets": (str(build.socket),),
+        "ispconfig_registrations": removal.registrations,
+        "websites": removal.websites,
+        "backup_directory": str(removal.backup_directory),
+        "retained_revision": removal.previous.label if removal.previous else None,
+        "blockers": [asdict(blocker) for blocker in removal.blockers],
+    }
+    if removal.blockers:
+        result["status"] = "blocked"
+    elif apply:
+        result["backup"] = str(managed_remove.apply_removal(removal))
+        result["removed"] = result.pop("current")
+    return result
+
+
 def run(
     operation: Operation, target: Target, *,
     archive: Path | None = None, endpoint: str = "", apply: bool = False, series: str = "8.2",
 ) -> dict[str, object]:
     """Run a local review or the same guarded Apply used by the terminal menu."""
     if (operation is Operation.UPDATE) != (archive is not None) or (apply and operation is Operation.VERIFY):
+        raise ManagedInstallError("invalid_operation")
+    if operation is Operation.REMOVE and (target is not Target.MANAGED or endpoint):
         raise ManagedInstallError("invalid_operation")
     probe = WebProbe.parse(endpoint)
     if target is Target.MIGRATED and probe is None:
@@ -119,12 +149,14 @@ def run(
             raise ManagedInstallError("runtime_busy")
     try:
         with runtime_operation("php_cli_" + operation.value):
-            if target is Target.MIGRATED:
+            if operation is Operation.REMOVE:
+                result = _remove(series, apply)
+            elif target is Target.MIGRATED:
                 assert probe is not None
                 result = _migrated(operation, archive, probe, apply)
             else:
                 result = _managed(operation, archive, probe, apply, series)
-        if apply:
+        if apply and operation is not Operation.REMOVE:
             # Backends complete the health checks before returning from Apply.
             result["previous"] = result.pop("current")
             result["current"] = result.pop("candidate")

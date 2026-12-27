@@ -93,6 +93,86 @@ TXT_PHP_SVC_OK = "ověřeno."
 TXT_PHP_SVC_ERROR = "Nepodařilo se ověřit"
 TXT_PHP_TEMPLATE_LOAD = "Načíst šablonu rozšíření"
 TXT_PHP_INSTALL_PARALLEL = "Přidat vlastní PHP vedle stávajících"
+
+TXT_PHP_REMOVE = "Odebrat vlastní PHP"
+TXT_PHP_REMOVE_REVIEW = "Ověřuji vlastnictví slotu a jeho použití"
+TXT_PHP_REMOVE_CONFIG = "Adresář konfigurace PHP"
+TXT_PHP_REMOVE_RECEIPT = "Záznam o spravované instalaci"
+TXT_PHP_REMOVE_BACKUP = "Adresář záloh odebraných slotů"
+TXT_PHP_REMOVE_CONFIRM = "Odebrat vlastní PHP {version} a odpojit jeho službu? Spravovaný obsah bude uložen do chráněné zálohy."
+TXT_PHP_REMOVE_PROGRESS = "Odebírám ověřený slot"
+TXT_PHP_REMOVE_OK = "Vlastní PHP {version} odebráno. Záloha {archive}"
+TXT_PHP_REMOVE_ERROR = "Odebrání vlastního PHP selhalo."
+TXT_PHP_REMOVE_PANEL = "V ISPConfigu nejprve přeřaďte případné weby. V System → Additional PHP Versions odeberte uvedenou registraci a obnovte inventuru v nabídce PHP Manager → d → r."
+TXT_PHP_API_SETTINGS = "Nastavit ISPConfig Remote API"
+TXT_PHP_API_CONFIGURED = "Nastaveno"
+TXT_PHP_API_NOT_CONFIGURED = "Nenastaveno"
+TXT_PHP_API_STATUS = "Stav konfigurace"
+TXT_PHP_API_ENDPOINT = "HTTPS adresa Remote API"
+TXT_PHP_API_USER = "Vzdálený uživatel"
+TXT_PHP_API_CA = "Volitelná cesta k důvěryhodnému CA souboru"
+TXT_PHP_API_SYSTEM_CA = "Systémové certifikační autority"
+TXT_PHP_API_CA_NOTE = "Enter ponechá dosavadní hodnotu. Zadejte - pro systémové CA."
+TXT_PHP_API_EDIT = "Upravit připojení"
+TXT_PHP_API_TEST = "Otestovat připojení a čtení PHP"
+TXT_PHP_API_PASSWORD = "Heslo vzdáleného uživatele"
+TXT_PHP_API_KEEP_PASSWORD = "Ponechat stávající heslo"
+TXT_PHP_API_CHANGE_PASSWORD = "Zadat nové heslo"
+TXT_PHP_API_SAVE_CONFIRM = "Uložit přihlašovací údaje lokálně pro tento server?"
+TXT_PHP_API_SAVED = "Nastavení ISPConfig Remote API uloženo."
+TXT_PHP_API_SERVER_ID = "ID serveru ISPConfig pro zkoušku čtení"
+TXT_PHP_API_TEST_OK = "PHP verze přečteny. Ověřeno TLS, přihlášení i odhlášení. Počet záznamů {count}."
+TXT_PHP_API_REMOVE = "Odebrat místní nastavení Remote API"
+TXT_PHP_API_REMOVE_CONFIRM = "Odebrat pouze uložené místní nastavení ISPConfig Remote API?"
+TXT_PHP_API_REMOVED = "Místní nastavení ISPConfig Remote API odebráno."
+TXT_PHP_API_HTTP = "ISPConfig Remote API vrátilo HTTP {code}."
+
+TXT_PHP_REMOVE_ERRORS = {
+    "service_unverified": "Vlastnictví nebo stav FPM jednotky nelze ověřit.",
+    "pools_unverified": "Konfiguraci FPM poolů nelze ověřit.",
+    "other_pool": "Další nakonfigurovaný FPM pool",
+    "ispconfig_unverified": "Místní registrace v ISPConfigu nelze ověřit.",
+    "websites_unverified": "Přiřazené weby nelze ověřit.",
+    "ispconfig_webs": "K registraci jsou přiřazené weby",
+    "ispconfig_registered": "Stále existuje registrace v ISPConfigu",
+    "process_in_use": "PHP používá běžící proces s PID",
+    "cli_in_use": "Tento slot používá výchozí PHP CLI",
+    "apache_unverified": "Použití v Apache nelze ověřit.",
+    "apache_in_use": "Slot používá konfigurace Apache",
+    "webserver_unverified": "Použití v běžícím nebo zapnutém webserveru nelze ověřit",
+    "service_stop": "FPM službu se nepodařilo zastavit.",
+    "service_disable": "FPM službu se nepodařilo vypnout.",
+    "removal_in_use": "Po zastavení služby stále existuje socket nebo běžící proces.",
+    "plan_changed": "Stav se od náhledu změnil. Znovu otevřete náhled.",
+    "removal_blocked": "PHP je používáno nebo jeho použití nelze ověřit.",
+    "runtime_busy": "Správu vlastních PHP právě provádí jiná operace.",
+    "restored": "Odebrání selhalo. Původní stav byl obnoven.",
+    "rollback_incomplete": "Obnovení se nedokončilo. Zkontrolujte zachovanou zálohu.",
+}
+
+TXT_PHP_API_MESSAGES = {
+    "api_config_permissions": "Konfigurace API musí být soubor vlastněný root s oprávněním 0600.",
+    "api_config_invalid": "Neplatná konfigurace. Použijte HTTPS endpoint /remote/json.php, uživatele, heslo a případnou absolutní cestu k CA.",
+    "api_config_changed": "Místní konfigurace se mezitím změnila. Otevřete menu znovu.",
+    "api_config_write_failed": "Místní nastavení se nepodařilo uložit nebo odebrat.",
+    "api_not_configured": "Nejdříve nastavte ISPConfig Remote API v hlavním menu PHP Manageru.",
+    "api_ca_unavailable": "Nastavený CA soubor se nepodařilo načíst.",
+    "api_tls_verify_failed": "Certifikát ISPConfigu nelze ověřit. Zkontrolujte jméno serveru a důvěryhodnou CA.",
+    "api_unavailable_or_untrusted": "Připojení k ISPConfig Remote API selhalo. Zkontrolujte adresu a dostupnost serveru.",
+    "api_redirect_refused": "Endpoint přesměrovává. Zadejte přímo HTTPS adresu /remote/json.php.",
+    "api_permission_denied": "Vzdálený uživatel nemá právo číst informace o PHP. V ISPConfigu zkontrolujte oprávnění server_get.",
+    "api_login_refused": "ISPConfig odmítl přihlášení vzdáleného uživatele.",
+    "api_call_refused": "ISPConfig odmítl požadavek API.",
+    "api_session_invalid": "ISPConfig neposlal platnou relaci.",
+    "api_response_invalid": "ISPConfig vrátil neočekávanou odpověď.",
+    "api_target_unverified": "ID cílového serveru nebo hodnoty vlastního FPM nelze ověřit.",
+    "api_global_registrations_only": "Toto API ověřuje pouze globální registrace PHP.",
+    "api_global_record_absent": "Globální registrace pro tento FPM nebyla nalezena.",
+    "api_multiple_candidates": "API vrátilo více možných registrací.",
+    "api_registration_identity_differs": "ID registrace v API nesouhlasí s místním záznamem.",
+    "api_record_differs": "API našlo registraci s rozdílnými hodnotami.",
+    "api_record_matches": "Registrace v API odpovídá ověřeným hodnotám.",
+}
 TXT_PHP_INSTALL_SERIES = "Vyberte vydané PHP pro tento server"
 TXT_PHP_NO_PARALLEL_SLOT = "Pro tento server není dostupná volná kompatibilní instalace."
 TXT_PHP_RELEASE_SOURCE = "Vyberte zdroj ověřeného archivu"

@@ -45,6 +45,7 @@ from libs.app.php_manager.managed_install import (
 from libs.app.php_manager.managed_download import download_managed_release
 from libs.app.php_manager.managed_health import WebProbe
 from libs.app.php_manager.managed_revisions import BuildIdentity
+from libs.app.php_manager.managed_remove import Removal, apply_removal, review_removal
 from libs.app.php_manager.managed_update import Change, apply_change, build_labels, review_change
 from libs.app.php_manager.source_builds import SourceBuildProfile, source_build_profiles
 from libs.app.php_manager.profiles import load_profile, make_profile, render_profile
@@ -70,6 +71,7 @@ from libs.app.php_manager.apt_retirement import retired
 from libs.app.php_manager.apt_sources import has_source_backup
 from .retirement_menu import RetirementMenu, apt_failure, apt_probe
 from .fpm_menu import FpmServiceMenu, fpm_state
+from .ispconfig_api_menu import ISPConfigApiMenu, api_configuration_status, api_message
 from .lng.default import *
 from .template_menu import TemplatesMenu, choose_template, review_template_choice
 
@@ -835,6 +837,33 @@ class _SeriesMenu(c_menu):
         else:
             self.menu.append(c_menu_item(TXT_PHP_EDIT_PACKAGES, "b", self._packages_menu, data=version))
         self.menu.append(c_menu_item(TXT_PHP_UPDATES, "u", self._updates_menu, data=usage))
+        if view.managed:
+            self.menu.append(c_menu_item(TXT_PHP_REMOVE, "r", self._remove, data=view.series,
+                                         processingText=TXT_PHP_REMOVE_REVIEW))
+
+    def _remove(self, item: c_menu_item) -> onSelReturn:
+        try:
+            with runtime_operation("php_remove"):
+                review = review_removal(item.data)
+                report = _removal_lines(review)
+                if review.blockers:
+                    return _ExtensionDraftMenu._show_report(report)
+                cls()
+                print("\n".join(report))
+                if not confirm(TXT_PHP_REMOVE_CONFIRM.format(version=review.origin.build.version),
+                               processingText=TXT_PHP_REMOVE_PROGRESS):
+                    return onSelReturn()
+                archive = apply_removal(review)
+            self._changed()
+            return onSelReturn(ok=TXT_PHP_REMOVE_OK.format(version=review.origin.build.version, archive=archive),
+                               endMenu=True)
+        except ManagedInstallError as error:
+            message = TXT_PHP_REMOVE_ERRORS.get(str(error), TXT_PHP_INSTALL_ERRORS.get(str(error), str(error)))
+            return onSelReturn(err=f"{message} {error.detail}".strip())
+        except (ManagedFsError, OSError, ValueError, subprocess.SubprocessError) as error:
+            return onSelReturn(err=f"{TXT_PHP_REMOVE_ERROR} ({type(error).__name__})")
+        except KeyboardInterrupt:
+            return onSelReturn(ok=TXT_PHP_CANCELLED)
 
     @staticmethod
     def _registration_label(usage: InstallationUsage) -> str:
@@ -848,6 +877,30 @@ class _SeriesMenu(c_menu):
             prefix = TXT_PHP_ISPCONFIG_REGISTERED if row.active else TXT_PHP_ISPCONFIG_DISABLED
             return f"{prefix} #{row.record_id}"
         return TXT_PHP_NOT_VERIFIED if row is None else f"{TXT_PHP_NOT_VERIFIED} #{row.record_id}"
+
+def _removal_lines(review: Removal) -> tuple[str, ...]:
+    build = review.origin.build
+    rows = (
+        (TXT_PHP_VERSION, f"{build.version} · {review.origin.identity}"),
+        (TXT_PHP_INSTALL_PREFIX, str(build.prefix)),
+        ("systemd", f"{build.unit} · {build.unit_file}"),
+        (TXT_PHP_REMOVE_CONFIG, str(build.prefix / "etc")),
+        (TXT_PHP_POOLS, ", ".join(str(pool) for pool in review.pools) or "—"),
+        ("FPM socket", str(build.socket)),
+        (TXT_PHP_REMOVE_RECEIPT, str(build.receipt)),
+        ("ISPConfig", ", ".join(f"#{id}" for id in review.registrations) or "—"),
+        (TXT_PHP_ISPCONFIG_WEB_COUNT, ", ".join(review.websites) or "—"),
+        (TXT_PHP_SWITCH_ROLLBACK, f"{review.previous.label} · {build.store}" if review.previous else "—"),
+        (TXT_PHP_REMOVE_BACKUP, str(review.backup_directory)),
+    )
+    lines = [TXT_PHP_REMOVE, "", *(f"{label}  {value}" for label, value in rows), ""]
+    if review.blockers:
+        lines.extend(f"{TXT_PHP_REMOVE_ERRORS[obstacle.code]} {obstacle.detail}".strip()
+                     for obstacle in review.blockers)
+        if review.registrations:
+            lines.append(TXT_PHP_REMOVE_PANEL)
+    return tuple(lines)
+
 
 def _registration_lines(form: RegistrationForm) -> tuple[str, ...]:
     fields = form.fields
@@ -921,9 +974,9 @@ class _ISPConfigMenu(c_menu):
         try:
             status = review_api(self.form)
         except ISPConfigApiError as error:
-            return onSelReturn(err=f"ISPConfig Remote API  {error}")
+            return onSelReturn(err=api_message(str(error)))
         return _ExtensionDraftMenu._show_report((
-            f"ISPConfig Remote API  {status.state}",
+            f"ISPConfig Remote API  {api_message(status.state)}",
             f"server_php_id  {status.registration_id or TXT_PHP_ISP_NOT_APPLICABLE}",
             f"{TXT_PHP_ISP_DIFF}  {', '.join(status.differences) or '—'}",
             TXT_PHP_ISP_PANEL_APPLY,
@@ -941,7 +994,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.14.0"
+    _VERSION_: str = "0.15.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -951,6 +1004,7 @@ class menu(c_menu):
         self._refresh_requested = True
         self._series_menu = _SeriesMenu(self._request_refresh)
         self._diagnostics_menu = _DiagnosticsMenu()
+        self._ispconfig_api_menu = ISPConfigApiMenu()
         self._refreshed_at: str | None = None
         self._templates_menu = TemplatesMenu()
         self._source_build_menu = _SourceBuildMenu()
@@ -1026,6 +1080,7 @@ class menu(c_menu):
             c_menu_item(TXT_PHP_TEMPLATES, "t", self._templates_menu),
             c_menu_item(TXT_PHP_INSTALL_PARALLEL, "a", self._add_managed_php),
             c_menu_item(TXT_PHP_BUILD_DRAFT, "b", self._source_build_menu),
+            c_menu_item(TXT_PHP_API_SETTINGS, "p", self._ispconfig_api_menu, atRight=api_configuration_status()),
             c_menu_item(TXT_PHP_DIAGNOSTICS, "d", self._diagnostics_menu, data=self),
         ]
 

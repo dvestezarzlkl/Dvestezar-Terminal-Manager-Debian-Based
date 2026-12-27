@@ -93,6 +93,86 @@ TXT_PHP_SVC_OK = "verified."
 TXT_PHP_SVC_ERROR = "Could not verify"
 TXT_PHP_TEMPLATE_LOAD = "Load extension template"
 TXT_PHP_INSTALL_PARALLEL = "Add parallel managed PHP"
+
+TXT_PHP_REMOVE = "Remove managed PHP"
+TXT_PHP_REMOVE_REVIEW = "Checking slot ownership and consumers"
+TXT_PHP_REMOVE_CONFIG = "PHP configuration directory"
+TXT_PHP_REMOVE_RECEIPT = "Managed installation receipt"
+TXT_PHP_REMOVE_BACKUP = "Retired slot backup directory"
+TXT_PHP_REMOVE_CONFIRM = "Remove managed PHP {version} and its service? Its managed files will be saved in a protected backup."
+TXT_PHP_REMOVE_PROGRESS = "Removing the verified slot"
+TXT_PHP_REMOVE_OK = "Managed PHP {version} was removed. Backup {archive}"
+TXT_PHP_REMOVE_ERROR = "Could not remove managed PHP."
+TXT_PHP_REMOVE_PANEL = "Reassign any websites first. In ISPConfig, remove the listed registration under System → Additional PHP Versions and refresh the PHP Manager inventory with F5."
+TXT_PHP_API_SETTINGS = "Configure ISPConfig Remote API"
+TXT_PHP_API_CONFIGURED = "Configured"
+TXT_PHP_API_NOT_CONFIGURED = "Not configured"
+TXT_PHP_API_STATUS = "Configuration status"
+TXT_PHP_API_ENDPOINT = "Remote API HTTPS endpoint"
+TXT_PHP_API_USER = "Remote username"
+TXT_PHP_API_CA = "Optional trusted CA file path"
+TXT_PHP_API_SYSTEM_CA = "System certificate authorities"
+TXT_PHP_API_CA_NOTE = "Press Enter to keep the current value. Enter - to use system CAs."
+TXT_PHP_API_EDIT = "Edit connection"
+TXT_PHP_API_TEST = "Test connection and PHP version access"
+TXT_PHP_API_PASSWORD = "Remote user password"
+TXT_PHP_API_KEEP_PASSWORD = "Keep the existing password"
+TXT_PHP_API_CHANGE_PASSWORD = "Enter a new password"
+TXT_PHP_API_SAVE_CONFIRM = "Save these credentials locally for this server?"
+TXT_PHP_API_SAVED = "ISPConfig Remote API settings saved."
+TXT_PHP_API_SERVER_ID = "ISPConfig server ID for the read test"
+TXT_PHP_API_TEST_OK = "PHP versions read. TLS, login and logout verified. Records {count}."
+TXT_PHP_API_REMOVE = "Remove local Remote API settings"
+TXT_PHP_API_REMOVE_CONFIRM = "Remove the locally stored ISPConfig Remote API settings?"
+TXT_PHP_API_REMOVED = "Local ISPConfig Remote API settings removed."
+TXT_PHP_API_HTTP = "ISPConfig Remote API returned HTTP {code}."
+
+TXT_PHP_REMOVE_ERRORS = {
+    "service_unverified": "The FPM unit ownership or state could not be verified.",
+    "pools_unverified": "The FPM pool configuration could not be verified.",
+    "other_pool": "Additional configured FPM pool",
+    "ispconfig_unverified": "Local ISPConfig registrations could not be verified.",
+    "websites_unverified": "Website assignments could not be verified.",
+    "ispconfig_webs": "Websites are assigned to the registration",
+    "ispconfig_registered": "The ISPConfig registration still exists",
+    "process_in_use": "PHP is in use by process PID",
+    "cli_in_use": "This slot is used by a default PHP CLI entry",
+    "apache_unverified": "Apache usage could not be verified.",
+    "apache_in_use": "An Apache configuration refers to the slot",
+    "webserver_unverified": "Could not verify usage in the running or enabled web server",
+    "service_stop": "Could not stop the FPM service.",
+    "service_disable": "Could not disable the FPM service.",
+    "removal_in_use": "A socket or process remained after stopping the service.",
+    "plan_changed": "State changed since the preview. Review the slot again.",
+    "removal_blocked": "PHP is in use or its usage could not be verified.",
+    "runtime_busy": "Another operation is managing the installed PHP slots.",
+    "restored": "Removal failed. The original state was restored.",
+    "rollback_incomplete": "Recovery was incomplete. Check the preserved backup.",
+}
+
+TXT_PHP_API_MESSAGES = {
+    "api_config_permissions": "API settings must be a root-owned file with mode 0600.",
+    "api_config_invalid": "Invalid settings. Provide an HTTPS /remote/json.php endpoint, a username, password and optional absolute CA path.",
+    "api_config_changed": "The local config changed. Reopen this menu.",
+    "api_config_write_failed": "Could not save or remove the local settings.",
+    "api_not_configured": "Configure ISPConfig Remote API in the PHP Manager first.",
+    "api_ca_unavailable": "The configured CA file could not be loaded.",
+    "api_tls_verify_failed": "The ISPConfig certificate could not be verified. Check the server name and trusted CA.",
+    "api_unavailable_or_untrusted": "Connection to ISPConfig Remote API failed. Check the endpoint and server availability.",
+    "api_redirect_refused": "The endpoint redirects. Enter its direct HTTPS /remote/json.php address.",
+    "api_permission_denied": "The remote user cannot read PHP versions. Check the ISPConfig server_get permission.",
+    "api_login_refused": "ISPConfig rejected the remote user login.",
+    "api_call_refused": "ISPConfig rejected the API request.",
+    "api_session_invalid": "ISPConfig did not return a valid session.",
+    "api_response_invalid": "ISPConfig returned an unexpected response.",
+    "api_target_unverified": "The destination server ID or managed FPM values could not be verified.",
+    "api_global_registrations_only": "This API checks global PHP registrations only.",
+    "api_global_record_absent": "The global registration for this FPM was not found.",
+    "api_multiple_candidates": "The API returned multiple matching registrations.",
+    "api_registration_identity_differs": "The API registration ID differs from the local record.",
+    "api_record_differs": "The API found a registration with different fields.",
+    "api_record_matches": "The API registration matches the verified fields.",
+}
 TXT_PHP_INSTALL_SERIES = "Select the PHP release for this host"
 TXT_PHP_NO_PARALLEL_SLOT = "No compatible managed PHP slot is available for this host."
 TXT_PHP_RELEASE_SOURCE = "Choose the verified archive source"

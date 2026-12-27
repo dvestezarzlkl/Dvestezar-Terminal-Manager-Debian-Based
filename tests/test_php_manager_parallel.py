@@ -74,6 +74,16 @@ class ParallelPHPTests(TestCase):
         self.assertEqual(exported["pools"][0]["listen"]["path"], str(build.socket))
         self.assertIsNone(exported["ispconfig_registration"]["identity"]["server_php_id"])
 
+    def test_api_connection_attempts_logout_when_read_is_refused(self) -> None:
+        settings = ispconfig_api.ApiSettings("https://panel.test/remote/json.php", "reader", "local")
+        denied = ispconfig_api.ISPConfigApiError("api_permission_denied")
+        with patch.object(ispconfig_api, "_settings", return_value=settings), \
+                patch.object(ispconfig_api, "_call", side_effect=["session", denied, True]) as call:
+            with self.assertRaisesRegex(ispconfig_api.ISPConfigApiError, "api_permission_denied"):
+                ispconfig_api.test_api_connection(1)
+        self.assertEqual([entry.args[2] for entry in call.call_args_list],
+                         ["login", "server_get_php_versions", "logout"])
+
     def test_api_readback_is_scoped_to_exact_server_and_registration(self) -> None:
         fields = RegistrationFields(
             "Parallel PHP", "y", 1, 0, 100, None, None, "phpsys-php82-fpm.service",
@@ -81,7 +91,7 @@ class ParallelPHPTests(TestCase):
         )
         form = RegistrationForm("test", None, 13, None, (), (), fields, "registered", 1, ())
         row = dict(form.export()["form"], server_php_id=13)
-        settings = ispconfig_api._ApiSettings("https://panel.test/remote/json.php", "reader", "local", None)
+        settings = ispconfig_api.ApiSettings("https://panel.test/remote/json.php", "reader", "local", None)
         with patch.object(ispconfig_api, "_settings", return_value=settings), \
                 patch.object(ispconfig_api, "_call", side_effect=["session", [{**row, "server_id": 2}, row], True]) as call:
             self.assertEqual(ispconfig_api.review_api(form).state, "api_record_matches")

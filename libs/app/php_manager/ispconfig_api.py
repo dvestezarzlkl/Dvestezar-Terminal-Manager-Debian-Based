@@ -1,20 +1,23 @@
 """Read the documented ISPConfig JSON API with a server-local account."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
 import ssl
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, OpenerDirector, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, OpenerDirector, ProxyHandler, Request, build_opener
 
-from libs.JBLibs.managed_fs import ManagedFsError, snapshot_managed_path
+from libs.JBLibs.managed_fs import (
+    ManagedFsError, ManagedPathSnapshot, ensure_managed_file, restore_managed_path, snapshot_managed_path,
+)
 
 from .ispconfig_form import RegistrationForm
 from .ispconfig_registration import _normalise_field
 
 
 _CONFIG = Path("/etc/jb_sys_apps/ispconfig-api.json")
+_MAX_CONFIG = 8192
 _MAX_RESPONSE = 256 * 1024
 
 
@@ -30,11 +33,30 @@ class ApiReview:
 
 
 @dataclass(frozen=True)
-class _ApiSettings:
+class ApiSettings:
+    """Credentials for one server. The password is excluded from the representation."""
+
     endpoint: str
     username: str
-    password: str
-    ca_file: str | None
+    password: str = field(repr=False)
+    ca_file: str | None = None
+
+    def validate(self) -> None:
+        try:
+            endpoint = urlsplit(self.endpoint)
+            port = endpoint.port
+        except ValueError:
+            raise ISPConfigApiError("api_config_invalid") from None
+        if (endpoint.scheme != "https" or not endpoint.hostname or not self.endpoint.isprintable()
+                or any(character.isspace() for character in self.endpoint) or "\\" in self.endpoint
+                or endpoint.username is not None or endpoint.password is not None
+                or "?" in self.endpoint or "#" in self.endpoint or port == 0
+                or not endpoint.path.endswith("/remote/json.php")
+                or not self.username or not self.username.isprintable() or not self.password
+                or any(ch in self.password for ch in "\x00\r\n")
+                or (self.ca_file is not None
+                    and (not self.ca_file.isprintable() or not Path(self.ca_file).is_absolute()))):
+            raise ISPConfigApiError("api_config_invalid")
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -42,30 +64,55 @@ class _NoRedirect(HTTPRedirectHandler):
         raise ISPConfigApiError("api_redirect_refused")
 
 
-def _settings() -> _ApiSettings:
+def read_api_settings() -> ApiSettings | None:
+    """Read the exact local config, including its ownership, without querying the API."""
     try:
-        snapshot = snapshot_managed_path(_CONFIG, max_file_bytes=8192)
+        snapshot = snapshot_managed_path(_CONFIG, max_file_bytes=_MAX_CONFIG)
         if snapshot.kind == "missing":
-            raise ISPConfigApiError("api_not_configured")
+            return None
         if snapshot.kind != "file" or snapshot.uid != 0 or snapshot.mode != 0o600:
             raise ISPConfigApiError("api_config_permissions")
         data = json.loads(snapshot.data)
         if (not isinstance(data, dict) or set(data) - {"endpoint", "username", "password", "ca_file"}
-                or any(not isinstance(data.get(key), str) or not data[key]
-                       for key in ("endpoint", "username", "password"))):
+                or any(not isinstance(data.get(key), str) for key in ("endpoint", "username", "password"))
+                or (data.get("ca_file") is not None and not isinstance(data["ca_file"], str))):
             raise ISPConfigApiError("api_config_invalid")
-        endpoint = urlsplit(data["endpoint"])
-        ca = data.get("ca_file")
-        if (endpoint.scheme != "https" or not endpoint.hostname or endpoint.username is not None
-                or endpoint.password is not None or endpoint.query or endpoint.fragment
-                or not endpoint.path.endswith("/remote/json.php")
-                or (ca is not None and (not isinstance(ca, str) or not Path(ca).is_absolute()))):
-            raise ISPConfigApiError("api_config_invalid")
-        return _ApiSettings(data["endpoint"], data["username"], data["password"], ca)
+        settings = ApiSettings(data["endpoint"], data["username"], data["password"], data.get("ca_file"))
+        settings.validate()
+        return settings
     except ISPConfigApiError:
         raise
-    except (ManagedFsError, OSError, UnicodeError, ValueError) as error:
-        raise ISPConfigApiError("api_config_invalid") from error
+    except (ManagedFsError, OSError, UnicodeError, ValueError):
+        raise ISPConfigApiError("api_config_invalid") from None
+
+
+def save_api_settings(settings: ApiSettings, expected: ApiSettings | None) -> None:
+    """Validate and atomically replace the local config with root-only permissions."""
+    settings.validate()
+    if read_api_settings() != expected:
+        raise ISPConfigApiError("api_config_changed")
+    try:
+        payload = (json.dumps(asdict(settings), ensure_ascii=True) + "\n").encode("ascii")
+        ensure_managed_file(_CONFIG, payload, mode=0o600, uid=0, gid=0, max_file_bytes=_MAX_CONFIG)
+    except (OSError, ManagedFsError):
+        raise ISPConfigApiError("api_config_write_failed") from None
+
+
+def remove_api_settings(expected: ApiSettings) -> None:
+    """Remove only the local file matching the reviewed ISPConfig credentials."""
+    if read_api_settings() != expected:
+        raise ISPConfigApiError("api_config_changed")
+    try:
+        restore_managed_path(ManagedPathSnapshot(_CONFIG, "missing"))
+    except (OSError, ManagedFsError):
+        raise ISPConfigApiError("api_config_write_failed") from None
+
+
+def _settings() -> ApiSettings:
+    settings = read_api_settings()
+    if settings is None:
+        raise ISPConfigApiError("api_not_configured")
+    return settings
 
 
 def _call(
@@ -79,16 +126,57 @@ def _call(
         if len(data) > _MAX_RESPONSE:
             raise ISPConfigApiError("api_response_invalid")
         reply = json.loads(data)
+    except ISPConfigApiError:
+        raise
     except HTTPError as error:
-        raise ISPConfigApiError(f"api_http_{error.code}") from error
-    except (URLError, OSError, UnicodeError, ValueError) as error:
-        raise ISPConfigApiError("api_unavailable_or_untrusted") from error
+        raise ISPConfigApiError(f"api_http_{error.code}") from None
+    except URLError as error:
+        if isinstance(error.reason, ssl.SSLCertVerificationError):
+            raise ISPConfigApiError("api_tls_verify_failed") from None
+        raise ISPConfigApiError("api_unavailable_or_untrusted") from None
+    except (OSError, UnicodeError, ValueError):
+        raise ISPConfigApiError("api_unavailable_or_untrusted") from None
     if not isinstance(reply, dict):
         raise ISPConfigApiError("api_response_invalid")
     if reply.get("code") != "ok":
         code = reply.get("code")
-        raise ISPConfigApiError("api_permission_denied" if code == "permission_denied" else "api_call_refused")
+        if code == "permission_denied":
+            raise ISPConfigApiError("api_permission_denied")
+        raise ISPConfigApiError("api_login_refused" if method == "login" else "api_call_refused")
     return reply.get("response")
+
+
+def _php_versions(server_id: int) -> list[dict[str, object]]:
+    if type(server_id) is not int or not 1 <= server_id <= 2_147_483_647:
+        raise ISPConfigApiError("api_target_unverified")
+    settings = _settings()
+    try:
+        tls = ssl.create_default_context(cafile=settings.ca_file)
+    except (OSError, ValueError):
+        raise ISPConfigApiError("api_ca_unavailable") from None
+    opener = build_opener(ProxyHandler({}), HTTPSHandler(context=tls), _NoRedirect())
+    session = _call(opener, settings.endpoint, "login", {"username": settings.username, "password": settings.password})
+    if not isinstance(session, str) or not session:
+        raise ISPConfigApiError("api_session_invalid")
+    try:
+        response = _call(opener, settings.endpoint, "server_get_php_versions", {
+            "session_id": session, "server_id": server_id, "php": "php-fpm", "get_full_data": True,
+        })
+    except ISPConfigApiError:
+        try:
+            _call(opener, settings.endpoint, "logout", {"session_id": session})
+        except ISPConfigApiError:
+            pass
+        raise
+    _call(opener, settings.endpoint, "logout", {"session_id": session})
+    if not isinstance(response, list) or not all(isinstance(row, dict) for row in response):
+        raise ISPConfigApiError("api_response_invalid")
+    return response
+
+
+def test_api_connection(server_id: int) -> int:
+    """Test TLS, login, read permission and logout without exporting any returned records."""
+    return len(_php_versions(server_id))
 
 
 def review_api(form: RegistrationForm) -> ApiReview:
@@ -98,26 +186,7 @@ def review_api(form: RegistrationForm) -> ApiReview:
         raise ISPConfigApiError("api_target_unverified")
     if fields.client_id not in (0, None):
         return ApiReview("api_global_registrations_only")
-    settings = _settings()
-    try:
-        tls = ssl.create_default_context(cafile=settings.ca_file)
-    except OSError as error:
-        raise ISPConfigApiError("api_ca_unavailable") from error
-    opener = build_opener(HTTPSHandler(context=tls), _NoRedirect())
-    session = _call(opener, settings.endpoint, "login", {"username": settings.username, "password": settings.password})
-    if not isinstance(session, str) or not session:
-        raise ISPConfigApiError("api_session_invalid")
-    try:
-        response = _call(opener, settings.endpoint, "server_get_php_versions", {
-            "session_id": session, "server_id": fields.server_id, "php": "php-fpm", "get_full_data": True,
-        })
-    finally:
-        try:
-            _call(opener, settings.endpoint, "logout", {"session_id": session})
-        except ISPConfigApiError:
-            pass
-    if not isinstance(response, list) or not all(isinstance(row, dict) for row in response):
-        raise ISPConfigApiError("api_response_invalid")
+    response = _php_versions(fields.server_id)
     endpoint_fields = {"php_fpm_init_script": fields.php_fpm_init_script, "php_cli_binary": fields.php_cli_binary}
     matches = [
         row for row in response if str(row.get("server_id")) == str(fields.server_id)

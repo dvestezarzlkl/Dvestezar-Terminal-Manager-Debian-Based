@@ -44,7 +44,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.14.0")
+        self.assertEqual(php_menu.menu._VERSION_, "0.15.0")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -98,6 +98,7 @@ class PHPManagerMenuTests(unittest.TestCase):
             ("t", php_menu.TXT_PHP_TEMPLATES),
             ("a", php_menu.TXT_PHP_INSTALL_PARALLEL),
             ("b", php_menu.TXT_PHP_BUILD_DRAFT),
+            ("p", php_menu.TXT_PHP_API_SETTINGS),
             ("d", php_menu.TXT_PHP_DIAGNOSTICS),
         ])
         diagnostics = actions[-1]

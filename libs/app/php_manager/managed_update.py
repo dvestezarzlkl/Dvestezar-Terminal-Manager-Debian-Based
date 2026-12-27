@@ -3,7 +3,6 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 import json
-import os
 from pathlib import Path
 from typing import Iterator
 
@@ -19,7 +18,7 @@ from .installation_usage import read_installation_usage
 from .managed_health import WebProbe, check_candidate, check_running
 from .managed_install import (
     ManagedInstallError, ManagedInstallPlan, _check_cli, _check_runtime_libraries,
-    _receipt, _staged_php, target_managed,
+    _receipt, _staged_php, managed_slot_lock, target_managed,
 )
 from .managed_inventory import ManagedPhp, _digest, read_managed_builds, runtime_root
 from .managed_revisions import (
@@ -198,18 +197,13 @@ def _switch(change: Change, candidate: Path, service: c_service) -> None:
 
 def apply_change(reviewed: Change) -> None:
     """Hold only a transient directory lock. Re-run the complete review after confirmation."""
-    import fcntl
-
     series = reviewed.plan.build.series
     plan = target_managed(series)
     if plan != reviewed.plan:
         raise ManagedInstallError("plan_changed")
-    fd = os.open(plan.build.receipt.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        with _review(reviewed.archive, reviewed.probe, series) as (fresh, candidate, service):
-            if fresh != reviewed:
-                raise ManagedInstallError("plan_changed")
-            _switch(fresh, candidate, service)
-    finally:
-        os.close(fd)
+    with managed_slot_lock(plan.build), _review(reviewed.archive, reviewed.probe, series) as (
+        fresh, candidate, service,
+    ):
+        if fresh != reviewed:
+            raise ManagedInstallError("plan_changed")
+        _switch(fresh, candidate, service)

@@ -412,19 +412,35 @@ def review_managed_artifact(plan: ManagedInstallPlan, path: Path) -> None:
         _check_cli(plan, candidate)
 
 
+@contextmanager
+def managed_slot_lock(build: ManagedPhp) -> Iterator[None]:
+    """Serialize changes to the managed slot registry with existing filesystem ownership."""
+    import fcntl
+
+    fd = os.open(build.receipt.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ManagedInstallError("runtime_busy") from error
+        yield
+    finally:
+        os.close(fd)
+
+
 def install_managed_php(plan: ManagedInstallPlan, path: Path) -> ManagedPhp:
     """Revalidate the plan and archive, then install and verify an independent runtime."""
-    check = plan_managed_php(plan.build.series)
-    if check != plan:
+    if plan_managed_php(plan.build.series) != plan:
         raise ManagedInstallError("plan_changed")
     build = plan.build
-    with _staged_php(plan, path) as candidate:
+    for directory in (build.prefix.parent, build.receipt.parent):
+        if not os.path.lexists(directory):
+            ensure_managed_directory(directory, mode=0o755, uid=0, gid=0)
+    with managed_slot_lock(build), _staged_php(plan, path) as candidate:
+        if plan_managed_php(build.series) != plan:
+            raise ManagedInstallError("plan_changed")
         _check_cli(plan, candidate)
         touch_runtime_operation()
-        _check_destination(build)
-        for directory in (build.prefix.parent, build.receipt.parent):
-            if not os.path.lexists(directory):
-                ensure_managed_directory(directory, mode=0o755, uid=0, gid=0)
         unit_before = snapshot_managed_path(build.unit_file)
         receipt_before = snapshot_managed_path(build.receipt)
         if unit_before.kind != "missing" or receipt_before.kind != "missing":

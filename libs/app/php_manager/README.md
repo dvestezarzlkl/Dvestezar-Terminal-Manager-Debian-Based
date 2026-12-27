@@ -414,6 +414,28 @@ The CLI uses the same lifecycle with an exact slot such as
 `php_mng.py --verify m8.5`, `--update m8.5 --artifact FILE` or
 `--rollback m8.5`. The legacy selector `managed` still selects PHP 8.2.
 
+### Remove and reinstall managed PHP
+
+In the managed PHP row, choose **r · Remove managed PHP**. Review the
+receipt, build, active paths, FPM socket and any known consumers before
+confirming. A registration in ISPConfig, an assigned website, another pool,
+a live PHP process or unverifiable use blocks removal. For an ISPConfig
+registration, first reassign its sites and remove the record in
+**System → Additional PHP Versions**, then choose **PHP Manager → d → r**
+to refresh the inventory.
+
+An unused slot is stopped, disabled and taken out of the managed inventory.
+Its owned runtime tree, configuration, receipt and unit definition are
+preserved in a root-only backup under `/opt/phpsys/.removed`. A previously
+retained update build stays in its build store. The vacant slot is again
+available in **PHP Manager → a · Add managed PHP**, using the same verified
+catalog and installer. In CLI, preview and apply with the same checks.
+
+```bash
+sudo ./venv310/bin/python php_mng.py --remove m8.4
+sudo ./venv310/bin/python php_mng.py --remove m8.4 --apply
+```
+
 ### ISPConfig Additional PHP Versions
 
 After successful installation on a host with ISPConfig, SysApps shows the
@@ -431,11 +453,17 @@ Jailkit section for that CLI before saving the CLI tab. After saving the
 registration, refresh PHP Manager and check the matching record ID and
 assigned website count.
 
-Optionally put `endpoint`, `username`, `password` and an optional absolute
-`ca_file` in root-owned `/etc/jb_sys_apps/ispconfig-api.json` with mode
-`0600`. Use the HTTPS `/remote/json.php` address, a locally trusted CA and an
-ISPConfig Remote User with `server_get` permission. **Compare via API** calls
-`server_get_php_versions` for global FPM registrations. The deployed Remote
-API has no add or update method for these registrations. The form remains
-available for panel entry. Credentials and API sessions stay on this server
-and are excluded from export, Hub and command output.
+Open **PHP Manager → p · Configure ISPConfig Remote API**. Under **e** enter
+the HTTPS `/remote/json.php` endpoint, the ISPConfig remote username and
+password, and optionally the absolute path to the panel's trusted CA file.
+Use the hostname covered by the certificate. For the connection test,
+**t** verifies TLS, login, `server_get_php_versions` access and logout.
+The remote user requires `server_get`. **r** clears the local connection
+configuration. The root-owned settings file
+`/etc/jb_sys_apps/ispconfig-api.json` uses mode `0600`.
+
+Each PHP row also offers **i · ISPConfig fields → p · Check Remote API and
+review differences**. It compares global registration fields through the same
+verified connection. Registration itself takes place in the ISPConfig panel.
+Credentials are stored only in the local settings file and used in HTTPS
+login. Exports, Hub data and command output carry no credentials or sessions.
