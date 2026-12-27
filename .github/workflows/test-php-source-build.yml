@@ -13,13 +13,31 @@ permissions:
   contents: read
 
 jobs:
+  profiles:
+    runs-on: ubuntu-24.04
+    outputs:
+      php: ${{ steps.versions.outputs.php }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read pinned versions
+        id: versions
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          versions = [line.split("\t")[0] for line in
+                      Path("libs/app/php_manager/build_profiles.tsv").read_text(encoding="ascii").splitlines()]
+          print(f"php={json.dumps(versions)}")
+          PY
+
   build:
+    needs: profiles
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.2.37', '8.2.36', '8.6.1']
+        php: ${{ fromJSON(needs.profiles.outputs.php) }}
     env:
       PHP_BUILD_VERSION: ${{ matrix.php }}
     steps:
@@ -28,7 +46,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential autoconf bison re2c pkg-config curl xz-utils \
-            libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev \
+            libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev libfcgi-bin \
             zlib1g-dev libzip-dev libonig-dev libicu-dev
       - name: Build and verify CLI and FPM
         run: bash libs/app/php_manager/build_php82.sh "$RUNNER_TEMP" "$PHP_BUILD_VERSION"
@@ -39,13 +57,14 @@ jobs:
           if-no-files-found: error
 
   build-focal:
+    needs: profiles
     runs-on: ubuntu-24.04
     container: ubuntu:20.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.2.37', '8.2.36', '8.6.1']
+        php: ${{ fromJSON(needs.profiles.outputs.php) }}
     env:
       PHP_BUILD_VERSION: ${{ matrix.php }}
     steps:
@@ -54,7 +73,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential autoconf bison re2c pkg-config curl ca-certificates git xz-utils \
-            libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev \
+            libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev libfcgi-bin \
             zlib1g-dev libzip-dev libonig-dev libicu-dev
           useradd --create-home --shell /bin/bash phpbuild
           install -d -o phpbuild -g phpbuild -m 700 "$RUNNER_TEMP/phpsys-focal"

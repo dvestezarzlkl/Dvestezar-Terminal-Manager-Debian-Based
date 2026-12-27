@@ -10,23 +10,31 @@ fi
 
 version="${2:-8.2.37}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-read -r digest apcu_version apcu_digest < <(
-    awk -F '\t' -v version="$version" '$1 == version { print $2, $3, $4 }' "$script_dir/build_profiles.tsv"
+if [[ ! "$version" =~ ^[1-9][0-9]?\.[0-9]{1,2}\.[0-9]{1,3}$ ]]; then
+    echo "Invalid PHP version: $version" >&2
+    exit 2
+fi
+read -r digest apcu_version apcu_digest prefix_name opcache_module < <(
+    awk -F '\t' -v version="$version" '$1 == version { print $2, $3, $4, $6, $7 }' "$script_dir/build_profiles.tsv"
 ) || {
     echo "Unsupported pinned PHP source version: $version" >&2
     exit 2
 }
-if [[ ! "$digest" =~ ^[0-9a-f]{64}$ || ! "$apcu_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$apcu_digest" =~ ^[0-9a-f]{64}$ ]]; then
+series="${version%.*}"
+if [[ ! "$digest" =~ ^[0-9a-f]{64}$ || ! "$apcu_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$apcu_digest" =~ ^[0-9a-f]{64}$ ||
+      ! "$prefix_name" =~ ^php-[0-9]+\.[0-9]+(\.[0-9]+)?$ ||
+      ( "$prefix_name" != "php-$series" && "$prefix_name" != "php-$series."* ) ]]; then
     echo "Invalid pinned source profile for PHP $version" >&2
     exit 2
 fi
 opcache=()
-prefix="/opt/phpsys/php-${version}"
-if [[ "$version" == 8.2.* ]]; then
+prefix="/opt/phpsys/$prefix_name"
+if [[ "$opcache_module" != - ]]; then
+    if [[ ! "$opcache_module" =~ ^lib/php/extensions/no-debug-non-zts-[0-9]{8}/opcache\.so$ ]]; then
+        echo "Invalid shared OPcache path for PHP $version" >&2
+        exit 2
+    fi
     opcache=(--enable-opcache)
-    # Existing ISPConfig registrations, extension_dir and php.ini use this ABI prefix.
-    # Keep it stable for the entire 8.2 line, including the upgrade test baseline.
-    prefix="/opt/phpsys/php-8.2.37"
 fi
 base_dir="$(realpath -- "$1")"
 work_dir="$(mktemp -d -- "$base_dir/phpsys-${version}.XXXXXXXX")"
@@ -68,10 +76,30 @@ runtime="$stage$prefix"
 mkdir -p "$runtime/etc/conf.d" "$runtime/etc/php-fpm.d"
 cp -- php.ini-production "$runtime/etc/php.ini"
 
-"$runtime/bin/php" -n -r 'exit(PHP_SAPI === "cli" && PHP_VERSION === $argv[1] ? 0 : 1);' -- "$version"
-"$runtime/bin/php" -n -d apc.enable_cli=1 -r 'exit(apcu_store("smoke", 42) && apcu_fetch("smoke") === 42 ? 0 : 1);'
+opcache_ini=()
+if [[ "$opcache_module" != - ]]; then
+    test -f "$runtime/$opcache_module"
+    opcache_ini=(-d "zend_extension=$runtime/$opcache_module")
+fi
+"$runtime/bin/php" -n -r 'exit(extension_loaded("Zend OPcache") === ($argv[1] === "-") ? 0 : 1);' -- "$opcache_module"
+"$runtime/bin/php" -n "${opcache_ini[@]}" -d apc.enable_cli=1 -r '
+    exit(PHP_SAPI === "cli" && PHP_VERSION === $argv[1] && extension_loaded("Zend OPcache")
+         && phpversion("apcu") === $argv[2] && apcu_store("smoke", 42) && apcu_fetch("smoke") === 42 ? 0 : 1);
+' -- "$version" "$apcu_version" 2>"$work_dir/cli-startup.log"
+if [[ -s "$work_dir/cli-startup.log" ]]; then
+    cat -- "$work_dir/cli-startup.log" >&2
+    exit 1
+fi
+
 "$runtime/sbin/php-fpm" -n -v | grep -F "PHP $version (fpm-fcgi)"
-"$runtime/sbin/php-fpm" -n -m | grep -ix apcu
+"$runtime/sbin/php-fpm" -n "${opcache_ini[@]}" -m > "$work_dir/fpm-modules.log" 2>"$work_dir/fpm-startup.log"
+if [[ -s "$work_dir/fpm-startup.log" ]]; then
+    cat -- "$work_dir/fpm-startup.log" >&2
+    exit 1
+fi
+grep -ix apcu "$work_dir/fpm-modules.log"
+awk '/^\[Zend Modules\]$/ { zend = 1; next } zend && /^Zend OPcache$/ { count++ } END { exit count != 1 }' \
+    "$work_dir/fpm-modules.log"
 smoke_config="$work_dir/fpm-smoke.conf"
 cat > "$smoke_config" <<EOF
 [global]
@@ -82,13 +110,42 @@ listen = $work_dir/fpm-smoke.sock
 pm = static
 pm.max_children = 1
 EOF
-if ! "$runtime/sbin/php-fpm" -n -t -y "$smoke_config"; then
+if ! "$runtime/sbin/php-fpm" -n "${opcache_ini[@]}" -t -y "$smoke_config"; then
     if [[ -f "$work_dir/fpm-smoke.log" ]]; then
         cat -- "$work_dir/fpm-smoke.log" >&2
     fi
     exit 1
 fi
 echo "PHP $version FPM configuration test passed"
+
+if command -v cgi-fcgi >/dev/null; then
+    cat > "$work_dir/fpm-smoke.php" <<'PHP'
+<?php
+if (PHP_SAPI !== "fpm-fcgi" || !extension_loaded("Zend OPcache")
+    || !apcu_store("smoke", 42) || apcu_fetch("smoke") !== 42) {
+    http_response_code(500);
+    exit;
+}
+echo PHP_VERSION, " APCu=", phpversion("apcu"), PHP_EOL;
+PHP
+    "$runtime/sbin/php-fpm" -n "${opcache_ini[@]}" -F -y "$smoke_config" > "$work_dir/fpm-console.log" 2>&1 &
+    smoke_pid=$!
+    finish_smoke() {
+        kill "$smoke_pid" 2>/dev/null || true
+        wait "$smoke_pid" 2>/dev/null || true
+    }
+    trap finish_smoke EXIT
+    for attempt in {1..60}; do
+        [[ ! -S "$work_dir/fpm-smoke.sock" ]] || break
+        kill -0 "$smoke_pid"
+        sleep 0.1
+    done
+    test -S "$work_dir/fpm-smoke.sock"
+    REQUEST_METHOD=GET SCRIPT_FILENAME="$work_dir/fpm-smoke.php" SCRIPT_NAME=/fpm-smoke.php \
+        cgi-fcgi -bind -connect "$work_dir/fpm-smoke.sock" | tr -d '\r' | grep -xF "$version APCu=$apcu_version"
+    finish_smoke
+    trap - EXIT
+fi
 
 if [[ "${PHPSYS_PROFILE:-}" = apt82 ]]; then
     verify_modules
