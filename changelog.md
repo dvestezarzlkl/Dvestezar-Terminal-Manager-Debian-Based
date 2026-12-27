@@ -3,7 +3,7 @@
 ## v2.26.18-rc.27
 
 - PHP Manager 0.11.0 přidává aktualizaci už migrovaného PHP 8.2 a návrat na předchozí vlastní build v nabídce `k`. Používá stejný postup v původní službě i po odebrání APT balíků ve vlastní službě (#3556).
-- Aktualizace zachovává nastavení a přesnou sadu rozšíření CLI/FPM včetně PECL. Při chybě obnoví aktivní build a ověří FPM i web. Ruční návrat používá uložený build bez archivu ke stažení.
+- Aktualizace zachovává nastavení a přesnou sadu rozšíření CLI/FPM včetně PECL. Při chybě obnoví aktivní build a ověří FPM i web. Ruční návrat používá uložený build bez archivu ke stažení. U samostatné služby blokuje přepnutí nedokončené odebrání nebo obnovení balíků PHP 8.2.
 - Nový připnutý výstup CI pro PHP 8.2.37, Ubuntu 20.04 a 24.04. Samostatná offline obnova distribučních balíků a návrat na jejich PHP zůstávají dostupné.
 
 ## v2.26.18-rc.26

@@ -253,7 +253,7 @@ TXT_PHP_APT_ERRORS = {
     "apt_archive": "Místní záloha balíků není úplná nebo se změnila.",
     "apt_package_operation": "Kontrola balíků nebo operace dpkg selhala.",
     "apt_repack": "Chybí ověřený nástroj dpkg-repack.",
-    "apt_package_set": "Balíky nebo závislosti neodpovídají přesnému plánu odebrání.",
+    "apt_package_set": "Stav balíků či závislostí neodpovídá plánu nebo změna balíků PHP 8.2 není dokončená.",
     "apt_modules": "Nepodařilo se zachovat rozšíření",
     "apt_runtime": "Nelze ověřit shodu CLI a FPM.",
     "apt_config": "Konfiguraci nelze bezpečně převzít.",

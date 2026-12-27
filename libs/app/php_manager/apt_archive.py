@@ -11,7 +11,7 @@ import tempfile
 from libs.JBLibs.managed_fs import ensure_managed_directory, ensure_managed_file
 from libs.app.runtime_lock import touch_runtime_operation
 
-from .apt_review import _review, read_apt_series
+from .apt_review import _review, _run, read_apt_series
 from .apt_runtime import ROOT
 from .managed_install import ManagedInstallError, _MASKED_RUNTIME_ENV
 from .managed_inventory import _protected
@@ -123,12 +123,21 @@ def archive(packages: Packages) -> Archive:
     return result
 
 
+def check_removed_packages() -> None:
+    """Distinguish retained conffiles from a partially installed PHP 8.2 package."""
+    states = _run("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}\n",
+                  "php8.2", "php8.2-*", ok=(0, 1))
+    if any(state not in ("not-installed", "config-files") for state in states.splitlines()):
+        raise ManagedInstallError("apt_package_set")
+
+
 def remove_packages(backup: Archive) -> None:
     backup.files()
     check_removal(backup.packages)
     # dpkg receives only the reviewed names. Never invoke purge or autoremove.
     _command("/usr/bin/dpkg", "--remove", *_names(backup.packages))
-    if read_apt_series("8.2").installed or _command("/usr/bin/dpkg", "--audit").strip():
+    check_removed_packages()
+    if _command("/usr/bin/dpkg", "--audit").strip():
         raise ManagedInstallError("apt_package_set")
 
 

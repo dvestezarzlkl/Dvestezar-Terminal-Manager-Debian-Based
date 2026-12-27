@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from libs.JBLibs.managed_fs import ManagedPathSnapshot
 from libs.app.php_manager import apt_retirement as retirement, apt_runtime as runtime, apt_update as update
-from libs.app.php_manager.apt_archive import Archive
+from libs.app.php_manager.apt_archive import Archive, check_removed_packages
 from libs.app.php_manager.apt_transition import BUILDS, DROPIN, Baseline, MigratedBuild, _override
 from libs.app.php_manager.managed_health import WebProbe
 from libs.app.php_manager.managed_install import ManagedInstallError
@@ -74,12 +74,21 @@ class MigratedUpdateTests(unittest.TestCase):
         with (
             patch.object(retirement, "retired", return_value=True),
             patch.object(retirement, "_read", return_value=self.origin),
-            patch.object(retirement, "read_apt_series", return_value=Mock(installed={"php8.2-cli": "8.2.30"})),
+            patch("libs.app.php_manager.apt_archive._run", return_value="config-files\nunpacked"),
             patch.object(retirement, "_verified") as check,
             self.assertRaisesRegex(ManagedInstallError, "apt_package_set"),
         ):
             retirement.review_migrated_runtime(self.origin.probe)
         check.assert_not_called()
+
+    def test_retained_conffiles_are_allowed_but_incomplete_packages_are_not(self) -> None:
+        for states in ("", "config-files\nnot-installed\nconfig-files"):
+            with patch("libs.app.php_manager.apt_archive._run", return_value=states):
+                check_removed_packages()
+        for state in ("installed", "unpacked", "half-installed", "half-configured", "triggers-awaited"):
+            with self.subTest(state=state), patch("libs.app.php_manager.apt_archive._run", return_value=state), \
+                    self.assertRaisesRegex(ManagedInstallError, "apt_package_set"):
+                check_removed_packages()
 
     def test_stale_review_cannot_touch_the_runtime(self) -> None:
         control = ManagedPathSnapshot(DROPIN, "file", data=_override(self.origin.build.name))

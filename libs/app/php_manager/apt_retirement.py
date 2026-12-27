@@ -14,7 +14,9 @@ from libs.JBLibs.managed_fs import (
 from libs.JBLibs.systemdService import ServiceAction, c_service, run_service_action
 from libs.app.runtime_lock import touch_runtime_operation
 
-from .apt_archive import Archive, Packages, archive, check_removal, remove_packages, restore_packages
+from .apt_archive import (
+    Archive, Packages, archive, check_removal, check_removed_packages, remove_packages, restore_packages,
+)
 from .apt_review import read_apt_series
 from .apt_runtime import APT_FPM, POOL_CONFIG, ROOT, Runtime, inspect_runtime
 from .apt_transition import (
@@ -182,8 +184,7 @@ def review_migrated_runtime(probe: WebProbe) -> Retirement:
         raise ManagedInstallError("probe_input")
     if retired():
         current = _read(probe)
-        if read_apt_series("8.2").installed:
-            raise ManagedInstallError("apt_package_set")
+        check_removed_packages()
         return replace(current, pid=_verified(current))
     transfer = review_transfer(None, probe)
     return Retirement(transfer.build, transfer.baseline, transfer.managed, probe, transfer.master)

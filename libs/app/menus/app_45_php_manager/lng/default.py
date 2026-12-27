@@ -253,7 +253,7 @@ TXT_PHP_APT_ERRORS = {
     "apt_archive": "Local package backup is incomplete or changed.",
     "apt_package_operation": "Package check or dpkg operation failed.",
     "apt_repack": "A verified dpkg-repack is required.",
-    "apt_package_set": "Package or dependency set differs from the exact removal plan.",
+    "apt_package_set": "The package state differs from the plan or a PHP 8.2 package change is incomplete.",
     "apt_modules": "Could not retain extensions",
     "apt_runtime": "Cannot verify CLI and FPM.",
     "apt_config": "Cannot safely import this configuration.",
