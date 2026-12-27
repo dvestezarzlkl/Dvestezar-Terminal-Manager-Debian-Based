@@ -15,6 +15,7 @@ _UNIT_PREFIX = "phpsys"
 # The first 8.2 installation fixed this path in systemd, ISPConfig and php-config.
 # The active patch version comes from the verified receipt, never the directory.
 PHP82_PREFIX = "php-8.2.37"
+PHP86_PREFIX = "php-8.6.1"
 _VERSION = re.compile(r"[1-9][0-9]?\.[0-9]{1,2}\.[0-9]{1,3}")
 _SHA = re.compile(r"[0-9a-f]{64}")
 RUNTIME_DIRS = ("bin", "sbin", "lib", "include", "php")
@@ -58,7 +59,7 @@ def managed_php(version: str) -> ManagedPhp:
         raise ValueError("Invalid managed PHP version")
     series = version.rsplit(".", 1)[0]
     name = f"{_UNIT_PREFIX}-php{series.replace('.', '')}"
-    directory = PHP82_PREFIX if series == "8.2" else f"php-{version}"
+    directory = {"8.2": PHP82_PREFIX, "8.6": PHP86_PREFIX}.get(series, f"php-{version}")
     return ManagedPhp(version, _PREFIX_ROOT / directory, series,
                       f"{name}-fpm.service", Path("/run") / name / "www.sock")
 

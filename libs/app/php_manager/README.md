@@ -380,40 +380,50 @@ paths, a newer installed patch, changed source or an unverifiable web stop
 the transfer. Review the service, current link and manifest before retrying
 an incomplete restore. No package removal or repository changes are made.
 
-### First managed PHP 8.2 install
+### Add parallel managed PHP
 
-1. Download the matching PHP 8.2.37 CLI/FPM artifact for x86-64 from
-   [Ubuntu 20.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51642478192/artifacts/17791127905)
-   or [Ubuntu 24.04](https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/actions/runs/51642478192/artifacts/17791087813)
-   and copy the original ZIP to the target host.
-2. Choose **PHP Manager → a · Add managed PHP 8.2**. Enter the absolute
-   server path or press Enter to browse from `/var/tmp`. The inner
-   `php-8.2.37-cli-fpm.tar.gz` also works. Repacked ZIPs are rejected.
-3. Check the preview and confirm installation. The separate build proposal
-   prepares a source build plan. It does not install PHP.
+1. Open **PHP Manager → a · Add managed PHP**. Select the compatible
+   PHP 8.2.37 or 8.6.1 CLI/FPM build. Both are published for Ubuntu 20.04
+   and 24.04 x86-64.
+2. Keep the published module profile or preview a synchronized extension
+   template against it. A template with unsupported modules cannot be applied
+   to the prebuilt binary. **Source build draft** shows the inputs needed to
+   compile a different profile on a build host.
+3. Choose **d · Download verified build**. SysApps fetches the original tarball
+   from the development release into private staging. It verifies the pinned
+   length and SHA-256, runtime libraries, CLI, FPM and APCu. A local original
+   CI ZIP or tarball is also accepted under **f**.
+4. Review the paths and confirm. PHP gets its own CLI, configuration, enabled
+   FPM unit and socket. It leaves the distribution's PHP and active websites
+   in place. The root-owned receipt records the CI run, source commit, archive
+   digest and exact executable hashes.
 
-The host selects the pinned artifact by OS and architecture. The installer
-checks the exact size and SHA-256 of the original ZIP before opening it,
-then verifies the same tar.gz payload as for direct input. A private staging
-directory holds the runtime while checking linked libraries, CLI and APCu.
-Missing libraries are reported by linker name before confirmation. Supply
-the runtime package from the host distribution. Cancelling leaves no installed
-files or service. Apply repeats the checks with a fresh copy.
+The managed row's **Updates** menu uses the same published source for
+standalone updates. It keeps stable ISPConfig paths and the verified module
+profile. The saved previous build can be restored without downloading it.
 
-The confirmation shows the version, extensions, prefix, FPM unit and socket.
-Apply installs under `/opt/phpsys/php-8.2.37`, starts and enables
-`phpsys-php82-fpm.service`, and verifies its private socket
-`/run/phpsys-php82/www.sock`. A successful install creates a root-owned
-receipt in `/etc/jb_sys_apps/php-builds/8.2.json` with both binary hashes
-and the archive's provenance. The inventory then shows a managed PHP 8.2
-row with CLI and FPM. Pre-existing managed paths block first install.
-A failed install attempts to remove its own files and unit and reports
-an incomplete cleanup if it cannot verify that outcome.
+### ISPConfig Additional PHP Versions
 
-Use **Packages and extensions** in an installed package series for APT.
-**Source build draft** reviews required and included extensions for a pinned
-profile. The build script above uses `make` and stages the archive on a build
-host. First install accepts the reviewed CI artifact and carries its exact
-platform, digest and source commit into the installation receipt.
-ISPConfig registration, site assignment and managed build replacement have
-their own workflows.
+After successful installation on a host with ISPConfig, SysApps shows the
+fields for the selected PHP installation. The same form is available under
+the PHP row's **ISPConfig fields** and in its YAML export. For CLI export,
+specify the exact slot, for example `php_mng.py --export m8.2 --yaml`,
+`php_mng.py --export m8.6 --yaml` or `php_mng.py --export apt:8.2 --yaml`.
+Site assignment remains a separate operation in ISPConfig.
+
+Enter the form through **System → Additional PHP Versions**. The report
+includes the local server, Client, Active, Sort Priority, CLI, FPM and any
+supported FastCGI paths. Only verified Jailkit sections are offered. If the
+panel requires one and the report shows none, configure and verify a local
+Jailkit section for that CLI before saving the CLI tab. After saving the
+registration, refresh PHP Manager and check the matching record ID and
+assigned website count.
+
+Optionally put `endpoint`, `username`, `password` and an optional absolute
+`ca_file` in root-owned `/etc/jb_sys_apps/ispconfig-api.json` with mode
+`0600`. Use the HTTPS `/remote/json.php` address, a locally trusted CA and an
+ISPConfig Remote User with `server_get` permission. **Compare via API** calls
+`server_get_php_versions` for global FPM registrations. The deployed Remote
+API has no add or update method for these registrations. The form remains
+available for panel entry. Credentials and API sessions stay on this server
+and are excluded from export, Hub and command output.

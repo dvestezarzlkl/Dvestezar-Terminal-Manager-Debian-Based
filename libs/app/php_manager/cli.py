@@ -18,7 +18,7 @@ from .catalog import collect_observed_versions, detect_platform
 from .discovery import as_json, discover_php
 from .extension_templates import EXTENSIONS, preview_template
 from .installation_usage import read_installation_usage, usage_inventory
-from .ispconfig_export import ISPConfigExportBlocked, build_ispconfig_export, render_export_yaml
+from .ispconfig_export import ISPConfigExportBlocked, export_installation, render_export_yaml, select_installation
 from .planning import DependencyPlanError, build_dependency_plan
 from .profiles import SERIES, PhpProfile, load_profile, make_profile, render_profile, source_profile
 from .template import TemplateValidationError, default_template_path, load_template
@@ -151,7 +151,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--yaml", action="store_true", help="format structured command results as YAML")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--plan", metavar="PHP_VERSION", help="dependency plan for a PHP minor")
-    actions.add_argument("--export", metavar="PHP_VERSION", help="ISPConfig setup fields for a PHP minor")
+    actions.add_argument("--export", metavar="INSTALLATION", help="ISPConfig fields, e.g. m8.2 or apt:8.2")
     actions.add_argument("--export-profile", metavar="PHP_VERSION", help="export the declared module/build profile")
     actions.add_argument("--import-profile", type=Path, metavar="YAML", help="validate a profile and preview its additions")
     actions.add_argument("--verify", choices=_TARGETS, help="verify the selected managed PHP 8.2 runtime")
@@ -245,7 +245,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 print(_render_structured(result, as_yaml=options.yaml))
             else:
-                result = build_ispconfig_export(inventory, options.export)
+                result = export_installation(select_installation(inventory, options.export))
                 print(render_export_yaml(result) if options.yaml else _render_structured(result, as_yaml=False))
         else:
             return _inventory(options.series, options.json)

@@ -1,4 +1,4 @@
-"""Install the first managed PHP 8.2 CLI/FPM pair from an exact CI artifact."""
+"""Install a parallel managed PHP CLI/FPM pair from an exact CI artifact."""
 
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -31,8 +31,8 @@ from .source_builds import SourceBuildProfile, source_build_profiles
 
 
 _VERSION = "8.2.37"
-_RUN_ID = 51642478192
-_SOURCE_COMMIT = "becf2b15345e02c177cb66625fc1573157dcbfb4"
+_RUN_ID = 52133038814
+_SOURCE_COMMIT = "ab40049c55e937086546e7770a2646f6ceeb1945"
 _BUILD_PREFIX = PurePosixPath("opt/phpsys") / PHP82_PREFIX
 _OPCACHE = Path("lib/php/extensions/no-debug-non-zts-20220829/opcache.so")
 _MASKED_RUNTIME_ENV = {"PATH": os.defpath, "LC_ALL": "C"}
@@ -64,16 +64,41 @@ class ManagedArtifact:
 # Exact tar.gz payload and original GitHub Actions ZIP from the same job.
 _ARTIFACTS = {
     artifact.ubuntu: artifact for artifact in (
-        ManagedArtifact("20.04", 17791127905, 46418405,
-                        "b329005ccf540aabf978a33ecc09fbfbdf4d656e1339b9d2532c86f52cf5404c",
-                        45772284, "851a304a036f449087c4a7e6beb46a89aff37a52871a2cf6f6f40fb7d0bfbff4",
-                        "df11c057caf9809e5925dbc308ede5948715f07ed2226b4cda11a054f66565fe"),
-        ManagedArtifact("24.04", 17791087813, 39414708,
-                        "c4ec6a718213d7d55506fd2a53f40dba4a127681c4e327c52a80090f4f77a503",
-                        39114459, "472965ecb1a5987052f7637d8fa4f590f8b6f6d8294be62752cdcb179c8be13f",
-                        "a83e3e29c4df2fea7e3535db6f411c98243c0cbd6903cc7f4640928028572105"),
+        ManagedArtifact("20.04", 17985247963, 46423454,
+                        "dfe1ff8caacf54eea74470bbd5d3dee2dbd2f070b265c0ef212805c4524d3c82",
+                        45776692, "c6e2a74cc0f813bf7df657d55b8e2ceefcc14d21a52f87135705ee2f67b66699",
+                        "d857afbeea7ae26e650abfbd59e7083e69592fcf24da1a6d806400ad402340ad"),
+        ManagedArtifact("24.04", 17985822254, 39414735,
+                        "c95fec222c633acc3c4b2f262a6391fc127d11d3a291fe531ca9cf7a4a6cadaa",
+                        39115800, "3e5ef923aabae8d6d990d1e856738a5e053b78f72a62d401458df10bfb18621b",
+                        "9e62944a66e0cb3f6e670ec2c17d70a9e7d7fc3c86e075517634ce4284a3f65d"),
     )
 }
+
+_ARTIFACTS_86 = {
+    artifact.ubuntu: artifact for artifact in (
+        ManagedArtifact("20.04", 17986190382, 60834226,
+                        "e3a9238d636d84a3b420c9ebeae0fa71612899dd204b2561a8605bd4c89728e6",
+                        60012787, "9ca833281a93b0f129773ca2338f3f9294b4742e039c7d362aef53add6c021e6",
+                        "c6f68fca0b4dad797f7051c8744ee48fed20ef8ed840a59180d7c05fb34440c6"),
+        ManagedArtifact("24.04", 17985712384, 53172182,
+                        "5dd623c0c11b92c9500c9b0d394d022a0904ad3f200c9a1e6f1cb51fbcb230a1",
+                        52756965, "19a5d58c9e4ee8554cbc35c5c1554caf9abd50bb87e3b0eb159b5c91b2d8d037",
+                        "d0b366afb1f1731fb2bb3ca363ff19d5ead090267865ce0bd9ca3440bb988cbd"),
+    )
+}
+
+
+@dataclass(frozen=True)
+class PublishedBuild:
+    version: str
+    run: int
+    commit: str
+    artifacts: dict[str, ManagedArtifact]
+
+
+_PHP86 = PublishedBuild("8.6.1", _RUN_ID, _SOURCE_COMMIT, _ARTIFACTS_86)
+MANAGED_SERIES = ("8.2", "8.6")
 
 
 class RuntimeProfile(Protocol):
@@ -91,6 +116,8 @@ class ManagedInstallPlan:
     build: ManagedPhp
     artifact: ManagedArtifact
     profile: SourceBuildProfile
+    workflow_run: int = _RUN_ID
+    source_commit: str = _SOURCE_COMMIT
 
 
 def _check_destination(build: ManagedPhp) -> None:
@@ -104,18 +131,23 @@ def _check_destination(build: ManagedPhp) -> None:
             raise ManagedInstallError("unsafe_directory")
 
 
-def compatible_php82(host: dict[str, str]) -> ManagedInstallPlan:
-    """Resolve the pinned target for display even outside a running systemd host."""
-    artifact = _ARTIFACTS.get(host["version_id"])
-    if host["os_id"] != "ubuntu" or host["arch"] != "x86_64" or artifact is None:
+def compatible_managed(host: dict[str, str], series: str) -> ManagedInstallPlan:
+    """Resolve a published build for the detected host and explicitly selected series."""
+    release = {"8.2": PublishedBuild(_VERSION, _RUN_ID, _SOURCE_COMMIT, _ARTIFACTS), "8.6": _PHP86}.get(series)
+    artifact = release.artifacts.get(host["version_id"]) if release else None
+    if host["os_id"] != "ubuntu" or host["arch"] != "x86_64" or release is None or artifact is None:
         raise ManagedInstallError("platform")
-    build = managed_php(_VERSION)
+    build = managed_php(release.version)
     profile = next(profile for profile in source_build_profiles() if profile.version == build.version)
-    return ManagedInstallPlan(build, artifact, profile)
+    return ManagedInstallPlan(build, artifact, profile, release.run, release.commit)
 
 
-def target_php82() -> ManagedInstallPlan:
-    """Resolve the same compatible artifact for first install and upgrade."""
+def compatible_php82(host: dict[str, str]) -> ManagedInstallPlan:
+    return compatible_managed(host, "8.2")
+
+
+def target_managed(series: str) -> ManagedInstallPlan:
+    """Detect the compatible artifact while checking the actual systemd host."""
     if os.name != "posix" or os.geteuid() != 0:
         raise ManagedInstallError("root_required")
     if not haveSystemd():
@@ -124,14 +156,22 @@ def target_php82() -> ManagedInstallPlan:
         host = detect_platform()
     except PlatformMismatchError as exc:
         raise ManagedInstallError("platform") from exc
-    return compatible_php82(host)
+    return compatible_managed(host, series)
+
+
+def target_php82() -> ManagedInstallPlan:
+    return target_managed("8.2")
+
+
+def plan_managed_php(series: str) -> ManagedInstallPlan:
+    """Select the pinned artifact and check that the independent slot is free."""
+    plan = target_php82() if series == "8.2" else target_managed(series)
+    _check_destination(plan.build)
+    return plan
 
 
 def plan_managed_php82() -> ManagedInstallPlan:
-    """Select the pinned artifact for the exact host and check for collisions."""
-    plan = target_php82()
-    _check_destination(plan.build)
-    return plan
+    return plan_managed_php("8.2")
 
 
 @contextmanager
@@ -193,7 +233,7 @@ def verify_managed_artifact(
         raise ManagedInstallError("artifact_file") from exc
 
 
-def _unpack_php(archive: BinaryIO, destination: Path) -> None:
+def _unpack_php(archive: BinaryIO, destination: Path, build_prefix: PurePosixPath = _BUILD_PREFIX) -> None:
     """Extract the PHP recipe's fixed prefix and its one internal phar link."""
     archive.seek(0)
     phar = PurePosixPath("bin/phar")
@@ -201,9 +241,9 @@ def _unpack_php(archive: BinaryIO, destination: Path) -> None:
     with tarfile.open(fileobj=archive, mode="r:gz") as source:
         for member in source:
             name = PurePosixPath(member.name)
-            if not name.is_relative_to(_BUILD_PREFIX) or ".." in name.parts:
+            if not name.is_relative_to(build_prefix) or ".." in name.parts:
                 raise ManagedInstallError("artifact_layout")
-            relative = name.relative_to(_BUILD_PREFIX)
+            relative = name.relative_to(build_prefix)
             if relative in paths or (relative != phar and relative.is_relative_to(phar)):
                 raise ManagedInstallError("artifact_layout")
             paths.add(relative)
@@ -226,14 +266,20 @@ def _unpack_php(archive: BinaryIO, destination: Path) -> None:
                 raise ManagedInstallError("artifact_layout")
 
 
+def shared_opcache(build: ManagedPhp) -> Path | None:
+    """The pinned 8.2 build loads a module. The 8.6 build contains OPcache."""
+    return _OPCACHE if build.series == "8.2" else None
+
+
 def _write_php_configuration(plan: ManagedInstallPlan) -> None:
     build = plan.build
     ini = build.prefix / "etc/php.ini"
-    opcache = build.prefix / _OPCACHE
-    if not opcache.is_file():
-        raise ManagedInstallError("artifact_layout")
-    # The shipped ini is php.ini-production. Load the shared OPcache from this build.
-    php_ini = ini.read_bytes() + f'\nzend_extension="{opcache}"\n'.encode("ascii")
+    php_ini = ini.read_bytes()
+    if (relative := shared_opcache(build)) is not None:
+        opcache = build.prefix / relative
+        if not opcache.is_file():
+            raise ManagedInstallError("artifact_layout")
+        php_ini += f'\nzend_extension="{opcache}"\n'.encode("ascii")
     fpm_conf = (
         f"[global]\nerror_log = syslog\nsyslog.ident = {build.unit_file.stem}\ndaemonize = no\n"
         f"include = {build.prefix}/etc/php-fpm.d/*.conf\n"
@@ -252,10 +298,11 @@ def _write_php_configuration(plan: ManagedInstallPlan) -> None:
         ensure_managed_file(path, data, mode=0o644, uid=0, gid=0)
 
 
-def _check_runtime_libraries(prefix: Path) -> None:
+def _check_runtime_libraries(prefix: Path, opcache: Path | None = _OPCACHE) -> None:
     # Only inspect staged binaries after verifying the exact upstream archive.
     missing: set[str] = set()
-    for relative in (Path("bin/php"), Path("sbin/php-fpm"), _OPCACHE):
+    paths = (Path("bin/php"), Path("sbin/php-fpm"))
+    for relative in paths if opcache is None else (*paths, opcache):
         binary = prefix / relative
         if not binary.is_file():
             raise ManagedInstallError("artifact_layout")
@@ -342,8 +389,8 @@ def _receipt(plan: ManagedInstallPlan, runtime: Path | None = None) -> bytes:
         "fpm_sha256": _digest(runtime / "sbin/php-fpm"),
         "artifact_sha256": plan.artifact.sha256,
         "artifact_id": plan.artifact.artifact_id,
-        "workflow_run": _RUN_ID,
-        "source_commit": _SOURCE_COMMIT,
+        "workflow_run": plan.workflow_run,
+        "source_commit": plan.source_commit,
         "target": plan.artifact.target,
     }, indent=2) + "\n").encode("ascii")
 
@@ -356,10 +403,11 @@ def _staged_php(plan: ManagedInstallPlan, path: Path) -> Iterator[Path]:
         candidate = Path(work) / build.prefix.name
         with tempfile.TemporaryFile(dir=work) as checked:
             verify_managed_artifact(plan, path, checked)
-            _unpack_php(checked, candidate)
+            build_prefix = PurePosixPath(build.prefix.as_posix().lstrip("/"))
+            _unpack_php(checked, candidate, build_prefix)
         if _digest(candidate / "bin/php") != plan.artifact.cli_sha256:
             raise ManagedInstallError("artifact_digest")
-        _check_runtime_libraries(candidate)
+        _check_runtime_libraries(candidate, shared_opcache(build))
         yield candidate
 
 
@@ -371,7 +419,8 @@ def review_managed_artifact(plan: ManagedInstallPlan, path: Path) -> None:
 
 def install_managed_php(plan: ManagedInstallPlan, path: Path) -> ManagedPhp:
     """Revalidate the plan and archive, then install and verify an independent runtime."""
-    if plan_managed_php82() != plan:
+    check = plan_managed_php82() if plan.build.series == "8.2" else plan_managed_php(plan.build.series)
+    if check != plan:
         raise ManagedInstallError("plan_changed")
     build = plan.build
     with _staged_php(plan, path) as candidate:

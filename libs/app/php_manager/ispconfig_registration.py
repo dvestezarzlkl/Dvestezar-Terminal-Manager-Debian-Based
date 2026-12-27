@@ -80,16 +80,20 @@ def read_assigned_websites(record: Registration, sapi: str) -> tuple[AssignedWeb
         return None
 
 
+def _local_server_id() -> int:
+    with _CONFIG.open(encoding="utf-8") as config:
+        data = config.read(65_537)
+    matches = _SERVER_ID.findall(data)
+    if len(data) > 65_536 or len(matches) != 1 or int(matches[0]) < 1:
+        raise ValueError("ISPConfig local server ID unavailable")
+    return int(matches[0])
+
+
 def read_registrations() -> tuple[Registration, ...] | None:
     """Return records for the configured local server, or None without evidence."""
     try:
-        with _CONFIG.open(encoding="utf-8") as config:
-            data = config.read(65_537)
-        matches = _SERVER_ID.findall(data)
-        if len(data) > 65_536 or len(matches) != 1 or int(matches[0]) < 1:
-            return None
+        server_id = _local_server_id()
         client = _ispconfig_client()
-        server_id = int(matches[0])
         web_count_query = (
             "(SELECT COUNT(DISTINCT web_domain.domain_id) FROM web_domain "
             "WHERE web_domain.server_id = server_php.server_id "

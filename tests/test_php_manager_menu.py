@@ -44,7 +44,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.12.0")
+        self.assertEqual(php_menu.menu._VERSION_, "0.13.0")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -96,7 +96,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         self.assertEqual([(item.choice, item.label.strip()) for item in actions], [
             ("u", php_menu.TXT_PHP_CHECK_UPDATE),
             ("t", php_menu.TXT_PHP_TEMPLATES),
-            ("a", php_menu.TXT_PHP_INSTALL_82),
+            ("a", php_menu.TXT_PHP_INSTALL_PARALLEL),
             ("b", php_menu.TXT_PHP_BUILD_DRAFT),
             ("d", php_menu.TXT_PHP_DIAGNOSTICS),
         ])
@@ -117,7 +117,7 @@ class PHPManagerMenuTests(unittest.TestCase):
     def test_first_managed_php_action_confirms_before_install_and_refreshes(self):
         from libs.app.menus.app_45_php_manager import menu as pm
         from libs.app.php_manager.managed_inventory import managed_php
-        from libs.app.php_manager.managed_install import ManagedInstallPlan, _ARTIFACTS
+        from libs.app.php_manager.managed_install import ManagedInstallError, ManagedInstallPlan, _ARTIFACTS
         from libs.app.php_manager.source_builds import source_build_profiles
 
         instance = pm.menu()
@@ -125,23 +125,30 @@ class PHPManagerMenuTests(unittest.TestCase):
         instance._refresh_requested = False
         plan = ManagedInstallPlan(managed_php("8.2.37"), _ARTIFACTS["24.04"], source_build_profiles()[0])
         path = Path("/var/tmp/php-8.2.37-cli-fpm.tar.gz")
+        plan_choice = SimpleNamespace(item=SimpleNamespace(data=plan))
+        file_choice = SimpleNamespace(item=SimpleNamespace(data="file"))
+        choices = [None, plan_choice, file_choice, plan_choice, file_choice, plan_choice, file_choice]
         with patch.object(pm, "plan_managed_php82", return_value=plan), \
-                patch.object(pm, "get_input", side_effect=[None, "", str(path), ""]), \
+                patch.object(pm, "plan_managed_php", side_effect=ManagedInstallError("occupied")), \
+                patch.object(pm, "select", side_effect=choices), \
+                patch.object(pm, "load_catalog", return_value=SimpleNamespace(templates=())), \
+                patch.object(pm, "get_input", side_effect=["", str(path), ""]), \
                 patch.object(pm, "selectFile", side_effect=[None, Path("/var/tmp/build.zip")]) as picker, \
                 patch.object(pm, "review_managed_artifact") as verify, \
                 patch.object(pm, "confirm", side_effect=[False, True]) as confirm, \
                 patch.object(pm, "install_managed_php", return_value=plan.build) as install, \
+                patch.object(instance, "_refresh_inventory"), \
                 patch.object(pm, "cls"), patch("builtins.print"):
-            self.assertFalse(instance._add_managed_php82(None).hasError)
+            self.assertFalse(instance._add_managed_php(None).hasError)
             picker.assert_not_called()
-            self.assertFalse(instance._add_managed_php82(None).hasError)
+            self.assertFalse(instance._add_managed_php(None).hasError)
             verify.assert_not_called()
             confirm.assert_not_called()
-            self.assertFalse(instance._add_managed_php82(None).hasError)
+            self.assertFalse(instance._add_managed_php(None).hasError)
             verify.assert_called_once_with(plan, path)
             install.assert_not_called()
             self.assertFalse(instance._refresh_requested)
-            self.assertIn(plan.build.version, instance._add_managed_php82(None).ok)
+            self.assertIn(plan.build.version, instance._add_managed_php(None).ok)
             self.assertEqual(confirm.call_count, 2)
             self.assertEqual(picker.call_count, 2)
             verify.assert_called_with(plan, Path("/var/tmp/build.zip"))

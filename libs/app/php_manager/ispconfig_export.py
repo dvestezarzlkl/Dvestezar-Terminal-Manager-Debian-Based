@@ -13,6 +13,8 @@ from pathlib import PurePath
 from typing import Any, Mapping, Optional
 
 from .catalog import minor_version
+from .installation_usage import InstallationUsage, read_installation_usage
+from .ispconfig_form import RegistrationForm, registration_form
 
 
 EXPORT_SCHEMA = "phpsys-ispconfig-export/v1"
@@ -90,7 +92,7 @@ def _usage_mapping(value: object) -> tuple[str, Optional[dict[str, int]]]:
 def _validate_export(value: Mapping[str, Any]) -> dict[str, Any]:
     if value.get("schema") != EXPORT_SCHEMA:
         raise ISPConfigExportBlocked("export_schema_invalid")
-    for key in ("read_only", "apply_supported", "writes_performed", "dbispconfig_access"):
+    for key in ("read_only", "apply_supported", "writes_performed"):
         expected = key == "read_only"
         if value.get(key) is not expected:
             raise ISPConfigExportBlocked(f"export_{key}_flag_invalid")
@@ -108,6 +110,8 @@ def _validate_export(value: Mapping[str, Any]) -> dict[str, Any]:
             raise ISPConfigExportBlocked(f"{path}_contains_configuration_content")
 
     walk(value)
+    if type(value.get("dbispconfig_access")) is not bool:
+        raise ISPConfigExportBlocked("export_dbispconfig_access_flag_invalid")
     return dict(value)
 
 
@@ -240,6 +244,38 @@ def build_ispconfig_export(
         ),
         "next_step": "review_only_no_ispconfig_apply",
     }
+    return _validate_export(export)
+
+
+def select_installation(inventory: dict[str, Any], selector: str) -> InstallationUsage:
+    """A bare minor only works when one installation has been observed."""
+    managed = selector.startswith("m")
+    system = selector.startswith("apt:")
+    version = minor_version(selector[1:] if managed else selector[4:] if system else selector)
+    possibilities = [
+        usage for usage in read_installation_usage(inventory)
+        if usage.installation.series == version
+        and (not managed or usage.installation.managed) and (not system or not usage.installation.managed)
+    ]
+    if len(possibilities) != 1:
+        raise ISPConfigExportBlocked("target_ambiguous_or_missing_use_mX.Y_or_apt:X.Y")
+    return possibilities[0]
+
+
+def export_installation(usage: InstallationUsage, form: RegistrationForm | None = None) -> dict[str, Any]:
+    """Use one verified installation for paths, registered ID and site counts."""
+    view = usage.installation
+    row = usage.registration.observed
+    mapping = None
+    if usage.registration.state == "registered" and row is not None and usage.ispconfig_webs is not None:
+        mapping = {"state": "confirmed", "server_php_id": row.record_id, "web_count": usage.ispconfig_webs}
+    export = build_ispconfig_export({
+        "ispconfig": {"state": usage.ispconfig_state},
+        "installations": view.binaries, "services": view.services, "pools": view.pools,
+    }, view.series, mapping)
+    proposal = form or registration_form(usage)
+    export["ispconfig_registration"] = proposal.export()
+    export["dbispconfig_access"] = proposal.server is not None
     return _validate_export(export)
 
 

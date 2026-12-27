@@ -7,11 +7,12 @@ import re
 import subprocess
 import tarfile
 import tempfile
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from collections.abc import Callable, Iterable
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from libs.JBLibs.c_menu import (
     c_menu,
@@ -39,8 +40,9 @@ from libs.app.php_manager.extension_templates import (
 )
 from libs.app.php_manager.managed_install import (
     ManagedInstallError, ManagedInstallPlan, install_managed_php, plan_managed_php82, review_managed_artifact,
-    compatible_php82, target_php82,
+    MANAGED_SERIES, compatible_managed, compatible_php82, plan_managed_php, target_managed, target_php82,
 )
+from libs.app.php_manager.managed_download import download_managed_release
 from libs.app.php_manager.managed_health import WebProbe
 from libs.app.php_manager.managed_revisions import BuildIdentity
 from libs.app.php_manager.managed_update import Change, apply_change, build_labels, review_change
@@ -48,11 +50,13 @@ from libs.app.php_manager.source_builds import SourceBuildProfile, source_build_
 from libs.app.php_manager.profiles import load_profile, make_profile, render_profile
 from libs.app.php_manager.ispconfig_export import (
     ISPConfigExportBlocked,
-    build_ispconfig_export,
+    export_installation,
     render_export_yaml,
 )
 from libs.app.php_manager.installation_usage import InstallationUsage, read_installation_usage, usage_inventory
 from libs.app.php_manager.ispconfig_registration import SAPI_REGISTRATION_FIELDS, SAPI_WEBSITE_MODES
+from libs.app.php_manager.ispconfig_form import RegistrationForm, registration_form
+from libs.app.php_manager.ispconfig_api import ISPConfigApiError, review_api
 from libs.app.php_manager.ini_editor import observed_ini, verify_loaded_ini
 from libs.app.php_manager.planning import DependencyPlanError, build_dependency_plan
 from libs.app.php_manager.template import (
@@ -112,9 +116,9 @@ def _cached_update(view: InstallationUsage, snapshot: AptSeries | None = None) -
         if not profiles:
             return _UpdateReview(TXT_PHP_TABLE_NO_TARGET, None, (TXT_PHP_NO_MANAGED_CANDIDATE,))
         latest = max(profiles, key=lambda profile: tuple(map(int, profile.version.split("."))))
-        if installation.series == "8.2":
+        if installation.series in MANAGED_SERIES:
             try:
-                plan = compatible_php82(platform)
+                plan = compatible_php82(platform) if installation.series == "8.2" else compatible_managed(platform, installation.series)
                 current, _ = build_labels(plan.build)
                 target_build = BuildIdentity(plan.build, plan.artifact.cli_sha256)
                 if current and (current.build.version != version or current.patch > target_build.patch):
@@ -559,6 +563,35 @@ def _choose_archive(plan: ManagedInstallPlan) -> Path | None:
     )
 
 
+@contextmanager
+def _managed_archive(plan: ManagedInstallPlan) -> Iterator[Path | None]:
+    chosen = select(
+        TXT_PHP_RELEASE_SOURCE, [
+            select_item(TXT_PHP_RELEASE_DOWNLOAD, "d", "download"),
+            select_item(TXT_PHP_LOCAL_ARCHIVE, "f", "file"),
+        ],
+    )
+    if chosen is None or chosen.item is None:
+        yield None
+        return
+    if chosen.item.data == "file":
+        yield _choose_archive(plan)
+        return
+    print_processing_status(TXT_PHP_RELEASE_DOWNLOADING)
+    with ExitStack() as stack:
+        try:
+            with runtime_operation("php_download_published"):
+                artifact = stack.enter_context(download_managed_release(plan))
+        except ManagedInstallError as error:
+            if str(error) != "artifact_download":
+                raise
+            if not confirm(TXT_PHP_RELEASE_FALLBACK):
+                yield None
+                return
+            artifact = _choose_archive(plan)
+        yield artifact
+
+
 def _change_preview(change: Change) -> None:
     build = change.plan.build
     sites = TXT_PHP_NOT_VERIFIED if change.websites is None else ", ".join(change.websites) or "0"
@@ -620,11 +653,11 @@ class _UpdatesMenu(c_menu):
         view = self.usage.installation
         self.menu = [c_menu_item(TXT_PHP_CHECK_THIS, "c", self._review)]
         if view.managed:
-            if view.series != "8.2":
+            if view.series not in MANAGED_SERIES:
                 self.menu.append(c_menu_item(TXT_PHP_NO_MANAGED_CANDIDATE))
                 return
             try:
-                plan = target_php82()
+                plan = target_php82() if view.series == "8.2" else target_managed(view.series)
             except ManagedInstallError:
                 self.menu.append(c_menu_item(TXT_PHP_NO_MANAGED_CANDIDATE))
                 return
@@ -708,33 +741,33 @@ class _UpdatesMenu(c_menu):
     def _managed_change(self, item: c_menu_item) -> onSelReturn:
         rollback = item.choice == "r"
         view = self.usage.installation
-        if not view.managed or view.series != "8.2" or item.choice not in ("u", "r"):
+        if not view.managed or view.series not in MANAGED_SERIES or item.choice not in ("u", "r"):
             return onSelReturn(err=TXT_PHP_NO_MANAGED_CANDIDATE)
         try:
-            plan = target_php82()
+            plan = target_php82() if view.series == "8.2" else target_managed(view.series)
             if self.current is None or view.builds != (self.current.build.version,):
                 raise ManagedInstallError("plan_changed")
-            archive = None if rollback else _choose_archive(plan)
-            if not rollback and archive is None:
-                return onSelReturn()
-            endpoint = get_input(TXT_PHP_SWITCH_WEB, accept_empty=True, clearScreen=True,
-                                 titleNote=TXT_PHP_SWITCH_WEB_NOTE)
-            if endpoint is None:
-                return onSelReturn()
-            probe = WebProbe.parse(endpoint.strip())
-            print_processing_status(TXT_PHP_SWITCH_REVIEW)
-            with runtime_operation("php_review_switch"):
-                change = review_change(archive, probe)
-            if self.current != change.origin.reference or item.data != change.target.reference:
-                raise ManagedInstallError("plan_changed")
-            _change_preview(change)
-            if not confirm(TXT_PHP_SWITCH_CONFIRM, processingText=TXT_PHP_SWITCH_PROGRESS):
-                return onSelReturn()
-            with runtime_operation("php_apply_switch"):
-                try:
-                    apply_change(change)
-                finally:
-                    self.changed()
+            with (nullcontext(None) if rollback else _managed_archive(plan)) as archive:
+                if not rollback and archive is None:
+                    return onSelReturn()
+                endpoint = get_input(TXT_PHP_SWITCH_WEB, accept_empty=True, clearScreen=True,
+                                     titleNote=TXT_PHP_SWITCH_WEB_NOTE)
+                if endpoint is None:
+                    return onSelReturn()
+                probe = WebProbe.parse(endpoint.strip())
+                print_processing_status(TXT_PHP_SWITCH_REVIEW)
+                with runtime_operation("php_review_switch"):
+                    change = review_change(archive, probe, series=view.series)
+                if self.current != change.origin.reference or item.data != change.target.reference:
+                    raise ManagedInstallError("plan_changed")
+                _change_preview(change)
+                if not confirm(TXT_PHP_SWITCH_CONFIRM, processingText=TXT_PHP_SWITCH_PROGRESS):
+                    return onSelReturn()
+                with runtime_operation("php_apply_switch"):
+                    try:
+                        apply_change(change)
+                    finally:
+                        self.changed()
             self.usage = next((row for row in read_installation_usage(discover_php())
                                if row.installation.managed and row.installation.series == view.series), self.usage)
             return onSelReturn(ok=TXT_PHP_SWITCH_OK.format(build=change.target.label))
@@ -830,6 +863,35 @@ class _SeriesMenu(c_menu):
             return f"{prefix} #{row.record_id}"
         return TXT_PHP_NOT_VERIFIED if row is None else f"{TXT_PHP_NOT_VERIFIED} #{row.record_id}"
 
+def _registration_lines(form: RegistrationForm) -> tuple[str, ...]:
+    fields = form.fields
+    values = (
+        ("Name", fields.name),
+        ("Active", fields.active),
+        ("Server", f"{form.server.name} (#{form.server.id})" if form.server else None),
+        ("Client", TXT_PHP_ISP_ALL_CLIENTS if fields.client_id == 0 else fields.client_id),
+        ("PHP Sort Priority", fields.sortprio),
+        ("FastCGI binary", fields.php_fastcgi_binary),
+        ("FastCGI php.ini directory", fields.php_fastcgi_ini_dir),
+        ("FPM service", fields.php_fpm_init_script),
+        ("FPM php.ini directory", fields.php_fpm_ini_dir),
+        ("FPM pool directory", fields.php_fpm_pool_dir),
+        ("FPM socket directory", fields.php_fpm_socket_dir),
+        ("PHP CLI binary", fields.php_cli_binary),
+        ("Jailkit section", fields.php_jk_section),
+        ("Host / UUID", f"{form.host} / {form.instance}" if form.instance else form.host),
+        ("server_php_id", form.record_id),
+        (TXT_PHP_ISPCONFIG_WEB_COUNT, form.web_count),
+    )
+    return (
+        "ISPConfig / System / Additional PHP Versions",
+        TXT_PHP_ISP_PANEL_APPLY,
+        *(f"{label}  {value if value is not None else TXT_PHP_ISP_NOT_APPLICABLE}" for label, value in values),
+        f"{TXT_PHP_ISP_REGISTRATION_STATE}  {form.state}",
+        *((f"{TXT_PHP_ISP_DIFF}  {', '.join(form.differences)}",) if form.differences else ())
+    )
+
+
 class _ISPConfigMenu(c_menu):
     """Instructions and YAML review for the selected installation only."""
 
@@ -840,37 +902,50 @@ class _ISPConfigMenu(c_menu):
     def onEnterMenu(self) -> None:
         self.usage: InstallationUsage = self._runSelItem.data
         self.title = TXT_PHP_ISPCONFIG_FIELDS
-        self.menu = [c_menu_item(TXT_PHP_ISPCONFIG_READ_ONLY),
-                     c_menu_item(TXT_PHP_ISPCONFIG_VALUES, "i", self._show_fields),
+        self.form = registration_form(self.usage)
+        self.menu = [c_menu_item(TXT_PHP_ISPCONFIG_VALUES, "i", self._show_fields),
+                     c_menu_item(TXT_PHP_ISP_PLACEMENT, "c", self._placement),
+                     c_menu_item(TXT_PHP_ISP_CHECK_API, "p", self._api_review),
                      c_menu_item(TXT_PHP_EXPORT, "e", self._export)]
 
     def _show_fields(self, item: c_menu_item) -> onSelReturn:
-        labels = {
-            "php_cli_binary": TXT_PHP_CLI_BINARY,
-            "php_fastcgi_binary": TXT_PHP_CGI_BINARY,
-            "php_fastcgi_ini_dir": TXT_PHP_CGI_INI,
-            "php_fpm_init_script": TXT_PHP_FPM_SERVICE,
-            "php_fpm_ini_dir": TXT_PHP_FPM_INI,
-            "php_fpm_pool_dir": TXT_PHP_FPM_POOL,
-            "php_fpm_socket_dir": TXT_PHP_FPM_SOCKET,
-        }
-        fields = self.usage.installation.fields
+        return _ExtensionDraftMenu._show_report(_registration_lines(self.form))
+
+    def _placement(self, item: c_menu_item) -> onSelReturn:
+        if not self.form.clients:
+            return onSelReturn(err=TXT_PHP_NOT_VERIFIED)
+        clients = select("Client", [
+            select_item(client.name or TXT_PHP_ISP_ALL_CLIENTS, str(client.id), client.id)
+            for client in self.form.clients
+        ])
+        if clients is None or clients.item is None:
+            return onSelReturn()
+        priority = get_input("PHP Sort Priority", accept_empty=True,
+                             titleNote=f"{TXT_PHP_ISP_CURRENT_PRIORITY} {self.form.fields.sortprio}")
+        if priority is None:
+            return onSelReturn()
+        try:
+            value = int(priority) if priority else self.form.fields.sortprio
+            self.form = self.form.with_choices(clients.item.data, value, self.form.fields.php_jk_section)
+        except ValueError:
+            return onSelReturn(err=TXT_PHP_ISP_PRIORITY_ERROR)
+        return self._show_fields(item)
+
+    def _api_review(self, item: c_menu_item) -> onSelReturn:
+        try:
+            status = review_api(self.form)
+        except ISPConfigApiError as error:
+            return onSelReturn(err=f"ISPConfig Remote API  {error}")
         return _ExtensionDraftMenu._show_report((
-            "ISPConfig / System / Additional PHP Versions",
-            TXT_PHP_ISPCONFIG_READ_ONLY,
-            *(f"{label}  {fields.get(key, TXT_PHP_NOT_VERIFIED)}" for key, label in labels.items()),
+            f"ISPConfig Remote API  {status.state}",
+            f"server_php_id  {status.registration_id or TXT_PHP_ISP_NOT_APPLICABLE}",
+            f"{TXT_PHP_ISP_DIFF}  {', '.join(status.differences) or '—'}",
+            TXT_PHP_ISP_PANEL_APPLY,
         ))
 
     def _export(self, item: c_menu_item) -> onSelReturn:
-        view = self.usage.installation
-        record = self.usage.registration.observed
-        mapping = ({"state": "confirmed", "server_php_id": record.record_id,
-                    "web_count": self.usage.ispconfig_webs}
-                   if record is not None and self.usage.ispconfig_webs is not None else None)
-        inventory = {"ispconfig": {"state": self.usage.ispconfig_state},
-                     "installations": view.binaries, "services": view.services, "pools": view.pools}
         try:
-            return _save_report(render_export_yaml(build_ispconfig_export(inventory, view.series, mapping)), ".yaml")
+            return _save_report(render_export_yaml(export_installation(self.usage, self.form)), ".yaml")
         except ISPConfigExportBlocked as exc:
             return onSelReturn(err=f"{TXT_PHP_EXPORT_BLOCKED}  {exc}")
 
@@ -880,7 +955,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.12.0"
+    _VERSION_: str = "0.13.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -963,41 +1038,77 @@ class menu(c_menu):
         self.menu += [
             c_menu_item(TXT_PHP_CHECK_UPDATE, "u", self._check_updates, processingText=TXT_PHP_CHECK_APT),
             c_menu_item(TXT_PHP_TEMPLATES, "t", self._templates_menu),
-            c_menu_item(TXT_PHP_INSTALL_82, "a", self._add_managed_php82),
+            c_menu_item(TXT_PHP_INSTALL_PARALLEL, "a", self._add_managed_php),
             c_menu_item(TXT_PHP_BUILD_DRAFT, "b", self._source_build_menu),
             c_menu_item(TXT_PHP_DIAGNOSTICS, "d", self._diagnostics_menu, data=self),
         ]
 
-    def _add_managed_php82(self, item: c_menu_item) -> onSelReturn:
+    def _add_managed_php(self, item: c_menu_item) -> onSelReturn:
+        """Install one available slot from the automatic release or a trusted local copy."""
         try:
-            plan = plan_managed_php82()
-            artifact = _choose_archive(plan)
-            if artifact is None:
+            plans = []
+            for series in MANAGED_SERIES:
+                try:
+                    plan = plan_managed_php82() if series == "8.2" else plan_managed_php(series)
+                except ManagedInstallError:
+                    continue
+                plans.append(plan)
+            if not plans:
+                return onSelReturn(err=TXT_PHP_NO_PARALLEL_SLOT)
+            selected = select(TXT_PHP_INSTALL_SERIES, [
+                select_item(f"PHP {plan.build.version} CLI/FPM · {plan.artifact.target}",
+                            plan.build.series, plan) for plan in plans
+            ])
+            if selected is None or selected.item is None:
                 return onSelReturn()
-            print_processing_status(TXT_PHP_INSTALL_REVIEW)
-            with runtime_operation("php_review_managed"):
-                review_managed_artifact(plan, artifact)
-            build = plan.build
-            cls()
-            print("\n".join((
-                f"PHP {build.version} CLI / FPM  |  {plan.artifact.target}",
-                TXT_PHP_INSTALL_VERIFIED,
-                f"SHA-256 (tar.gz)  {plan.artifact.sha256}",
-                f"{TXT_PHP_EXTENSIONS}  {', '.join(plan.profile.extensions)}",
-                f"{TXT_PHP_INSTALL_PREFIX}  {build.prefix}",
-                f"FPM  {build.unit}  →  {build.socket}",
-                TXT_PHP_INSTALL_SCOPE,
-            )), flush=True)
-            if not confirm(TXT_PHP_INSTALL_CONFIRM, processingText=TXT_PHP_INSTALL_PROGRESS):
-                return onSelReturn()
-            with runtime_operation("php_install_managed"):
-                installed = install_managed_php(plan, artifact)
+            plan = selected.item.data
+            catalog = load_catalog()
+            if catalog.templates:
+                profile = select(TXT_PHP_RELEASE_PROFILE, [
+                    select_item(TXT_PHP_RELEASE_DEFAULT_PROFILE, "d"),
+                    *(select_item(template.name, str(i), template) for i, template in enumerate(catalog.templates, 1)),
+                ])
+                if profile is None or profile.item is None:
+                    return onSelReturn()
+                if isinstance(profile.item.data, ExtensionTemplate):
+                    preview = review_template_choice(profile.item.data, set(plan.profile.extensions), plan.profile.unavailable)
+                    if preview is None:
+                        return onSelReturn()
+                    if preview.unavailable:
+                        return onSelReturn(err=TXT_PHP_RELEASE_PROFILE_UNAVAILABLE)
+            with _managed_archive(plan) as artifact:
+                if artifact is None:
+                    return onSelReturn()
+                print_processing_status(TXT_PHP_INSTALL_REVIEW)
+                with runtime_operation("php_review_managed"):
+                    review_managed_artifact(plan, artifact)
+                build = plan.build
+                cls()
+                print("\n".join((
+                    f"PHP {build.version} CLI / FPM  |  {plan.artifact.target}",
+                    TXT_PHP_INSTALL_VERIFIED,
+                    f"CI #{plan.workflow_run} / #{plan.artifact.artifact_id}",
+                    f"SHA-256 (tar.gz)  {plan.artifact.sha256}",
+                    f"{TXT_PHP_EXTENSIONS}  {', '.join(plan.profile.extensions)}",
+                    f"{TXT_PHP_INSTALL_PREFIX}  {build.prefix}",
+                    f"FPM  {build.unit}  →  {build.socket}",
+                    TXT_PHP_INSTALL_SCOPE,
+                )), flush=True)
+                if not confirm(TXT_PHP_INSTALL_CONFIRM, processingText=TXT_PHP_INSTALL_PROGRESS):
+                    return onSelReturn()
+                with runtime_operation("php_install_managed"):
+                    installed = install_managed_php(plan, artifact)
+            self._refresh_inventory()
             self._request_refresh()
+            usage = next((candidate for candidate in self._usage
+                          if candidate.installation.managed and candidate.installation.series == installed.series), None)
+            if usage is not None and usage.ispconfig_state == "confirmed-present":
+                _ExtensionDraftMenu._show_report(_registration_lines(registration_form(usage)))
             return onSelReturn(ok=TXT_PHP_INSTALL_OK.format(version=installed.version))
         except ManagedInstallError as error:
             message = TXT_PHP_INSTALL_ERRORS.get(str(error), TXT_PHP_INSTALL_ERROR)
             return onSelReturn(err=f"{message} {error.detail}".rstrip())
-        except (ManagedFsError, OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
+        except (ManagedFsError, OSError, RuntimeError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
             return onSelReturn(err=f"{TXT_PHP_INSTALL_ERROR} ({type(error).__name__})")
         except KeyboardInterrupt:
             return onSelReturn(ok=TXT_PHP_CANCELLED)
