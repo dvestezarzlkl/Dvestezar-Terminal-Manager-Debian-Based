@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.18-rc.33
+
+- PHP Manager 0.16.0 čte z místní evidence ISPConfigu skutečné registrace pro daný server, weby a databáze přiřazené podle ID webu. Přehled v menu ukáže stav, klienta a přesné vazby včetně výchozí nebo vypnuté volby PHP.
+- Přehledy FPM a CGI počítají weby všech záznamů odkazujících na ověřený endpoint. Podrobný přehled je lokální a prokazatelné čtení funguje i bez účtu Remote API (#3555).
+
 ## v2.26.18-rc.32
 
 - PHP Manager 0.15.0 umí po kontrole použití odebrat vlastní PHP podle řady přímo z menu i v CLI. Odebrání uvolní slot k nové instalaci, odpojí vlastní FPM a uloží spravované soubory do chráněné zálohy. Registrace ISPConfigu a použití PHP jsou vidět už v náhledu (#3556).
