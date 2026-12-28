@@ -16,8 +16,15 @@ import shlex
 import shutil
 import stat
 
+from cryptography import x509
+
 from libs.JBLibs.helper import haveSystemd
 from libs.JBLibs.systemdService import c_service, c_service_status
+
+from .client_inventory import (
+    CCDProfile, CertificateRecord, CertificateState, ClientOverview, Connection,
+    certificate_records, client_overview, connections_from_status,
+)
 
 
 class Role(Enum):
@@ -82,6 +89,19 @@ class CCDCounts:
     duplicate_ips: int
 
 
+class CAHealth(Enum):
+    VALID = "valid"
+    OUTSIDE_VALIDITY = "outside-validity"
+    NOT_CA = "not-ca"
+    UNVERIFIED = "unverified"
+
+
+@dataclass(frozen=True)
+class CACheck:
+    health: CAHealth
+    expires: datetime | None = None
+
+
 @dataclass(frozen=True)
 class Instance:
     unit: str
@@ -98,6 +118,8 @@ class Instance:
     certificates: CertificateCounts | None = None
     sessions: int | None = None
     issues: tuple[Issue, ...] = ()
+    clients: ClientOverview | None = None
+    ca_certificate: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -114,7 +136,7 @@ _TOPOLOGIES = frozenset({"subnet", "net30", "p2p"})
 _ARGS = frozenset({
     "cd", "config", "client", "mode", "server", "server-bridge", "topology",
     "client-config-dir", "ccd-exclusive", "ca", "status", "status-version", "log", "log-append",
-    "ifconfig-push", "iroute", "push",
+    "ifconfig-push", "iroute", "push", "cert", "username-as-common-name", "x509-username-field",
 })
 
 
@@ -199,35 +221,43 @@ def _operand(options: dict[str, tuple[str, ...]], name: str) -> str | None:
     return params[0]
 
 
-def _utc_asn1(value: str) -> datetime:
-    if re.fullmatch(r"\d{12}Z", value):
-        year = int(value[:2])
-        value = f"{(1900 if year >= 50 else 2000) + year:04d}{value[2:]}"
-    if not re.fullmatch(r"\d{14}Z", value):
-        raise ValueError("unrecognized CA expiry")
-    return datetime.strptime(value, "%Y%m%d%H%M%SZ").replace(tzinfo=timezone.utc)
+def _public_certificate(path: Path) -> x509.Certificate:
+    if path.suffix.lower() not in {".pem", ".crt", ".cer"}:
+        raise ValueError("unverified public certificate path")
+    data, _ = _read_text(path, limit=256 * 1024)
+    if "PRIVATE KEY" in data:
+        raise ValueError("private material in certificate file")
+    certs = x509.load_pem_x509_certificates(data.encode("ascii"))
+    if len(certs) != 1:
+        raise ValueError("expected one public certificate")
+    return certs[0]
 
 
-def _ca_counts(text: str, now: datetime) -> CertificateCounts:
-    counts: Counter[str] = Counter()
-    for line in text.splitlines():
-        if not line.strip():
-            continue
-        fields = line.split("\t")
-        if len(fields) != 6 or fields[0] not in {"V", "E", "R"}:
-            raise ValueError("invalid OpenSSL CA index")
-        expiry = _utc_asn1(fields[1])
-        state = "R" if fields[0] == "R" else ("E" if fields[0] == "E" or expiry <= now else "V")
-        counts[state] += 1
-    return CertificateCounts(counts["V"], counts["E"], counts["R"])
+def check_ca(path: Path | None, now: datetime | None = None) -> CACheck:
+    """Check the configured public CA certificate's constraints and validity window."""
+    if path is None:
+        return CACheck(CAHealth.UNVERIFIED)
+    instant = now or datetime.now(timezone.utc)
+    try:
+        certificate = _public_certificate(path)
+        ca = certificate.extensions.get_extension_for_class(x509.BasicConstraints).value
+    except (OSError, ValueError, x509.ExtensionNotFound, x509.DuplicateExtension):
+        return CACheck(CAHealth.UNVERIFIED)
+    expiry = certificate.not_valid_after_utc
+    if not ca.ca:
+        return CACheck(CAHealth.NOT_CA, expiry)
+    if not certificate.not_valid_before_utc <= instant < expiry:
+        return CACheck(CAHealth.OUTSIDE_VALIDITY, expiry)
+    return CACheck(CAHealth.VALID, expiry)
 
 
-def _ccd_counts(directory: Path, network: IPv4Network | None, topology: str | None) -> CCDCounts:
+def _ccd_inventory(
+    directory: Path, network: IPv4Network | None, topology: str | None,
+) -> tuple[CCDCounts, tuple[CCDProfile, ...]]:
     files = list(islice(directory.iterdir(), _MAX_ENTRIES + 1))
     if len(files) > _MAX_ENTRIES:
         raise ValueError("CCD listing exceeds the inventory limit")
-    addresses: Counter[IPv4Address] = Counter()
-    profiles = routes = pushes = 0
+    profiles: list[CCDProfile] = []
     for file in files:
         if file.name == "DEFAULT" or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.@-]*", file.name):
             continue
@@ -235,7 +265,7 @@ def _ccd_counts(directory: Path, network: IPv4Network | None, topology: str | No
         if safe.suffix.lower() in {".key", ".pem", ".p12", ".ovpn", ".crt"}:
             raise ValueError("unexpected file in CCD")
         text, _ = _read_text(safe, limit=32 * 1024)
-        profiles += 1
+        routes = pushes = 0
         static_ip: IPv4Address | None = None
         for option, args in _config_options(text):
             if option == "ifconfig-push":
@@ -262,35 +292,13 @@ def _ccd_counts(directory: Path, network: IPv4Network | None, topology: str | No
                 pushes += 1
             elif option in {"config", "cd"}:
                 raise ValueError("unverified CCD include")
-        if static_ip:
-            addresses[static_ip] += 1
-    return CCDCounts(profiles, sum(addresses.values()), routes, pushes, sum(n > 1 for n in addresses.values()))
-
-
-def _session_count(text: str, version: int) -> int:
-    lines = text.splitlines()
-    if not lines or lines[-1].strip() != "END":
-        raise ValueError("incomplete OpenVPN status")
-    if version == 1:
-        header = next((i for i, line in enumerate(lines) if line.startswith("Common Name,Real Address,")), -1)
-        if lines[0] != "OpenVPN CLIENT LIST" or header < 0:
-            raise ValueError("unexpected OpenVPN status v1")
-        end = lines.index("ROUTING TABLE", header + 1)
-        rows = list(csv.reader(lines[header + 1:end], strict=True))
-        if any(len(row) < 5 or not row[0] for row in rows):
-            raise ValueError("malformed OpenVPN status v1")
-        return len(rows)
-    if version not in {2, 3}:
-        raise ValueError("unsupported OpenVPN status version")
-    rows = list(csv.reader(lines, delimiter="," if version == 2 else "\t", strict=True))
-    header = next((row[2:] for row in rows if row[:2] == ["HEADER", "CLIENT_LIST"]), None)
-    if header is None or "Common Name" not in header:
-        raise ValueError("missing OpenVPN status client header")
-    col = 1 + header.index("Common Name")
-    clients = [row for row in rows if row and row[0] == "CLIENT_LIST"]
-    if any(len(row) != 1 + len(header) or not row[col] for row in clients):
-        raise ValueError("malformed OpenVPN client status")
-    return len(clients)
+        profiles.append(CCDProfile(file, static_ip, routes, pushes))
+    addresses = Counter(row.fixed_ip for row in profiles if row.fixed_ip is not None)
+    counts = CCDCounts(
+        len(profiles), sum(addresses.values()), sum(row.routes for row in profiles),
+        sum(row.pushes for row in profiles), sum(count > 1 for count in addresses.values()),
+    )
+    return counts, tuple(profiles)
 
 
 def inspect_instance(unit: str, status: c_service_status | None, roots: Roots, now: datetime) -> Instance:
@@ -364,7 +372,7 @@ def _inspect_paths(
         issues.append(Issue.TOPOLOGY_UNVERIFIED)
 
     result_paths: dict[str, Path] = {}
-    for directive in ("client-config-dir", "ca", "status", "log", "log-append"):
+    for directive in ("client-config-dir", "ca", "cert", "status", "log", "log-append"):
         try:
             if (argument := _operand(merged, directive)) is not None and argument != "[inline]":
                 result_paths[directive] = _under_roots(cwd, argument, roots.allowed)
@@ -372,30 +380,38 @@ def _inspect_paths(
             issues.append(Issue.UNSAFE_PATH)
     ccd_directory = result_paths.get("client-config-dir")
     ccd = None
+    profiles: tuple[CCDProfile, ...] | None = None if "client-config-dir" in merged else ()
     if ccd_directory is not None:
         try:
-            ccd = _ccd_counts(ccd_directory, network, topology)
+            ccd, profiles = _ccd_inventory(ccd_directory, network, topology)
             if ccd.duplicate_ips:
                 issues.append(Issue.CCD_CONFLICT)
         except (OSError, ValueError, RuntimeError):
             issues.append(Issue.CCD_UNVERIFIED)
     elif "ccd-exclusive" in merged:
+        profiles = None
         issues.append(Issue.CCD_UNVERIFIED)
 
     ca_index = None
     certificates = None
+    records: tuple[CertificateRecord, ...] | None = None
+    ca = result_paths.get("ca")
     if role is Role.SERVER:
         try:
-            ca = result_paths.get("ca")
             if ca is None or not ca.is_file():
                 raise ValueError("no locally verified CA file")
             ca_index = _under_roots(ca.parent, "index.txt", (roots.config,))
-            certificates = _ca_counts(_read_text(ca_index)[0], now)
+            records = certificate_records(_read_text(ca_index)[0], now)
+            counts = Counter(record.state for record in records)
+            certificates = CertificateCounts(
+                counts[CertificateState.VALID], counts[CertificateState.EXPIRED],
+                counts[CertificateState.REVOKED],
+            )
         except (OSError, ValueError, RuntimeError):
             issues.append(Issue.CA_UNVERIFIED)
 
     status_file = result_paths.get("status")
-    sessions = None
+    connections: tuple[Connection, ...] | None = None
     if role is Role.SERVER and running:
         try:
             if status_file is None:
@@ -405,16 +421,33 @@ def _inspect_paths(
             age = now.timestamp() - mtime
             if interval <= 0 or age > 2 * interval or age < -5:
                 raise ValueError("status file is not current")
-            sessions = _session_count(content, int(_operand(merged, "status-version") or "1"))
+            connections = connections_from_status(
+                content, int(_operand(merged, "status-version") or "1"), network,
+            )
         except (OSError, ValueError, csv.Error):
             issues.append(Issue.STATUS_UNVERIFIED)
     log = result_paths.get("log-append") or result_paths.get("log")
     if log is not None and not log.is_file():
         issues.append(Issue.LOG_UNAVAILABLE)
 
+    clients = None
+    if role is Role.SERVER:
+        server_serial = None
+        if (server_cert := result_paths.get("cert")) is not None:
+            try:
+                server_serial = _public_certificate(server_cert).serial_number
+            except (OSError, ValueError):
+                pass
+        clients = client_overview(
+            records, profiles, connections, server_serial=server_serial,
+            links_by_cn="username-as-common-name" not in merged and merged.get("x509-username-field", ("CN",)) == ("CN",),
+        )
     return Instance(
-        unit, running, role, config, cwd, topology, ccd_directory, ca_index,
-        status_file, log, ccd, certificates, sessions, tuple(dict.fromkeys(issues)),
+        unit=unit, running=running, role=role, config=config, working_directory=cwd,
+        topology=topology, ccd_directory=ccd_directory, ca_index=ca_index,
+        status_file=status_file, log_file=log, ccd=ccd, certificates=certificates,
+        sessions=len(connections) if connections is not None else None,
+        issues=tuple(dict.fromkeys(issues)), clients=clients, ca_certificate=ca,
     )
 
 
@@ -432,6 +465,21 @@ def _layout_files(directories: tuple[Path, ...], roots: Roots, suffix: str) -> t
         except OSError:
             continue
     return tuple(sorted(files))
+
+
+def _unit_status(name: str) -> c_service_status | None:
+    try:
+        base, separator, identifier = name.removesuffix(".service").partition("@")
+        return c_service(base, identifier if separator else None).status()
+    except (OSError, ValueError):
+        return None
+
+
+def inspect_named_instance(name: str, roots: Roots = Roots()) -> Instance:
+    """Refresh one previously selected unit through the same inventory path."""
+    if not _UNIT.fullmatch(name) or name.endswith("@.service"):
+        raise ValueError("not an OpenVPN instance name")
+    return inspect_instance(name, _unit_status(name), roots, datetime.now(timezone.utc))
 
 
 def inspect_inventory(roots: Roots = Roots(), now: datetime | None = None) -> Inventory:
@@ -455,11 +503,7 @@ def inspect_inventory(roots: Roots = Roots(), now: datetime | None = None) -> In
     for name in sorted(names):
         if name.endswith("@.service"):
             continue
-        try:
-            base, separator, identifier = name.removesuffix(".service").partition("@")
-            status = c_service(base, identifier if separator else None).status()
-        except (OSError, ValueError):
-            status = None
+        status = _unit_status(name)
         if name == "openvpn.service" and status is not None and (
             re.match(r"\{\s*path=/(?:usr/)?bin/true\s*;", status.ExecStart)
         ):

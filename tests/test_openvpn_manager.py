@@ -118,15 +118,95 @@ class OpenVPNInventoryTest(unittest.TestCase):
         for version, separator in ((2, ","), (3, "\t")):
             with self.subTest(version=version):
                 path = self.write("status.log", "\n".join((
-                    separator.join(("HEADER", "CLIENT_LIST", "Common Name", "Real Address")),
-                    separator.join(("CLIENT_LIST", "fixture", "127.0.0.1")), "END", "",
+                    separator.join(("HEADER", "CLIENT_LIST", "Common Name", "Real Address", "Virtual Address", "Virtual IPv6 Address")),
+                    separator.join(("CLIENT_LIST", "fixture", "127.0.0.1", "10.77.0.14", "2001:db8::14")), "END", "",
                 )), touch=True)
                 unit = self.unit("example.conf", self.root / "server", legacy_cd=False,
                                  extra=f"--status {shlex.quote(path.as_posix())} --status-version {version}")
                 row = vpn.inspect_instance("openvpn-server@example.service", unit, self.roots, _NOW)
                 self.assertEqual(row.config, self.root / "server" / "example.conf")
                 self.assertEqual(row.sessions, 1)
+                assert row.clients is not None
+                joined = next(client for client in row.clients.rows if client.common_name == "fixture")
+                self.assertEqual(tuple(map(str, joined.addresses)), ("10.77.0.14", "2001:db8::14"))
                 self.assertEqual(row.issues, ())
+
+
+    def test_clients_join_renewed_certificates_ccd_and_legacy_routes(self) -> None:
+        self.write("keys/fixture/index.txt", _CA_INDEX + "V\t300101120000Z\t\t04\tunknown\t/CN=fixture-a\n")
+        self.write("servers/fixture/ccd/fixture-alone", "ifconfig-push 10.77.0.12 255.255.254.0\n")
+        status = _STATUS_V1.replace(
+            "ROUTING TABLE\n",
+            "fixture-a,127.0.0.1:1235,100,200,now\nROUTING TABLE\n",
+        ).replace(
+            "GLOBAL STATS\n",
+            "10.77.0.10,fixture-a,127.0.0.1:1234,now\n"
+            "10.77.0.11,fixture-a,127.0.0.1:1235,now\n"
+            "192.0.2.0/24,fixture-a,127.0.0.1:1234,now\nGLOBAL STATS\n",
+        )
+        self.write("servers/fixture/logs/status.log", status, touch=True)
+        row = vpn.inspect_instance("openvpn@legacy.service", self.unit(), self.roots, _NOW)
+        assert row.clients is not None
+        clients = {client.common_name: client for client in row.clients.rows}
+        active = clients["fixture-a"]
+        self.assertTrue(active.online)
+        self.assertEqual(tuple(map(str, active.addresses)), ("10.77.0.10", "10.77.0.11"))
+        self.assertEqual([cert.serial for cert in active.certificates or ()], ["04", "01"])
+        assert active.ccd is not None
+        self.assertEqual(str(active.ccd.fixed_ip), "10.77.0.10")
+        self.assertFalse(clients["fixture-alone"].online)
+        self.assertEqual(clients["fixture-alone"].certificates, ())
+        revoked, = clients["fixture-revoked"].certificates or ()
+        self.assertIs(revoked.state, vpn.CertificateState.REVOKED)
+        self.assertFalse(clients["fixture-revoked"].online)
+
+    def test_clients_do_not_infer_offline_from_stale_or_alternate_identity(self) -> None:
+        status = self.root / "servers/fixture/logs/status.log"
+        os.utime(status, (_NOW.timestamp() - 150,) * 2)
+        stale = vpn.inspect_instance("openvpn@legacy.service", self.unit(), self.roots, _NOW)
+        assert stale.clients is not None
+        self.assertTrue(all(client.online is None for client in stale.clients.rows))
+
+        self.write("servers/fixture/logs/status.log", _STATUS_V1, touch=True)
+        self.write("legacy.conf", _LEGACY + "username-as-common-name\n")
+        alternate = vpn.inspect_instance("openvpn@legacy.service", self.unit(), self.roots, _NOW)
+        assert alternate.clients is not None
+        self.assertEqual(alternate.sessions, 1)
+        self.assertFalse(alternate.clients.links_by_cn)
+        self.assertTrue(all(client.online is None and client.ccd is None for client in alternate.clients.rows))
+
+    def test_clients_exclude_the_effective_server_certificate_and_check_public_ca(self) -> None:
+        from datetime import timedelta
+
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.x509.oid import NameOID
+
+        key = ec.generate_private_key(ec.SECP256R1())
+        ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "fixture CA")])
+
+        def certificate(name: x509.Name, serial: int, is_ca: bool) -> str:
+            return (
+                x509.CertificateBuilder().subject_name(name).issuer_name(ca_name)
+                .public_key(key.public_key()).serial_number(serial)
+                .not_valid_before(_NOW - timedelta(days=1)).not_valid_after(_NOW + timedelta(days=1))
+                .add_extension(x509.BasicConstraints(ca=is_ca, path_length=None), critical=True)
+                .sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM).decode("ascii")
+            )
+
+        ca_path = self.write("keys/fixture/ca.crt", certificate(ca_name, 100, True))
+        server_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "fixture-server")])
+        server_path = self.write("keys/fixture/server.crt", certificate(server_name, 9, False))
+        self.write("keys/fixture/index.txt", _CA_INDEX + "V\t300101120000Z\t\t09\tunknown\t/CN=fixture-server\n")
+        self.write("legacy.conf", _LEGACY + "cert keys/fixture/server.crt\n")
+        row = vpn.inspect_instance("openvpn@legacy.service", self.unit(), self.roots, _NOW)
+        assert row.clients is not None
+        self.assertNotIn("fixture-server", {client.common_name for client in row.clients.rows})
+        self.assertEqual(row.ca_certificate, ca_path)
+        self.assertIs(vpn.check_ca(row.ca_certificate, _NOW).health, vpn.CAHealth.VALID)
+        self.assertIs(vpn.check_ca(ca_path, _NOW + timedelta(days=2)).health, vpn.CAHealth.OUTSIDE_VALIDITY)
+        self.assertIs(vpn.check_ca(server_path, _NOW).health, vpn.CAHealth.NOT_CA)
 
     def test_untrusted_paths_includes_and_missing_config(self) -> None:
         for path, issue in (
