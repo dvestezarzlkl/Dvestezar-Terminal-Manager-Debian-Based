@@ -91,7 +91,7 @@ class IdentityUserTemplateMenuTests(unittest.TestCase):
         save.assert_called_once_with(raw, path=target)
         self.assertIn(str(target), result)
 
-    def test_plan_binds_stored_template_to_machine_id_and_ack_callback(self):
+    def test_plan_binds_stored_template_to_machine_id_without_user_ack(self):
         screen = self._screen("alice")
         raw = self._raw("alice")
         bound = {"bound": True}
@@ -115,14 +115,12 @@ class IdentityUserTemplateMenuTests(unittest.TestCase):
             ) as load,
             patch.object(menu, "build_registry", return_value=registry) as build_registry,
             patch.object(menu, "build_plan_report", return_value=report) as build_plan,
-            patch.object(menu, "wait_user_access_ack", return_value=True) as wait_ack,
         ):
             actual_report, actual_registry = screen._plan_stored()
-            callback = build_registry.call_args.kwargs["identity_acknowledge"]
-            self.assertTrue(callback("token", 123.0))
 
         self.assertIs(actual_report, report)
         self.assertIs(actual_registry, registry)
+        build_registry.assert_called_once_with()
         bind.assert_called_once_with(raw, "machine-123")
         load.assert_called_once()
         build_plan.assert_called_once_with(
@@ -130,7 +128,6 @@ class IdentityUserTemplateMenuTests(unittest.TestCase):
             registry=registry,
             device_id="machine-123",
         )
-        wait_ack.assert_called_once_with("alice", "token", 123.0)
 
     def test_apply_uses_guarded_policy_and_never_enables_destructive(self):
         screen = self._screen("alice")
@@ -277,7 +274,7 @@ class IdentityUserTemplateMenuTests(unittest.TestCase):
         self.assertEqual(state[3], "UNKNOWN")
         self.assertIn("machine-id", state[4])
 
-    def test_hub_plan_binds_sync_assignment_and_uses_existing_ack(self):
+    def test_hub_plan_binds_sync_assignment_without_user_ack(self):
         screen = self._screen("alice")
         raw = self._raw("alice")
         assignment = SimpleNamespace(
@@ -310,15 +307,13 @@ class IdentityUserTemplateMenuTests(unittest.TestCase):
             patch.object(menu, "loaded_document_from_mapping", return_value=loaded) as load,
             patch.object(menu, "build_registry", return_value=registry) as build_registry,
             patch.object(menu, "build_plan_report", return_value=report) as build_plan,
-            patch.object(menu, "wait_user_access_ack", return_value=True) as wait_ack,
         ):
             actual_report, actual_registry, actual_assignment = screen._plan_hub()
-            callback = build_registry.call_args.kwargs["identity_acknowledge"]
-            self.assertTrue(callback("token", 123.0))
 
         self.assertIs(actual_report, report)
         self.assertIs(actual_registry, registry)
         self.assertIs(actual_assignment, assignment)
+        build_registry.assert_called_once_with()
         bind.assert_called_once_with(raw, "machine-123")
         self.assertEqual(
             load.call_args.kwargs["source"],
@@ -329,7 +324,6 @@ class IdentityUserTemplateMenuTests(unittest.TestCase):
             registry=registry,
             device_id="machine-123",
         )
-        wait_ack.assert_called_once_with("alice", "token", 123.0)
 
     def test_hub_plan_refuses_audit_or_pending_detach_mode(self):
         screen = self._screen("alice")

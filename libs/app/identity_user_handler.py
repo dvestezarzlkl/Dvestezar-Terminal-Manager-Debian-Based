@@ -697,10 +697,8 @@ class IdentityUserHandler:
     def __init__(
         self,
         *,
-        acknowledge=None,
         access_paths: UserAccessPolicyPaths = UserAccessPolicyPaths(),
     ) -> None:
-        self.acknowledge = acknowledge
         self.access_paths = access_paths
         self._runtime: dict[tuple[str, str], _RuntimeMutation] = {}
 
@@ -792,10 +790,6 @@ class IdentityUserHandler:
             before.access != desired.access
             or before.access_status != "effective"
         )
-        if access_change and self.acknowledge is None:
-            raise IdentityUserHandlerError(
-                "SSH access change requires fresh-session acknowledgement."
-            )
 
         runtime = _RuntimeMutation()
         runtime_key = (context.run_id, operation.operation_id)
@@ -878,11 +872,10 @@ class IdentityUserHandler:
                 desired.username,
                 desired.access,
                 paths=self.access_paths,
-                acknowledge=self.acknowledge,
             )
             if result.status == "ROLLED_BACK":
                 raise IdentityUserHandlerError(
-                    "SSH access policy acknowledgement timed out and was rolled back."
+                    "SSH access policy apply was rolled back."
                 )
             if result.status == "APPLIED":
                 runtime.access_backup = result.backup

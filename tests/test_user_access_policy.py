@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-from contextlib import redirect_stdout
-from io import StringIO
+from contextlib import nullcontext
 import json
 from ipaddress import ip_address, ip_network
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
-from time import time
 import unittest
 from unittest.mock import patch
 
@@ -15,7 +13,6 @@ from libs.JBLibs.term import text_remove_terminal_ASCII_ESC
 from libs.app import network_lists
 from libs.app.menus.app_30_ssh import user_access_policy as uap
 from libs.app.menus.app_30_ssh import menu_user_access_policy as uap_menu
-from libs.app.menus.app_30_ssh import ssh_menu as ssh_ui
 
 
 class UserAccessPolicyTests(unittest.TestCase):
@@ -45,17 +42,6 @@ class UserAccessPolicyTests(unittest.TestCase):
             sshd_dir=root / "etc" / "ssh" / "sshd_config.d",
             backups=root / "backups",
         )
-
-    def test_local_apply_requires_ack_unless_account_is_confirmed_unprivileged(self):
-        for uid, sudo, expected in ((1000, False, False), (1000, True, True), (1000, None, True), (0, False, True)):
-            with (
-                self.subTest(uid=uid, sudo=sudo),
-                patch.object(uap.pwd, "getpwnam", return_value=SimpleNamespace(pw_uid=uid)),
-                patch.object(uap, "effective_sudo", return_value=sudo),
-            ):
-                self.assertEqual(uap.requires_ack_for_local_apply("alice"), expected)
-        with patch.object(uap.pwd, "getpwnam", side_effect=KeyError("alice")):
-            self.assertTrue(uap.requires_ack_for_local_apply("alice"))
 
     def test_legacy_sources_migrate_to_password_cidr_key_any(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -719,127 +705,6 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
         )
         return screen
 
-    def test_apply_for_ordinary_account_has_no_prompts_or_ack(self):
-        screen = self._screen()
-        policy = uap.UserAccessPolicy(
-            password=uap.AccessAxisPolicy(uap.MODE_OFF),
-            public_key=uap.AccessAxisPolicy(uap.MODE_CIDR, sources=("192.0.2.0/24",)),
-        )
-        with (
-            patch.object(screen, "_managed_guard", return_value=None),
-            patch.object(uap_menu, "load_policy", return_value=policy),
-            patch.object(uap_menu, "validate_desired", return_value=policy),
-            patch.object(uap_menu, "requires_ack_for_local_apply", return_value=False),
-            patch.object(uap_menu, "get_input") as key_input,
-            patch.object(uap_menu, "confirm") as confirm,
-            patch.object(uap_menu, "wait_user_access_ack") as wait_ack,
-            patch.object(uap_menu, "apply_policy", return_value=uap.ApplyResult("APPLIED", backend="dropin")) as backend,
-        ):
-            result = screen.apply(None)
-        self.assertIsNotNone(result.ok)
-        key_input.assert_not_called()
-        confirm.assert_not_called()
-        wait_ack.assert_not_called()
-        backend.assert_called_once_with("alice", policy, acknowledge=None)
-
-    def test_apply_shows_complete_fresh_ssh_command_for_selected_user(self):
-        screen = self._screen()
-        policy = uap.UserAccessPolicy(
-            password=uap.AccessAxisPolicy(uap.MODE_OFF),
-            public_key=uap.AccessAxisPolicy(uap.MODE_CIDR, sources=("192.0.2.0/24",)),
-        )
-        transport = SimpleNamespace(ssh_connection="192.0.2.5 41000 203.0.113.20 64623")
-        interfaces = [SimpleNamespace(name="tun0", ipv4="10.8.88.1")]
-
-        for value, key_options in (
-            (r'"C:\SSH keys\booking"', r" -o IdentitiesOnly=yes -i 'C:\SSH keys\booking'"),
-            ("", ""),
-        ):
-            out = StringIO()
-            calls = []
-
-            def enter_identity(*args, **kwargs):
-                calls.append("identity")
-                return value
-
-            def confirm_policy(message):
-                calls.append("confirm")
-                return True
-
-            def guarded_apply(username, desired, *, acknowledge):
-                calls.append("apply")
-                self.assertEqual(username, "alice")
-                self.assertEqual(desired, policy)
-                self.assertTrue(acknowledge("A1B2C3D4", time() + 90))
-                return uap.ApplyResult("APPLIED", backend="dropin")
-
-            with (
-                self.subTest(with_identity=bool(value)),
-                patch.object(screen, "_managed_guard", return_value=None),
-                patch.object(uap_menu, "load_policy", return_value=policy),
-                patch.object(uap_menu, "validate_desired", return_value=policy),
-                patch.object(uap_menu, "requires_ack_for_local_apply", return_value=True),
-                patch.object(uap_menu, "totp_user_enabled", return_value=False),
-                patch.object(uap_menu, "get_input", side_effect=enter_identity),
-                patch.object(uap_menu, "confirm", side_effect=confirm_policy),
-                patch.object(uap_menu, "apply_policy", side_effect=guarded_apply),
-                patch.object(ssh_ui, "current_session_info", return_value=transport),
-                patch.object(ssh_ui, "is_pending_acknowledged", return_value=True),
-                patch("libs.JBLibs.ssh_security.get_ssh_ports", return_value=(64623,)),
-                patch("libs.JBLibs.helper.getInterfaces", return_value=interfaces),
-                redirect_stdout(out),
-            ):
-                result = screen.apply(None)
-                self.assertIsNotNone(result.ok)
-                self.assertEqual(calls, ["identity", "confirm", "apply"])
-                lines = out.getvalue().splitlines()
-                commands = [line for line in lines if line.startswith("ssh ")]
-                prefix = "ssh -t -o ControlMaster=no -o ControlPath=none -o PreferredAuthentications=publickey"
-                self.assertEqual(commands, [
-                    f'{prefix}{key_options} -p 64623 alice@203.0.113.20 "sudo sys_apps ssh-ack A1B2C3D4"',
-                    f'{prefix}{key_options} -p 64623 alice@10.8.88.1 "sudo sys_apps ssh-ack A1B2C3D4"',
-                ])
-                self.assertIn("sudo sys_apps ssh-ack A1B2C3D4", lines)
-
-    def test_cancel_or_invalid_client_path_leaves_apply_unstarted(self):
-        screen = self._screen()
-        policy = uap.UserAccessPolicy(
-            password=uap.AccessAxisPolicy(uap.MODE_OFF),
-            public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
-        )
-        for path, expected in ((None, None), ('unclosed"', uap_menu.TXT_USER_ACCESS_ACK_IDENTITY_INVALID)):
-            with (
-                self.subTest(path=path),
-                patch.object(screen, "_managed_guard", return_value=None),
-                patch.object(uap_menu, "load_policy", return_value=policy),
-                patch.object(uap_menu, "validate_desired", return_value=policy),
-                patch.object(uap_menu, "requires_ack_for_local_apply", return_value=True),
-                patch.object(uap_menu, "get_input", return_value=path),
-                patch.object(uap_menu, "confirm") as confirm,
-                patch.object(uap_menu, "apply_policy") as apply_policy,
-            ):
-                self.assertEqual(screen.apply(None), expected)
-                confirm.assert_not_called()
-                apply_policy.assert_not_called()
-
-    def test_apply_skips_client_identity_prompt_for_password_only_policy(self):
-        screen = self._screen()
-        policy = uap.UserAccessPolicy(
-            password=uap.AccessAxisPolicy(uap.MODE_ANY),
-            public_key=uap.AccessAxisPolicy(uap.MODE_OFF),
-        )
-        with (
-            patch.object(screen, "_managed_guard", return_value=None),
-            patch.object(uap_menu, "load_policy", return_value=policy),
-            patch.object(uap_menu, "validate_desired", return_value=policy),
-            patch.object(uap_menu, "requires_ack_for_local_apply", return_value=True),
-            patch.object(uap_menu, "get_input") as key_input,
-            patch.object(uap_menu, "confirm", return_value=False) as confirm,
-        ):
-            self.assertIsNone(screen.apply(None))
-            key_input.assert_not_called()
-            confirm.assert_called_once()
-
     def test_parent_rows_show_modes_and_counts_without_addresses(self):
         screen = self._screen()
         policy = uap.UserAccessPolicy(
@@ -1043,6 +908,35 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
             result = screen.set_mode(SimpleNamespace(data=uap.AXIS_PASSWORD))
         self.assertIn("admins", result)
         save.assert_not_called()
+
+    def test_apply_does_not_wait_for_a_second_user_ssh_session(self):
+        screen = self._screen()
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(uap.MODE_OFF),
+            public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+        )
+        result = SimpleNamespace(
+            status="APPLIED",
+            backend="dropin",
+            backup="/tmp/backup",
+        )
+        for accepted in (True, False):
+            with (
+                self.subTest(accepted=accepted),
+                patch.object(screen, "_managed_guard", return_value=None),
+                patch.object(uap_menu, "load_policy", return_value=policy),
+                patch.object(uap_menu, "validate_desired", return_value=policy),
+                patch.object(uap_menu, "confirm", return_value=accepted) as confirm,
+                patch.object(uap_menu, "runtime_operation", return_value=nullcontext()),
+                patch.object(uap_menu, "apply_policy", return_value=result) as apply,
+            ):
+                screen.apply(SimpleNamespace())
+
+            confirm.assert_called_once()
+            if accepted:
+                apply.assert_called_once_with("alice", policy)
+            else:
+                apply.assert_not_called()
 
     def test_remove_policy_artifacts_works_after_account_is_already_missing(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -229,7 +229,7 @@ class IdentityUserHandlerTests(unittest.TestCase):
             handler._differences(self._state(), desired)
         self.assertIn("initialize it", str(ctx.exception))
 
-    def test_access_drift_requires_ack_before_any_mutation(self):
+    def test_access_drift_applies_without_fresh_session_ack(self):
         operation = self._operation()
         current = self._state(
             access=UserAccessPolicy(),
@@ -249,19 +249,25 @@ class IdentityUserHandlerTests(unittest.TestCase):
         context = SimpleNamespace(run_id="run-1")
         with (
             patch.object(handler.pwd, "getpwnam", return_value=SimpleNamespace()),
-            patch.object(handler, "ensure_user_group") as ensure_group,
+            patch.object(handler, "ensure_user_group", return_value=True) as ensure_group,
             patch.object(handler, "ensure_authorized_keys") as ensure_keys,
+            patch.object(
+                handler,
+                "apply_policy",
+                return_value=SimpleNamespace(status="APPLIED", backup="/tmp/backup"),
+            ) as apply_access,
+            patch.object(handler, "save_access_policy") as save_access,
         ):
-            with self.assertRaises(handler.IdentityUserHandlerError) as ctx:
-                identity.apply(
-                    operation,
-                    change,
-                    context=context,
-                    resources=ResourceStore(),
-                )
-        self.assertIn("fresh-session acknowledgement", str(ctx.exception))
-        ensure_group.assert_not_called()
-        ensure_keys.assert_not_called()
+            identity.apply(
+                operation,
+                change,
+                context=context,
+                resources=ResourceStore(),
+            )
+        ensure_group.assert_called_once_with("alice", "docker")
+        ensure_keys.assert_called_once_with("alice", ())
+        apply_access.assert_called_once()
+        save_access.assert_called_once()
 
     def test_apply_skips_unchanged_sensitive_backends(self):
         operation = self._operation()

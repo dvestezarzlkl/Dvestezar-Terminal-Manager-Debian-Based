@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.19
+
+- Při aplikaci SSH politiky uživatele nebo sudoera stačí potvrzení v menu.
+  SysApps ověří konfiguraci sshd a při chybě obnoví předchozí stav.
+
 ## v2.26.18-rc.33
 
 - PHP Manager 0.16.0 čte z místní evidence ISPConfigu skutečné registrace pro daný server, weby a databáze přiřazené podle ID webu. Přehled v menu ukáže stav, klienta a přesné vazby včetně výchozí nebo vypnuté volby PHP.

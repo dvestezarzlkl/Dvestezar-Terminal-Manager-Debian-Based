@@ -14,11 +14,9 @@ from libs.JBLibs.input import (
     anyKey,
     confirm,
     edit_ip_cidr_list,
-    get_input,
     select,
     select_item,
 )
-from libs.JBLibs.session_ack import SessionAckError, normalize_ssh_ack_identity_file
 from libs.JBLibs.term import (
     cls,
     en_color,
@@ -35,9 +33,7 @@ from libs.app.network_lists import (
 )
 from libs.app.runtime_lock import runtime_operation
 from libs.app.menu_network_lists import menu_network_lists, TXT_NETLIST_MENU, TXT_NETLIST_OK
-from .ssh_menu import (
-    SSH_ACK_DEFAULT, SSH_ACK_KEY, SSH_ACK_PASSWORD_TOTP, ssh_menu, wait_ssh_ack,
-)
+from .ssh_menu import ssh_menu
 from .totp_manager import user_enabled as totp_user_enabled
 from .user_access_policy import (
     AXIS_PASSWORD,
@@ -47,16 +43,13 @@ from .user_access_policy import (
     MODE_INHERIT,
     MODE_OFF,
     AccessAxisPolicy,
-    Acknowledge,
     UserAccessPolicy,
     UserAccessPolicyError,
-    UserAccessPolicyPaths,
     apply_policy,
     backend_status,
     candidate_config,
     live_status,
     load_policy,
-    requires_ack_for_local_apply,
     resolve_axis_sources,
     save_policy,
     validate_desired,
@@ -71,30 +64,6 @@ def access_mode_label(mode: str, *, colored: bool = False) -> str:
         MODE_CIDR: (TXT_USER_ACCESS_MODE_CIDR, en_color.BRIGHT_CYAN),
     }.get(mode, (mode, en_color.BRIGHT_BLACK))
     return text_color(label, color) if colored else label
-
-
-def wait_user_access_ack(
-    username: str,
-    token: str,
-    expires_at: float,
-    *,
-    paths: UserAccessPolicyPaths = UserAccessPolicyPaths(),
-    policy: UserAccessPolicy | None = None,
-    identity_file: str | None = None,
-) -> bool:
-    """Select the authentication paths known from the policy being applied."""
-    variants = SSH_ACK_DEFAULT
-    if policy is not None:
-        if policy.password_totp:
-            variants = SSH_ACK_PASSWORD_TOTP
-            if policy.public_key.mode != MODE_OFF:
-                variants += SSH_ACK_KEY
-        elif policy.password.mode == MODE_OFF and not totp_user_enabled(username):
-            variants = SSH_ACK_KEY
-    return wait_ssh_ack(
-        username, token, expires_at, path=paths.pending_ack, auth_variants=variants,
-        identity_file=identity_file,
-    )
 
 
 class menu_user_access_policy(ssh_menu):
@@ -622,35 +591,15 @@ class menu_user_access_policy(ssh_menu):
         username = self._user()
         try:
             policy = validate_desired(username, load_policy(username))
-            acknowledge: Acknowledge | None = None
-            if requires_ack_for_local_apply(username):
-                identity_file = None
-                if policy.public_key.mode != MODE_OFF:
-                    value = get_input(
-                        TXT_USER_ACCESS_ACK_IDENTITY_FILE,
-                        accept_empty=True,
-                        titleNote=TXT_USER_ACCESS_ACK_IDENTITY_NOTE,
-                    )
-                    if value is None:
-                        return None
-                    try:
-                        identity_file = normalize_ssh_ack_identity_file(value)
-                    except SessionAckError:
-                        return TXT_USER_ACCESS_ACK_IDENTITY_INVALID
-
-                if not confirm(TXT_USER_ACCESS_APPLY_CONFIRM.format(
-                    user=username,
-                    password=access_mode_label(policy.password.mode),
-                    key=access_mode_label(policy.public_key.mode),
-                )):
-                    return None
-
-                acknowledge = lambda token, expires_at: wait_user_access_ack(
-                    username, token, expires_at, policy=policy, identity_file=identity_file,
-                )
+            if not confirm(TXT_USER_ACCESS_APPLY_CONFIRM.format(
+                user=username,
+                password=access_mode_label(policy.password.mode),
+                key=access_mode_label(policy.public_key.mode),
+            )):
+                return None
 
             with runtime_operation("ssh.user-access.apply"):
-                result = apply_policy(username, policy, acknowledge=acknowledge)
+                result = apply_policy(username, policy)
 
             if result.status == "NO_CHANGE":
                 return onSelReturn().okRet(

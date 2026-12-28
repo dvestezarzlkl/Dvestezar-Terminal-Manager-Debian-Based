@@ -73,7 +73,6 @@ from .user_access_policy import (
     AccessAxisPolicy,
     UserAccessPolicy,
     UserAccessPolicyError,
-    UserAccessPolicyPaths,
     apply_policy,
     candidate_config,
     load_policy as load_user_policy,
@@ -543,17 +542,7 @@ def _configure_user(username: str, profile: str):
 
     save_user_policy(username, plan.policy)
     with runtime_operation("ssh.security-wizard.user.apply"):
-        result = apply_policy(
-            username,
-            plan.policy,
-            acknowledge=lambda token, expires: _wait_ack(
-                username,
-                token,
-                expires,
-                profile=profile,
-                path=UserAccessPolicyPaths().pending_ack,
-            ),
-        )
+        result = apply_policy(username, plan.policy)
 
     if result.status == "ROLLED_BACK":
         raise SecurityWizardError(
