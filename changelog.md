@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- OpenVPN Manager čte jednotky, konfiguraci a startovací strukturu legacy i standardních instalací. Přidává přehled CCD, CA a čerstvého statusu a místní diagnostiku (#3853).
+
 ## v2.26.19
 
 - Při aplikaci SSH politiky uživatele nebo sudoera stačí potvrzení v menu.
