@@ -34,6 +34,10 @@ class Registration:
     web_count: int | None = None
     fpm_web_count: int | None = None
     cgi_web_count: int | None = None
+    name: str | None = None
+    client_id: int | None = None
+    sort_priority: int | None = None
+    jailkit_section: str | None = None
 
 
 @dataclass(frozen=True)
@@ -122,24 +126,26 @@ def read_registrations() -> tuple[Registration, ...] | None:
             return None
         if len(rows) > 1000:
             return None
-        records = []
-        end = 2 + len(_FIELDS)
-        for row in rows:
-            if len(row) not in (end, end + 1, end + 3) or row[1] not in ("y", "n"):
-                return None
-            record_id = int(row[0])
-            count = int(row[end]) if len(row) > end else None
-            fpm_count = int(row[end + 1]) if len(row) > end + 1 else None
-            cgi_count = int(row[end + 2]) if len(row) > end + 2 else None
-            if (record_id <= 0 or (count is not None and count < 0)
-                    or (fpm_count is not None and cgi_count is not None
-                        and (count is None or min(fpm_count, cgi_count) < 0 or fpm_count + cgi_count > count))):
-                return None
-            records.append(Registration(record_id, row[1] == "y", dict(zip(_FIELDS, row[2:end])),
-                                        server_id, count, fpm_count, cgi_count))
-        return tuple(records)
+        return tuple(_registration_row(row, server_id) for row in rows)
     except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
         return None
+
+
+def _registration_row(row: list[str], server_id: int) -> Registration:
+    """Parse the shared registration fields and any available usage columns."""
+    end = 2 + len(_FIELDS)
+    if len(row) not in (end, end + 1, end + 3) or row[1] not in ("y", "n"):
+        raise ValueError("Invalid ISPConfig registration")
+    record_id = int(row[0])
+    count = int(row[end]) if len(row) > end else None
+    fpm_count = int(row[end + 1]) if len(row) > end + 1 else None
+    cgi_count = int(row[end + 2]) if len(row) > end + 2 else None
+    if (record_id <= 0 or (count is not None and count < 0)
+            or (fpm_count is not None and cgi_count is not None
+                and (count is None or min(fpm_count, cgi_count) < 0 or fpm_count + cgi_count > count))):
+        raise ValueError("Invalid ISPConfig usage counts")
+    return Registration(record_id, row[1] == "y", dict(zip(_FIELDS, row[2:end])),
+                        server_id, count, fpm_count, cgi_count)
 
 
 def _one(values) -> str:
@@ -174,9 +180,14 @@ def _field_matches(record: Registration, field: str, expected: str) -> bool:
     return _normalise_field(field, record.values.get(field, "")) == _normalise_field(field, expected)
 
 
+def sapi_registrations(records: tuple[Registration, ...], field: str, expected: str) -> tuple[Registration, ...]:
+    """Find all ISPConfig records referencing an observed SAPI endpoint."""
+    return tuple(row for row in records if _field_matches(row, field, expected))
+
+
 def sapi_registration_count(records: tuple[Registration, ...], field: str, expected: str) -> int:
     """Count configured ISPConfig records referencing an observed SAPI endpoint."""
-    return len({row.record_id for row in records if _field_matches(row, field, expected)})
+    return len({row.record_id for row in sapi_registrations(records, field, expected)})
 
 
 def field_values(binaries: list[dict], services: list[dict], pools: list[dict]) -> dict[str, str]:

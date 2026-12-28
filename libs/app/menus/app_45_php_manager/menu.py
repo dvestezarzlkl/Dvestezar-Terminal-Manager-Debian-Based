@@ -57,6 +57,7 @@ from libs.app.php_manager.ispconfig_export import (
 from libs.app.php_manager.installation_usage import InstallationUsage, read_installation_usage, usage_inventory
 from libs.app.php_manager.ispconfig_registration import SAPI_REGISTRATION_FIELDS, SAPI_WEBSITE_MODES
 from libs.app.php_manager.ispconfig_form import RegistrationForm, registration_form
+from libs.app.php_manager.ispconfig_inventory import ISPConfigInventory, read_ispconfig_inventory
 from libs.app.php_manager.ispconfig_api import ISPConfigApiError, review_api
 from libs.app.php_manager.ini_editor import observed_ini, verify_loaded_ini
 from libs.app.php_manager.planning import DependencyPlanError, build_dependency_plan
@@ -72,6 +73,7 @@ from libs.app.php_manager.apt_sources import has_source_backup
 from .retirement_menu import RetirementMenu, apt_failure, apt_probe
 from .fpm_menu import FpmServiceMenu, fpm_state
 from .ispconfig_api_menu import ISPConfigApiMenu, api_configuration_status, api_message
+from .ispconfig_inventory_menu import ISPConfigInventoryMenu
 from .lng.default import *
 from .template_menu import TemplatesMenu, choose_template, review_template_choice
 
@@ -404,8 +406,14 @@ class _SourceBuildMenu(_ExtensionDraftMenu):
 def _sapi_usage_rows(sapi: str, usage: InstallationUsage) -> tuple[tuple[str, str], ...]:
     """Describe only the evidence collected for the selected installation and mode."""
     match = usage.registration.for_field(SAPI_REGISTRATION_FIELDS[sapi])
+    panel = usage.panel_usage.get(sapi)
     if usage.ispconfig_state == "confirmed-absent":
         registration = TXT_PHP_ISPCONFIG_NOT_PRESENT
+    elif panel is not None:
+        registration = ", ".join(
+            f"#{row.record_id}" if row.active else f"#{row.record_id} ({TXT_PHP_DISABLED})"
+            for row in panel.registrations
+        ) or TXT_PHP_ISPCONFIG_NOT_REGISTERED
     elif match.state == "not_registered":
         registration = TXT_PHP_ISPCONFIG_NOT_REGISTERED
     elif match.state == "registered" and match.observed is not None:
@@ -423,7 +431,7 @@ def _sapi_usage_rows(sapi: str, usage: InstallationUsage) -> tuple[tuple[str, st
              TXT_PHP_NOT_VERIFIED if usage.apache_vhosts is None else str(usage.apache_vhosts)),
         )
     if sapi == "cgi":
-        webs = usage.ispconfig_webs_for(sapi)
+        webs = usage.configured_website_count(sapi)
         return (ispconfig, (TXT_PHP_SAPI_CGI_USAGE, TXT_PHP_NOT_VERIFIED if webs is None else str(webs)))
     return (ispconfig, (TXT_PHP_SAPI_CLI_JOBS, TXT_PHP_NOT_VERIFIED))
 
@@ -462,7 +470,7 @@ class _SapiMenu(c_menu):
 
         if self.sapi in SAPI_WEBSITE_MODES:
             self.menu.append(_section(TXT_PHP_ASSIGNED_WEBS))
-            websites = self.usage.assigned_websites(self.sapi)
+            websites = self.usage.configured_websites(self.sapi)
             if websites is None:
                 self.menu.append(c_menu_item(TXT_PHP_NOT_VERIFIED))
             elif not websites:
@@ -994,7 +1002,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.15.0"
+    _VERSION_: str = "0.16.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -1005,6 +1013,8 @@ class menu(c_menu):
         self._series_menu = _SeriesMenu(self._request_refresh)
         self._diagnostics_menu = _DiagnosticsMenu()
         self._ispconfig_api_menu = ISPConfigApiMenu()
+        self._ispconfig: ISPConfigInventory | None = None
+        self._ispconfig_menu = ISPConfigInventoryMenu(self._request_refresh, _ExtensionDraftMenu._show_report)
         self._refreshed_at: str | None = None
         self._templates_menu = TemplatesMenu()
         self._source_build_menu = _SourceBuildMenu()
@@ -1015,12 +1025,15 @@ class menu(c_menu):
         print_processing_status(TXT_PHP_SCAN)
         try:
             self.inventory = discover_php()
-            self._usage = read_installation_usage(self.inventory)
+            installed = self.inventory.get("ispconfig", {}).get("state") == "confirmed-present"
+            self._ispconfig = read_ispconfig_inventory() if installed else None
+            self._usage = read_installation_usage(self.inventory, self._ispconfig)
             self.inventory_error = ""
             self._refreshed_at = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
         except Exception as exc:
             # The menu must not leak arbitrary command/configuration output.
             self.inventory = None
+            self._ispconfig = None
             self._usage = ()
             self.inventory_error = f"inventory_failed:{exc.__class__.__name__}"
         self._refresh_updates()
@@ -1073,6 +1086,9 @@ class menu(c_menu):
             self._refresh_inventory()
         self.title = self._title()
         self.menu = self._series_table()
+        if self.inventory and self.inventory.get("ispconfig", {}).get("state") == "confirmed-present":
+            self.menu.append(c_menu_item(TXT_PHP_PANEL_INVENTORY, "i", self._ispconfig_menu,
+                                         data=self._ispconfig, processingText=""))
         if transition_present() or retired() or has_source_backup():
             self.menu.append(c_menu_item(TXT_PHP_RETIRE, "k", RetirementMenu(self._request_refresh, _choose_archive)))
         self.menu += [
@@ -1168,7 +1184,7 @@ class menu(c_menu):
             for sapi in SAPI_REGISTRATION_FIELDS:
                 registered = count_text(usage.registration_counts.get(sapi))
                 counts.append(
-                    f"{registered}/{count_text(usage.ispconfig_webs_for(sapi))}"
+                    f"{registered}/{count_text(usage.configured_website_count(sapi))}"
                     if sapi in SAPI_WEBSITE_MODES else registered,
                 )
             records.append((f"{prefix} {view.series}", *counts, ", ".join(view.builds) or "?",

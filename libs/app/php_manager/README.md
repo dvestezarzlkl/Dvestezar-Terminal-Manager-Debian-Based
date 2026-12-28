@@ -438,6 +438,19 @@ sudo ./venv310/bin/python php_mng.py --remove m8.4 --apply
 
 ### ISPConfig Additional PHP Versions
 
+**PHP Manager → i · ISPConfig** reads the local panel catalog for this server when
+ISPConfig is detected. It lists all its additional PHP registrations (including
+client-specific and inactive records), website vhosts and database assignments by
+website ID. A database can belong to a different database server. Use **r** for
+registrations, **w** for websites and **d** for their databases. A website with the
+panel's default PHP selection or with PHP disabled is shown with that setting.
+
+The local connection uses the existing read-only database socket and works without
+a Remote API account. A missing database association is shown as zero only after a
+successful read. The overview keeps site and database metadata local. PHP Manager
+uses the configured FPM/CGI endpoint and the website's registration ID to count
+explicit assignments across multiple client registrations.
+
 After successful installation on a host with ISPConfig, SysApps shows the
 fields for the selected PHP installation. The same form is available under
 the PHP row's **ISPConfig fields** and in its YAML export. For CLI export,

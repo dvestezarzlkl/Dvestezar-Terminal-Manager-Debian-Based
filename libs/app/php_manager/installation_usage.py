@@ -9,10 +9,11 @@ from typing import Any
 from .apache_handlers import read_apache_handlers
 from .catalog import minor_version
 from .discovery import observe_fpm_service
+from .ispconfig_inventory import ISPConfigInventory, Website
 from .ispconfig_registration import (
-    SAPI_REGISTRATION_FIELDS, SAPI_WEBSITE_MODES, AssignedWebsite, RegistrationMatch,
-    field_values, match_registration, read_assigned_websites, read_registrations,
-    sapi_registration_count,
+    SAPI_REGISTRATION_FIELDS, SAPI_WEBSITE_MODES, AssignedWebsite, Registration, RegistrationMatch,
+    _normalise_field, field_values, match_registration, read_assigned_websites, read_registrations,
+    sapi_registrations,
 )
 from .managed_inventory import ManagedPhp, read_managed_builds
 
@@ -41,12 +42,21 @@ class InstallationView:
 
 
 @dataclass(frozen=True)
+class ConfiguredSapiUsage:
+    """Panel records tied to one unambiguous local SAPI endpoint."""
+
+    registrations: tuple[Registration, ...]
+    websites: tuple[Website, ...]
+
+
+@dataclass(frozen=True)
 class InstallationUsage:
     installation: InstallationView
     ispconfig_state: str
     registration: RegistrationMatch
     apache_vhosts: int | None
     registration_counts: dict[str, int | None] = field(default_factory=dict)
+    panel_usage: dict[str, ConfiguredSapiUsage] = field(default_factory=dict)
 
     @property
     def ispconfig_webs(self) -> int | None:
@@ -55,7 +65,21 @@ class InstallationUsage:
 
     @property
     def fpm_ispconfig_webs(self) -> int | None:
-        return self.ispconfig_webs_for("fpm")
+        return self.configured_website_count("fpm")
+
+    def configured_website_count(self, sapi: str) -> int | None:
+        """Show explicit panel assignments across all matching registration IDs."""
+        panel = self.panel_usage.get(sapi)
+        if sapi in SAPI_WEBSITE_MODES and panel is not None:
+            return len(panel.websites)
+        return self.ispconfig_webs_for(sapi)
+
+    def configured_websites(self, sapi: str) -> tuple[Website, ...] | tuple[AssignedWebsite, ...] | None:
+        """Report panel assignments independently of the full registration-field safety check."""
+        panel = self.panel_usage.get(sapi)
+        if sapi in SAPI_WEBSITE_MODES and panel is not None:
+            return panel.websites
+        return self.assigned_websites(sapi)
 
     def ispconfig_webs_for(self, sapi: str) -> int | None:
         """Return confirmed website assignments by SAPI, with unknown distinct from zero."""
@@ -121,7 +145,9 @@ def _managed_view(build: ManagedPhp, pools: list[dict[str, Any]]) -> Installatio
     )
 
 
-def read_installation_usage(inventory: dict[str, Any]) -> tuple[InstallationUsage, ...]:
+def read_installation_usage(
+    inventory: dict[str, Any], panel: ISPConfigInventory | None = None,
+) -> tuple[InstallationUsage, ...]:
     """Associate distinct installations with independent configured usage counts."""
     initial = inventory.get("installations", [])
     services = inventory.get("services", [])
@@ -139,9 +165,17 @@ def read_installation_usage(inventory: dict[str, Any]) -> tuple[InstallationUsag
         ))
     views.extend(_managed_view(build, pools) for build in read_managed_builds())
     state = inventory.get("ispconfig", {}).get("state", "unknown")
-    records = read_registrations() if views and state == "confirmed-present" else None
+    if state != "confirmed-present":
+        panel = None
+    records = panel.registrations if panel is not None else (
+        read_registrations() if views and state == "confirmed-present" else None
+    )
     apache = read_apache_handlers() if views else None
     observed_fields = tuple(view.fields for view in views)
+    observed_sapis = Counter(
+        (key, _normalise_field(key, fields[key]))
+        for fields in observed_fields for key in SAPI_REGISTRATION_FIELDS.values() if key in fields
+    )
     matches = tuple(match_registration(fields, records) for fields in observed_fields)
     identities = Counter(match.observed.record_id for match in matches
                          if match.state == "registered" and match.observed is not None)
@@ -154,6 +188,7 @@ def read_installation_usage(inventory: dict[str, Any]) -> tuple[InstallationUsag
         count = (apache.count(sockets) if apache is not None and all(endpoints[s] == 1 for s in sockets)
                  else None)
         registrations: dict[str, int | None] = {}
+        panel_usage: dict[str, ConfiguredSapiUsage] = {}
         for sapi, key in SAPI_REGISTRATION_FIELDS.items():
             observed = any(row.get("sapi") == sapi for row in view.binaries)
             if sapi == "fpm":
@@ -161,10 +196,16 @@ def read_installation_usage(inventory: dict[str, Any]) -> tuple[InstallationUsag
             if state == "confirmed-absent":
                 registrations[sapi] = 0
             elif records is not None and key in fields:
-                registrations[sapi] = sapi_registration_count(records, key, fields[key])
+                linked = sapi_registrations(records, key, fields[key])
+                ids = {registration.record_id for registration in linked}
+                registrations[sapi] = len(ids)
+                if panel is not None and observed_sapis[(key, _normalise_field(key, fields[key]))] == 1:
+                    mode = SAPI_WEBSITE_MODES.get(sapi)
+                    websites = tuple(site for site in panel.websites if site.registration_id in ids and site.php == mode)
+                    panel_usage[sapi] = ConfiguredSapiUsage(linked, websites)
             else:
                 registrations[sapi] = 0 if records is not None and not observed else None
-        result.append(InstallationUsage(view, state, match, count, registrations))
+        result.append(InstallationUsage(view, state, match, count, registrations, panel_usage))
     return tuple(result)
 
 
