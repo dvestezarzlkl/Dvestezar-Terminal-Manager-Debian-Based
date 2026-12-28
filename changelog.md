@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.20-rc.2
+
+- Hlavní nabídka přiděluje podaplikacím volné klávesy. Zachovává systémové volby při přidání OpenVPN Manageru (#3853).
+
 ## v2.26.20-rc.1
 
 - Vývojové vydání přebírá potvrzení uživatelské SSH politiky ze stabilní 2.26.19. Po potvrzení ověřuje konfiguraci sshd a při chybě obnoví původní stav.

@@ -23,6 +23,7 @@ from libs.app.runtime_flags import local_settings_override_enabled
 from libs.app.runtime_lock import tracked_operation
 from libs.app.service_host import configured_service_host, validate_service_host
 import os,string
+from itertools import chain, count
 from time import perf_counter
 from libs.JBLibs import __version__ as libsVersion
 from libs.JBLibs.term import cls, text_color,en_color
@@ -96,11 +97,6 @@ class menuBoss(menu):
         """
         Show menu
         """
-        self.menu=[
-            c_menu_title_label(text_color('Available Applications',color=en_color.BRIGHT_CYAN,bold=True))
-        ]
-        self.menu.extend(_items_)
-        self.menu.append(c_menu_title_label(text_color('Other options',color=en_color.CYAN)))
         other_items = [
             None,
             c_menu_item('System info','i',self.showSystemInfo),
@@ -136,7 +132,25 @@ class menuBoss(menu):
                 PluginSettingsMenu(),
             ),
         ])
-        self.menu.extend(other_items)
+        reserved_choices = {
+            item.choice
+            for item in [*other_items, self.choiceBack, self.choiceQuit]
+            if item is not None and item.choice
+        }
+        choices = (
+            choice
+            for choice in chain(string.ascii_lowercase, map(str, count(1)))
+            if choice not in reserved_choices
+        )
+        for app_item in _items_:
+            app_item.choice = next(choices)
+
+        self.menu = [
+            c_menu_title_label(text_color("Available Applications", en_color.BRIGHT_CYAN, bold=True)),
+            *_items_,
+            c_menu_title_label(text_color("Other options", en_color.CYAN)),
+            *other_items,
+        ]
 
         # return onSelReturn(err="test err",ok="ok test")
         
@@ -565,7 +579,6 @@ def init() -> bool:
         len(app_dirs),
     )
 
-    choice_counter = 0  # Inicializujeme počítadlo pro volby
     registration_started = perf_counter()
 
     for app_dir in app_dirs:
@@ -595,21 +608,11 @@ def init() -> bool:
             
             # Zkontroluje, jestli modul obsahuje '_MENU_NAME_' a požadovanou třídu
             if hasattr(mod, '_MENU_NAME_') and issubclass(menu_class, c_menu):
-                # Vytvoří volbu (choice) na základě počítadla
-                if choice_counter < 26:
-                    # Použijeme písmeno od 'a' do 'z'
-                    choice = string.ascii_lowercase[choice_counter]
-                else:
-                    # Použijeme číslo, pokud jsme přesáhli počet písmen
-                    choice = str(choice_counter - 26 + 1)
-                
-                # Přidá položku menu s dynamicky generovanou volbou
                 version = _get_menu_version(menu_class)
                 _items_.append(
                     c_menu_item(
                         mod._MENU_NAME_,
-                        choice,
-                        menu_class(),
+                        onSelect=menu_class(),
                         atRight=_format_menu_version(version),
                     )
                 )
@@ -626,7 +629,6 @@ def init() -> bool:
                     except Exception as provider_error:
                         print(f"SysApps Hub provider warning ({provider_key}): {provider_error}")
 
-                choice_counter += 1  # Zvýšíme počítadlo pro další volbu
                 
         except Exception as e:
             log.exception(
@@ -642,10 +644,10 @@ def init() -> bool:
     log.info(
         "Startup dynamic menu registration: done in %.3fs (%d menu item(s))",
         perf_counter() - registration_started,
-        choice_counter,
+        len(_items_),
     )
 
-    if choice_counter:
+    if _items_:
         phase_started = perf_counter()
         log.info("Startup update availability check: start")
         _update_availability = (check_update_availability(getMainScriptDir())
@@ -688,7 +690,7 @@ def init() -> bool:
         log.info(
             "Startup main menu handoff: ready in %.3fs (%d menu item(s))",
             perf_counter() - init_started,
-            choice_counter,
+            len(_items_),
         )
         from libs.app.menu_screen import DetachedMenuIdle
 
