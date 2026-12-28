@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## v2.26.20-rc.1
 
+- Vývojové vydání přebírá potvrzení uživatelské SSH politiky ze stabilní 2.26.19. Po potvrzení ověřuje konfiguraci sshd a při chybě obnoví původní stav.
 - OpenVPN Manager čte jednotky, konfiguraci a startovací strukturu legacy i standardních instalací. Přidává přehled CCD, CA a čerstvého statusu a místní diagnostiku (#3853).
 
 ## v2.26.19
