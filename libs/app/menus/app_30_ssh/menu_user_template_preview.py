@@ -41,7 +41,6 @@ from libs.app.identity_user_template import (
     template_username,
 )
 from libs.app.runtime_lock import runtime_operation
-from .menu_user_access_policy import wait_user_access_ack
 from .ssh_menu import ssh_menu
 
 
@@ -213,13 +212,7 @@ class menu_user_template_preview(ssh_menu):
                 f"@{assignment.revision}"
             ),
         )
-        registry = build_registry(
-            identity_acknowledge=lambda token, expires_at: wait_user_access_ack(
-                self._user(),
-                token,
-                expires_at,
-            )
-        )
+        registry = build_registry()
         report = build_plan_report(
             loaded,
             registry=registry,
@@ -251,13 +244,7 @@ class menu_user_template_preview(ssh_menu):
             bound,
             source=f"identity-template:{self._stored_path()}",
         )
-        registry = build_registry(
-            identity_acknowledge=lambda token, expires_at: wait_user_access_ack(
-                self._user(),
-                token,
-                expires_at,
-            )
-        )
+        registry = build_registry()
         report = build_plan_report(
             loaded,
             registry=registry,

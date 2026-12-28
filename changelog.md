@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.19
+
+- Při aplikaci SSH politiky uživatele nebo sudoera stačí potvrzení v menu.
+  SysApps ověří konfiguraci sshd a při chybě obnoví předchozí stav.
+
 ## v2.26.17
 
 - Automatická změna závislostí připraví venv s interpreterem mimo přepínanou cestu. Verifier umí ještě před aktivací opravit oddělený venv připravený starším updaterem a log rozliší přípravu, ověření instalace a fázi případného selhání (#3843).

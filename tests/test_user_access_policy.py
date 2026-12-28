@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 from ipaddress import ip_address, ip_network
 from pathlib import Path
@@ -872,6 +873,33 @@ class UserAccessPolicyMenuTests(unittest.TestCase):
             result = screen.set_mode(SimpleNamespace(data=uap.AXIS_PASSWORD))
         self.assertIn("admins", result)
         save.assert_not_called()
+
+    def test_apply_does_not_wait_for_a_second_user_ssh_session(self):
+        screen = self._screen()
+        policy = uap.UserAccessPolicy(
+            password=uap.AccessAxisPolicy(uap.MODE_OFF),
+            public_key=uap.AccessAxisPolicy(uap.MODE_ANY),
+        )
+        result = SimpleNamespace(
+            status="APPLIED",
+            backend="dropin",
+            backup="/tmp/backup",
+        )
+        with (
+            patch.object(
+                uap_menu,
+                "managed_profile_control",
+                return_value=SimpleNamespace(field_locked=lambda field: False),
+            ),
+            patch.object(uap_menu, "load_policy", return_value=policy),
+            patch.object(uap_menu, "validate_desired"),
+            patch.object(uap_menu, "confirm", return_value=True),
+            patch.object(uap_menu, "runtime_operation", return_value=nullcontext()),
+            patch.object(uap_menu, "apply_policy", return_value=result) as apply,
+        ):
+            screen.apply(SimpleNamespace())
+
+        apply.assert_called_once_with("alice", policy)
 
     def test_remove_policy_artifacts_works_after_account_is_already_missing(self):
         with tempfile.TemporaryDirectory() as tmp:

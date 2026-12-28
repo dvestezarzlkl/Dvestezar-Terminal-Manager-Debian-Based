@@ -111,8 +111,9 @@ if sys.argv[1:2] == ["ufw"]:
     from libs.app.menus.app_40_firewall.headless import main as firewall_headless_main
     sys.exit(firewall_headless_main(sys.argv[2:]))
 
-# SSH-policy acknowledgement uses the same fresh-session guard, but additionally
-# verifies that the new transport authenticated directly as the expected user.
+# Root SSH-policy acknowledgement uses the same fresh-session guard, but
+# additionally verifies that the new transport authenticated directly as the
+# expected user. Ordinary user-policy Apply does not wait for this ACK.
 if sys.argv[1:2] == ["ssh-ack"]:
     from libs.app.menus.app_30_ssh.headless import main as ssh_headless_main
     sys.exit(ssh_headless_main(sys.argv[2:]))

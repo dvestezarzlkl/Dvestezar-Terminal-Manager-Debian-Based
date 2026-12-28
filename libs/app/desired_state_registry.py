@@ -11,15 +11,14 @@ from libs.JBLibs.desired_state import HandlerRegistry
 class _LazyIdentityUserHandler:
     capability = "identity.user"
 
-    def __init__(self, *, acknowledge=None, access_paths=None) -> None:
-        self._acknowledge = acknowledge
+    def __init__(self, *, access_paths=None) -> None:
         self._access_paths = access_paths
         self._delegate = None
 
     def _handler(self):
         if self._delegate is None:
             from libs.app.identity_user_handler import IdentityUserHandler
-            kwargs = {"acknowledge": self._acknowledge}
+            kwargs = {}
             if self._access_paths is not None:
                 kwargs["access_paths"] = self._access_paths
             self._delegate = IdentityUserHandler(**kwargs)
@@ -432,14 +431,12 @@ class _LazyNodeRedHandler:
 
 def build_registry(
     *,
-    identity_acknowledge=None,
     identity_access_paths=None,
     firewall_acknowledge=None,
 ) -> HandlerRegistry:
     registry = HandlerRegistry()
     registry.register(
         _LazyIdentityUserHandler(
-            acknowledge=identity_acknowledge,
             access_paths=identity_access_paths,
         )
     )

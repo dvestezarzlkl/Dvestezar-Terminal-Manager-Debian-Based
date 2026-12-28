@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-from math import ceil
-from time import time
-
 from .lng.default import *
 from libs.JBLibs.helper import loadLng
 loadLng()
@@ -20,13 +17,9 @@ from libs.JBLibs.input import (
     select,
     select_item,
 )
-from libs.JBLibs.session_ack import is_pending_acknowledged
 from libs.JBLibs.term import (
-    clearRow,
     cls,
     en_color,
-    savePos,
-    sleep_ms,
     text_color,
 )
 from libs.app.managed_user_profile_control import (
@@ -52,7 +45,6 @@ from .user_access_policy import (
     AccessAxisPolicy,
     UserAccessPolicy,
     UserAccessPolicyError,
-    UserAccessPolicyPaths,
     apply_policy,
     backend_status,
     candidate_config,
@@ -62,43 +54,6 @@ from .user_access_policy import (
     save_policy,
     validate_desired,
 )
-
-
-def wait_user_access_ack(
-    username: str,
-    token: str,
-    expires_at: float,
-    *,
-    paths: UserAccessPolicyPaths = UserAccessPolicyPaths(),
-) -> bool:
-    """Wait for the existing fresh-session SSH acknowledgement workflow."""
-    initial = max(0, ceil(expires_at - time()))
-    print(TXT_USER_ACCESS_ACK.format(
-        user=username,
-        token=token,
-        seconds=initial,
-    ))
-    savePos()
-    last = None
-    while True:
-        if is_pending_acknowledged(token, path=paths.pending_ack):
-            clearRow(1)
-            print(TXT_USER_ACCESS_ACK_RECEIVED)
-            return True
-        remaining = max(0, ceil(expires_at - time()))
-        if remaining <= 0:
-            clearRow(1)
-            print(TXT_USER_ACCESS_ACK_TIMEOUT)
-            return False
-        if remaining != last:
-            clearRow(1)
-            print(
-                TXT_USER_ACCESS_ACK_WAIT.format(seconds=remaining),
-                end="",
-                flush=True,
-            )
-            last = remaining
-        sleep_ms(100)
 
 
 class menu_user_access_policy(ssh_menu):
@@ -620,13 +575,6 @@ class menu_user_access_policy(ssh_menu):
             )
         anyKey()
 
-    def _acknowledge(self, token: str, expires_at: float) -> bool:
-        return wait_user_access_ack(
-            self._user(),
-            token,
-            expires_at,
-        )
-
     def apply(self, selItem: c_menu_item) -> None | onSelReturn:
         if (blocked:=self._managed_guard()):
             return blocked
@@ -649,11 +597,7 @@ class menu_user_access_policy(ssh_menu):
                 return None
 
             with runtime_operation("ssh.user-access.apply"):
-                result = apply_policy(
-                    username,
-                    policy,
-                    acknowledge=self._acknowledge,
-                )
+                result = apply_policy(username, policy)
 
             if result.status == "NO_CHANGE":
                 return onSelReturn().okRet(

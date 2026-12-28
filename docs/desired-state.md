@@ -83,8 +83,10 @@ planned from there.
 
 The `identity.user` handler composes existing owners rather than duplicating
 them: JBLibs owns Unix groups and transactional `authorized_keys`; the
-existing SysApps SSH access backend owns live sshd placement, validation,
-fresh-session acknowledgement and live rollback. TOTP enrollment is not copied
+existing SysApps SSH access backend owns live sshd placement, validation and
+live rollback on failed Apply. User policy Apply is authorized by the explicit
+local guarded menu confirmation; it does not wait for a second SSH session.
+TOTP enrollment is not copied
 or created by template Apply. A password+TOTP template requires a safe local
 secret and effective local binding already prepared by the SSH security wizard;
 TOTP drift fails closed.
@@ -92,8 +94,8 @@ TOTP drift fails closed.
 Public keys and generic groups are additive. Sudo/dialout/shell/password-lock
 and managed SSH access are explicit guarded state. Before mutation the handler
 also proves that the resulting account retains at least one supported SSH login
-path. Any stale precondition, failed verification, fresh-session timeout or
-audit failure enters the generic reverse rollback.
+path. Any stale precondition, failed verification or audit failure enters the
+generic reverse rollback.
 
 ## Filesystem capability pack
 
