@@ -9,6 +9,8 @@ from libs.JBLibs.table import TableField, render_table_rows
 from libs.JBLibs.term import en_color, text_color
 
 from .client_inventory import CertificateRecord, CertificateState, Client
+from .client_provision import client_metadata
+from .provision_menu import add_client_dialog, configuration_fields
 from .inventory import (
     CAHealth, Instance, Inventory, Issue, Role, check_ca, inspect_inventory, inspect_named_instance,
 )
@@ -149,10 +151,12 @@ def _client_items(instance: Instance) -> list[c_menu_item | select_item | None]:
         items.append(c_menu_item(TXT_VPN_OTHER_IDENTITY, still=True))
     elif instance.sessions is None:
         items.append(c_menu_item(TXT_VPN_STATUS_UNVERIFIED, still=True))
+    if instance.role is Role.SERVER:
+        items.append(select_item(TXT_VPN_ADD_CLIENT, "n", still=True))
     return items
 
 
-def _client_report(client: Client, ccd_verified: bool) -> _Report:
+def _client_report(client: Client, instance: Instance, ccd_verified: bool) -> _Report:
     fields = [
         ("CN", client.common_name),
         (TXT_VPN_ONLINE, _online_color(client.online, _online(client.online))),
@@ -161,6 +165,8 @@ def _client_report(client: Client, ccd_verified: bool) -> _Report:
         (TXT_VPN_FIXED_IPS, _ccd_label(client, ccd_verified)),
         (TXT_VPN_SESSIONS, str(len(client.connections)) if client.connections is not None else TXT_VPN_UNKNOWN),
     ]
+    if (metadata := client_metadata(instance, client.common_name)) is not None:
+        fields.extend(zip((TXT_VPN_CLIENT_NAME, TXT_VPN_BRANCH, TXT_VPN_DESCRIPTION), metadata, strict=True))
     report = _Report(TXT_VPN_CLIENT_DETAIL, fields)
     if not client.certificates:
         report.menu.append(c_menu_item(_certificate_label(client.certificates)))
@@ -184,10 +190,21 @@ class _InstanceReport(_Report):
         super().__init__(instance.unit, fields)
         self.unit = instance.unit
         if instance.role is Role.SERVER:
+            self.menu[0] = c_menu_item(TXT_VPN_GUARDED)
             self.menu.extend((
+                c_menu_item(TXT_VPN_BASIC_CONFIG, "c", self._configuration),
                 c_menu_item(TXT_VPN_CLIENTS, "l", self._clients),
+                c_menu_item(TXT_VPN_ADD_CLIENT, "n", self._add_client),
                 c_menu_item(TXT_VPN_CA_CHECK, "a", self._ca_check),
             ))
+
+    def _configuration(self, item: c_menu_item) -> onSelReturn:
+        instance = inspect_named_instance(self.unit)
+        _Report(TXT_VPN_BASIC_CONFIG, configuration_fields(instance)).run()
+        return onSelReturn()
+
+    def _add_client(self, item: c_menu_item) -> onSelReturn:
+        return add_client_dialog(self.unit)
 
     def _clients(self, item: c_menu_item) -> onSelReturn:
         instance = inspect_named_instance(self.unit)
@@ -201,10 +218,14 @@ class _InstanceReport(_Report):
         while True:
             result = select(None, _client_items(instance), title=title, itemsOnPage=14,
                             refreshItems=refresh, processingText="")
-            if result.item is None or not isinstance(result.item.data, Client):
+            if result.item is None:
+                return onSelReturn()
+            if result.item.choice == "n":
+                return self._add_client(result.item)
+            if not isinstance(result.item.data, Client):
                 return onSelReturn()
             overview = instance.clients
-            _client_report(result.item.data, overview is not None and overview.ccd_verified).run()
+            _client_report(result.item.data, instance, overview is not None and overview.ccd_verified).run()
 
     def _ca_check(self, item: c_menu_item) -> onSelReturn:
         instance = inspect_named_instance(self.unit)
@@ -282,7 +303,7 @@ def _diagnostics_report(inventory: Inventory) -> _Report:
 class menu(c_menu):
     """Read-only OpenVPN instances exposed through the normal SysApps discovery."""
 
-    _VERSION_: str = "0.2.0"
+    _VERSION_: str = "0.3.0"
     inventory: Inventory
 
     def onEnterMenu(self) -> None:
@@ -291,7 +312,7 @@ class menu(c_menu):
     def onShowMenu(self) -> None:
         self.title = c_menu_block_items([
             TXT_VPN_MENU,
-            (TXT_VPN_MODE, TXT_VPN_READ_ONLY),
+            (TXT_VPN_MODE, TXT_VPN_GUARDED),
             (TXT_VPN_INSTANCES, str(len(self.inventory.instances))),
         ])
         self.menu = [

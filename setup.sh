@@ -90,7 +90,7 @@ install_available_packages() {
         done
     fi
 
-    for pkg in lsof gdisk initramfs-tools; do
+    for pkg in lsof gdisk initramfs-tools openssl; do
         if apt_package_installed "$pkg"; then
             echo "Balík $pkg je již nainstalován."
         elif apt_package_available "$pkg"; then

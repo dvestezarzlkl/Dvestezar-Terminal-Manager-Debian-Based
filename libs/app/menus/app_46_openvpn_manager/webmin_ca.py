@@ -1,0 +1,320 @@
+"""Resolve and use the existing Webmin OpenSSL CA without writing its live database."""
+
+from __future__ import annotations
+
+from configparser import ConfigParser, Error as ConfigError
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from itertools import islice
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+
+from cryptography import x509
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID, ObjectIdentifier
+
+from libs.JBLibs.managed_fs import ManagedFsError, ManagedPathSnapshot, snapshot_managed_path
+
+from .client_inventory import certificate_records
+from .inventory import Instance, Roots, _public_certificate, _under_roots
+
+
+class CAError(ValueError):
+    """The selected CA could not produce a verified client certificate."""
+
+
+@dataclass(frozen=True)
+class WebminCA:
+    profile: Path
+    certificate: Path
+    private_key: Path
+    index: Path
+    serial_file: Path
+    issued_dir: Path
+    policy: tuple[tuple[str, str], ...]
+    digest: str
+    unique_subject: bool
+
+
+@dataclass(frozen=True)
+class IssuedClient:
+    serial: str
+    serial_filename: str
+    certificate: bytes = field(repr=False)
+    private_key: bytes = field(repr=False)
+    csr: bytes = field(repr=False)
+    issuer: bytes = field(repr=False)
+    index: bytes = field(repr=False)
+    next_serial: bytes = field(repr=False)
+
+
+_VARIABLE = re.compile(r"\$(?:\{([a-zA-Z0-9_:]+)\}|([a-zA-Z0-9_:]+))")
+_FIELD_OIDS: dict[str, ObjectIdentifier] = {
+    "countryName": NameOID.COUNTRY_NAME,
+    "stateOrProvinceName": NameOID.STATE_OR_PROVINCE_NAME,
+    "localityName": NameOID.LOCALITY_NAME,
+    "organizationName": NameOID.ORGANIZATION_NAME,
+    "organizationalUnitName": NameOID.ORGANIZATIONAL_UNIT_NAME,
+    "commonName": NameOID.COMMON_NAME,
+    "emailAddress": NameOID.EMAIL_ADDRESS,
+    "serialNumber": NameOID.SERIAL_NUMBER,
+}
+
+
+def read_ca_file(path: Path, limit: int = 2 * 1024 * 1024) -> ManagedPathSnapshot:
+    """Snapshot a CA file with the shared no-follow file helper."""
+    snapshot = snapshot_managed_path(path, max_file_bytes=limit)
+    if snapshot.kind != "file" or snapshot.uid != os.geteuid() or snapshot.mode is None or snapshot.mode & 0o022:
+        raise CAError("CA file is missing or writable by another account")
+    return snapshot
+
+
+def _openssl_path(
+    parser: ConfigParser, section: str, key: str, cwd: Path, directory: Path, roots: Roots,
+) -> Path:
+    def lookup(selected: str, name: str, chain: tuple[tuple[str, str], ...] = ()) -> str:
+        identifier = selected, name
+        if identifier in chain or len(chain) > 10:
+            raise CAError("recursive OpenSSL variable")
+        if selected == "ENV":
+            if name != "KEY_DIR":
+                raise CAError("unsupported OpenSSL environment reference")
+            return str(directory)
+        value = parser.get(selected, name).strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+
+        def expand(match: re.Match[str]) -> str:
+            reference = match[1] or match[2]
+            group, separator, field_name = reference.partition("::")
+            return lookup(group if separator else selected, field_name if separator else reference,
+                          (*chain, identifier))
+
+        return _VARIABLE.sub(expand, value)
+
+    return _under_roots(cwd, lookup(section, key), (roots.config,))
+
+
+def _read_profile(profile: Path, instance: Instance, roots: Roots) -> WebminCA | None:
+    certificate, cwd = instance.ca_certificate, instance.working_directory
+    assert certificate is not None and cwd is not None
+    data = read_ca_file(profile, 128 * 1024).data.decode("utf-8")
+    parser = ConfigParser(interpolation=None, delimiters=("=",), inline_comment_prefixes=("#",))
+    parser.optionxform = str
+    # OpenSSL permits global assignments before the first named section.
+    # OpenSSL configuration examples traditionally pad section names with spaces.
+    data = re.sub(r"(?m)^[ \t]*\[[ \t]*([A-Za-z0-9_.-]+)[ \t]*\]", r"[\1]", data)
+    parser.read_string("[sysapps_global]\n" + data)
+    section = parser.get("ca", "default_ca")
+    dir_path = certificate.parent
+
+    def option(name: str) -> Path:
+        return _openssl_path(parser, section, name, cwd, dir_path, roots)
+
+    if option("certificate") != certificate:
+        return None
+    index = option("database")
+    if index != instance.ca_index or index.parent != dir_path:
+        raise CAError("CA database does not match the VPN instance")
+    serial, issued, private = option("serial"), option("new_certs_dir"), option("private_key")
+    if not issued.is_relative_to(dir_path) or serial.parent != dir_path or private.parent != dir_path:
+        raise CAError("Webmin CA paths do not belong to one CA directory")
+    if len({index, serial, private, certificate}) != 4:
+        raise CAError("Webmin CA file paths overlap")
+
+    field_section = parser.get(section, "policy")
+    policy = tuple(parser.items(field_section))
+    if (dict(policy).get("commonName") != "supplied" or
+            any(name not in _FIELD_OIDS or rule not in {"match", "supplied", "optional"} for name, rule in policy)):
+        raise CAError("unsupported CA subject policy")
+    digest = parser.get(section, "default_md", fallback="sha256").lower()
+    if digest not in {"sha256", "sha384", "sha512", "default"}:
+        raise CAError("unsupported CA signing digest")
+    subject_option = parser.get(section, "unique_subject", fallback="yes")
+    attr = index.with_name(index.name + ".attr")
+    if attr.exists():
+        attr_data = read_ca_file(attr, 4096).data.decode("ascii")
+        attr_match = re.search(r"(?m)^\s*unique_subject\s*=\s*(yes|no)\s*$", attr_data)
+        if attr_match is None:
+            raise CAError("unverified CA index attributes")
+        subject_option = attr_match[1]
+    if subject_option not in {"yes", "no"}:
+        raise CAError("unverified CA subject uniqueness")
+    if not issued.is_dir():
+        raise CAError("CA certificate output directory is missing")
+    meta = private.lstat()
+    if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid() or
+            stat.S_IMODE(meta.st_mode) & 0o077):
+        raise CAError("CA private key is not protected")
+    read_ca_file(index)
+    read_ca_file(serial, 128)
+    return WebminCA(profile, certificate, private, index, serial, issued, policy,
+                    "sha256" if digest == "default" else digest, subject_option == "yes")
+
+
+def find_webmin_ca(instance: Instance, roots: Roots = Roots()) -> WebminCA:
+    """Require one existing CA configuration which matches the server certificate and index."""
+    if instance.ca_certificate is None or instance.ca_index is None or instance.working_directory is None:
+        raise CAError("instance CA certificate or database is unavailable")
+    candidates = set(islice(roots.config.glob("*.cnf"), 129))
+    candidates.update(islice(instance.ca_certificate.parent.glob("*.cnf"), 129))
+    if len(candidates) > 128:
+        raise CAError("too many OpenSSL configuration candidates")
+    matches: list[WebminCA] = []
+    for path in sorted(candidates):
+        try:
+            if (candidate := _read_profile(path, instance, roots)) is not None:
+                matches.append(candidate)
+        except (ConfigError, ManagedFsError, OSError, ValueError):
+            continue
+    if len(matches) != 1:
+        raise CAError("no unique, verified Webmin CA profile")
+    return matches[0]
+
+
+def _subject(ca: WebminCA, issuer: x509.Certificate, cn: str) -> x509.Name:
+    attributes: list[x509.NameAttribute] = []
+    for name, rule in ca.policy:
+        oid = _FIELD_OIDS[name]
+        if name == "commonName":
+            attributes.append(x509.NameAttribute(oid, cn))
+            continue
+        defaults = issuer.subject.get_attributes_for_oid(oid)
+        if len(defaults) == 1:
+            attributes.append(defaults[0])
+        elif rule != "optional":
+            raise CAError("CA does not provide a required subject default")
+    return x509.Name(attributes)
+
+
+def _staged_config(ca: WebminCA) -> str:
+    subject = "yes" if ca.unique_subject else "no"
+    policy = "\n".join(f"{name} = {value}" for name, value in ca.policy)
+    return f"""[ca]
+default_ca = issuer
+
+[issuer]
+database = index.txt
+serial = serial
+new_certs_dir = issued
+certificate = issuer.crt
+default_md = {ca.digest}
+default_days = 365
+policy = webmin_subject
+unique_subject = {subject}
+copy_extensions = none
+x509_extensions = vpn_client
+
+[webmin_subject]
+{policy}
+
+[vpn_client]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = clientAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+"""
+
+
+def issue_staged(
+    ca: WebminCA, stage: Path, cn: str, validity_days: int,
+    index: ManagedPathSnapshot, serial: ManagedPathSnapshot, passphrase: str = "",
+) -> IssuedClient:
+    """Sign using the existing CA key. OpenSSL writes only in the private staging directory."""
+    if index.path != ca.index or serial.path != ca.serial_file or not re.fullmatch(rb"[0-9a-fA-F]{1,40}", serial.data.strip()):
+        raise CAError("invalid or unmatched CA serial")
+    expected = int(serial.data.strip(), 16)
+    if expected <= 0 or expected.bit_length() > 159:
+        raise CAError("invalid CA serial range")
+    if validity_days not in {365, 730, 3650} or "\n" in passphrase or "\r" in passphrase:
+        raise CAError("invalid certificate validity or passphrase")
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", cn):
+        raise CAError("invalid client common name")
+    issuer = _public_certificate(ca.certificate)
+    now = datetime.now(timezone.utc)
+    if not issuer.not_valid_before_utc <= now or now + timedelta(days=validity_days, minutes=1) > issuer.not_valid_after_utc:
+        raise CAError("CA expires before the selected client validity")
+    try:
+        if not issuer.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
+            raise CAError("configured certificate is not a CA")
+    except x509.ExtensionNotFound as error:
+        raise CAError("configured certificate is not a verified CA") from error
+
+    old_records = certificate_records(index.data.decode("utf-8"), now)
+    if any(record.common_name is not None and record.common_name.casefold() == cn.casefold() for record in old_records):
+        raise CAError("client common name already has a certificate history")
+    if any(int(record.serial, 16) == expected for record in old_records):
+        raise CAError("CA serial already exists")
+    executable = shutil.which("openssl", path=os.defpath)
+    if executable is None:
+        raise CAError("OpenSSL command is unavailable")
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    key_pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                serialization.NoEncryption())
+    csr = x509.CertificateSigningRequestBuilder().subject_name(_subject(ca, issuer, cn)).sign(key, hashes.SHA256())
+    csr_pem = csr.public_bytes(serialization.Encoding.PEM)
+    issuer_pem = issuer.public_bytes(serialization.Encoding.PEM)
+    (stage / "index.txt").write_bytes(index.data)
+    (stage / "serial").write_bytes(serial.data)
+    (stage / "issuer.crt").write_bytes(issuer_pem)
+    (stage / "request.csr").write_bytes(csr_pem)
+    (stage / "issuer.cnf").write_text(_staged_config(ca), encoding="utf-8")
+    (stage / "issued").mkdir(mode=0o700)
+
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    fd = os.open(ca.private_key, flags)
+    try:
+        meta = os.fstat(fd)
+        if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_mode & 0o077:
+            raise CAError("CA private key is not protected")
+        # Pass the certificate authority key by descriptor. Its value and any
+        # passphrase never go into the config, arguments, or application log.
+        options = [executable, "ca", "-batch", "-notext", "-config", "issuer.cnf",
+                   "-keyfile", f"/proc/self/fd/{fd}", "-passin", "stdin", "-days", str(validity_days),
+                   "-in", "request.csr", "-out", "client.crt"]
+        result = subprocess.run(options, input=(passphrase + "\n").encode("utf-8"),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=stage,
+                                env={"LC_ALL": "C", "PATH": os.defpath}, pass_fds=(fd,), timeout=25, check=False)
+    finally:
+        os.close(fd)
+    if result.returncode:
+        raise CAError("OpenSSL could not sign with the selected CA key and policy")
+
+    created = (stage / "client.crt").read_bytes()
+    signed = x509.load_pem_x509_certificate(created)
+    try:
+        signed.verify_directly_issued_by(issuer)
+    except (InvalidSignature, ValueError, TypeError) as error:
+        raise CAError("client certificate signature could not be verified") from error
+    def public_key_bytes(certificate_key: object) -> bytes:
+        if not isinstance(certificate_key, rsa.RSAPublicKey):
+            raise CAError("issued certificate key type differs from the client key")
+        return certificate_key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+
+    if (signed.serial_number != expected or signed.subject != csr.subject
+            or public_key_bytes(signed.public_key()) != public_key_bytes(key.public_key())
+            or signed.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+            or list(signed.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value) != [ExtendedKeyUsageOID.CLIENT_AUTH]):
+        raise CAError("issued certificate does not match the approved client")
+
+    files = list((stage / "issued").iterdir())
+    if (len(files) != 1 or not re.fullmatch(r"[0-9a-fA-F]{1,40}\.pem", files[0].name)
+            or int(files[0].stem, 16) != expected or files[0].read_bytes() != created):
+        raise CAError("OpenSSL did not produce the expected serial copy")
+    staged_index = (stage / "index.txt").read_bytes()
+    next_serial = (stage / "serial").read_bytes()
+    new_rows = certificate_records(staged_index.decode("utf-8"), now)
+    if (new_rows[:-1] != old_records or len(new_rows) != len(old_records) + 1
+            or new_rows[-1].common_name != cn or int(new_rows[-1].serial, 16) != expected
+            or int(next_serial.strip(), 16) != expected + 1):
+        raise CAError("OpenSSL CA index or next serial does not match the approved operation")
+    return IssuedClient(new_rows[-1].serial, files[0].name, created, key_pem, csr_pem,
+                        issuer_pem, staged_index, next_serial)

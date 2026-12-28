@@ -1,0 +1,174 @@
+"""Local c_menu dialogs for reviewing and issuing an OpenVPN client."""
+
+from __future__ import annotations
+
+from ipaddress import IPv4Address
+import os
+
+from libs.JBLibs.c_menu import c_menu_block_items, c_menu_item, onSelReturn
+from libs.JBLibs.helper import loadLng
+from libs.JBLibs.input import confirm, get_input, get_pwd, select, select_item
+from libs.JBLibs.managed_fs import ManagedFsError
+from libs.app import cfg
+from libs.app.runtime_lock import runtime_operation
+
+from .client_provision import (
+    AvailableAddresses, ClientDraft, ProvisionError, add_client, available_addresses, load_target,
+    recover_client, suggested_cn, valid_cn, valid_host, validity_options,
+)
+from .inventory import Instance, inspect_named_instance
+from .issuance_files import PendingIssuanceError, load_pending
+from .webmin_ca import CAError
+from .lng.default import *
+
+
+loadLng()
+_EXPECTED_ERRORS = (CAError, ManagedFsError, PendingIssuanceError, ProvisionError, OSError, ValueError)
+
+
+def configuration_fields(instance: Instance) -> list[tuple[str, str]]:
+    """Expose the effective server and client settings without credential contents."""
+    server = instance.server
+    fields = [
+        (TXT_VPN_CONFIG, str(instance.config or TXT_VPN_UNKNOWN)),
+        (TXT_VPN_TOPOLOGY, instance.topology or TXT_VPN_UNKNOWN),
+        (TXT_VPN_CCD, str(instance.ccd_directory or TXT_VPN_UNKNOWN)),
+        (TXT_VPN_CA_INDEX, str(instance.ca_index or TXT_VPN_UNKNOWN)),
+        (TXT_VPN_STATUS_FILE, str(instance.status_file or TXT_VPN_UNKNOWN)),
+        (TXT_VPN_ZIP_EXPORT, TXT_VPN_ZIP_OFF),
+    ]
+    if server is not None:
+        fields.extend((
+            (TXT_VPN_VPN_NETWORK, str(server.network or TXT_VPN_UNKNOWN)),
+            (TXT_VPN_DEVICE, server.device or TXT_VPN_UNKNOWN),
+            (TXT_VPN_TRANSPORT, server.protocol),
+            (TXT_VPN_PORT, str(server.port)),
+            (TXT_VPN_LISTEN_ADDRESS, server.bind_host or TXT_VPN_ALL_ADDRESSES),
+            (TXT_VPN_ADDRESS_RESERVATIONS, str(server.pool_persist or "—")),
+        ))
+    try:
+        target = load_target(instance, configured_host=str(cfg.SERVER_URL or ""), require_fresh_status=False)
+        fields.append((TXT_VPN_CLIENT_REMOTE, target.host or TXT_VPN_UNKNOWN))
+        fields.append((TXT_VPN_CA_PROFILE, str(target.ca.profile)))
+    except _EXPECTED_ERRORS:
+        fields.append((TXT_VPN_CLIENT_REMOTE, str(cfg.SERVER_URL or (server.bind_host if server else "") or TXT_VPN_UNKNOWN)))
+        fields.append((TXT_VPN_CA_PROFILE, TXT_VPN_UNKNOWN))
+    return fields
+
+
+def _pick_address(available: AvailableAddresses) -> IPv4Address | None:
+    options: list[c_menu_item | select_item | None] = [
+        select_item(str(address), str(number), address)
+        for number, address in enumerate(available.examples(), 1)
+    ]
+    options.append(select_item(TXT_VPN_IP_ENTER, "m", still=True))
+    selected = select(None, options, title=TXT_VPN_IP_CHOOSE, itemsOnPage=14, processingText="")
+    if selected.item is None:
+        return None
+    if isinstance(selected.item.data, IPv4Address):
+        return selected.item.data
+
+    def valid(value: str) -> bool:
+        try:
+            return available.accepts(IPv4Address(value))
+        except ValueError:
+            return False
+
+    entered = get_input(TXT_VPN_IP_ENTER, maxLen=15, rgx=valid, errTx=TXT_VPN_IP_UNAVAILABLE)
+    return IPv4Address(entered) if entered is not None else None
+
+
+def _prompt_text(label: str, maximum: int, optional: bool = False) -> str | None:
+    return get_input(label, accept_empty=optional, maxLen=maximum, rgx=lambda value: value.isprintable(),
+                     titleNote=TXT_VPN_OPTIONAL if optional else "")
+
+
+def _ca_password_needed(private_key: os.PathLike[str]) -> bool:
+    fd = os.open(private_key, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        header = os.read(fd, 192)
+    finally:
+        os.close(fd)
+    return b"BEGIN ENCRYPTED PRIVATE KEY" in header or b"Proc-Type: 4,ENCRYPTED" in header
+
+
+def add_client_dialog(unit: str) -> onSelReturn:
+    try:
+        target = load_target(inspect_named_instance(unit), configured_host=str(cfg.SERVER_URL or ""),
+                             require_fresh_status=False)
+        pending = load_pending(target.ca)
+        if pending is not None:
+            if pending.unit != unit:
+                return onSelReturn(err=TXT_VPN_RECOVER_OTHER_INSTANCE.format(unit=pending.unit))
+            name = get_input(TXT_VPN_RECOVER_NAME, rgx=lambda value: value == pending.common_name,
+                             maxLen=63, titleNote=TXT_VPN_RECOVER_PROMPT.format(cn=pending.common_name),
+                             errTx=TXT_VPN_RECOVER_EXACT)
+            if name is None:
+                return onSelReturn()
+            with runtime_operation("openvpn-client-recovery"):
+                recover_client(target, pending, name)
+            return onSelReturn(ok=TXT_VPN_RECOVERED.format(cn=name))
+
+        available = available_addresses(target)
+        durations = validity_options(target)
+        if not available.examples():
+            return onSelReturn(err=TXT_VPN_NO_FREE_IP)
+        if not durations:
+            return onSelReturn(err=TXT_VPN_CA_EXPIRES)
+
+        name = _prompt_text(TXT_VPN_CLIENT_NAME, 64)
+        if name is None:
+            return onSelReturn()
+        default_cn = suggested_cn(name)
+        cn = get_input(TXT_VPN_CLIENT_CN, accept_empty=bool(default_cn), rgx=valid_cn, maxLen=63,
+                       titleNote=TXT_VPN_CN_DEFAULT.format(cn=default_cn) if default_cn else TXT_VPN_CN_INSTRUCTIONS)
+        if cn is None:
+            return onSelReturn()
+        common_name = cn or default_cn
+        address = _pick_address(available)
+        if address is None:
+            return onSelReturn()
+        host = get_input(TXT_VPN_CLIENT_REMOTE, accept_empty=bool(target.host), rgx=valid_host, maxLen=253,
+                         titleNote=TXT_VPN_REMOTE_DEFAULT.format(host=target.host or TXT_VPN_UNKNOWN))
+        if host is None:
+            return onSelReturn()
+        branch = _prompt_text(TXT_VPN_BRANCH, 120, optional=True)
+        if branch is None:
+            return onSelReturn()
+        description = _prompt_text(TXT_VPN_DESCRIPTION, 160, optional=True)
+        if description is None:
+            return onSelReturn()
+        lengths = {365: 1, 730: 2, 3650: 10}
+        chosen = select(None, [
+            select_item(TXT_VPN_VALID_YEARS.format(years=lengths[days]), str(lengths[days]), days)
+            for days in durations
+        ], title=TXT_VPN_CLIENT_VALIDITY, processingText="")
+        if chosen.item is None or chosen.item.data not in durations:
+            return onSelReturn()
+        draft = ClientDraft(name, common_name, address, host or target.host, chosen.item.data, branch, description)
+        preview = "\n".join((
+            TXT_VPN_APPLY_HEADING,
+            f"{TXT_VPN_CLIENT_NAME}  {draft.name}",
+            f"CN  {draft.common_name}",
+            f"{TXT_VPN_FIXED_IPS}  {draft.address}",
+            f"{TXT_VPN_CLIENT_REMOTE}  {draft.server_host} / {target.server.port} / {target.server.protocol}",
+            f"{TXT_VPN_CA_PROFILE}  {target.ca.profile}",
+            f"{TXT_VPN_CLIENT_VALIDITY}  {TXT_VPN_VALID_YEARS.format(years=lengths[draft.validity_days])}",
+            f"{TXT_VPN_ZIP_EXPORT}  {TXT_VPN_ZIP_OFF}",
+        ))
+        if not confirm(preview):
+            return onSelReturn()
+        password = get_pwd(TXT_VPN_CA_KEY_PASSWORD, regExpStr=r"^[^\r\n]+$", minLen=4, maxLen=256) \
+            if _ca_password_needed(target.ca.private_key) else ""
+        if password is None:
+            return onSelReturn()
+        with runtime_operation("openvpn-add-client"):
+            issued = add_client(target, draft, passphrase=password)
+        return onSelReturn(ok=TXT_VPN_CLIENT_ADDED.format(
+            cn=issued.client.common_name, serial=issued.serial,
+            profile=issued.profile_path, inline=issued.inline_profile_path,
+        ))
+    except (CAError, ProvisionError, PendingIssuanceError) as error:
+        return onSelReturn(err=TXT_VPN_ADD_DETAIL.format(reason=str(error)))
+    except _EXPECTED_ERRORS:
+        return onSelReturn(err=TXT_VPN_ADD_FAILED)

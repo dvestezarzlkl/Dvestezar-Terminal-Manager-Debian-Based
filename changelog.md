@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.20-rc.5
+
+- OpenVPN Manager 0.3.0 přidává klienta přes stávající Webmin CA. Ověří volnou nebo ručně zadanou IP, po potvrzení vytvoří certifikát, profil bez ZIP a CCD a uloží název, pobočku a popis. Přidává přehled základní konfigurace a ochranu ruční obnovy přesným opsáním CN (#3853).
+
 ## v2.26.20-rc.4
 
 - OpenVPN Manager 0.2.0 propojuje certifikáty, CCD, pevné IP a online klienty v jedné stránkované tabulce. Detail ukazuje všechny sériové záznamy CN a serverové menu přidává kontrolu veřejné CA (#3853).

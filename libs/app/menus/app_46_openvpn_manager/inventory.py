@@ -103,6 +103,28 @@ class CACheck:
 
 
 @dataclass(frozen=True)
+class ServerSettings:
+    """Effective settings needed for a client profile and IPv4 reservation."""
+
+    network: IPv4Network | None
+    device: str
+    protocol: str
+    port: int
+    bind_host: str | None
+    ccd_exclusive: bool
+    default_pool: bool
+    address_pool: tuple[IPv4Address, IPv4Address] | None
+    pool_persist: Path | None
+    auth: str | None
+    cipher: str | None
+    data_ciphers: str | None
+    tls_type: str | None
+    tls_key: Path | None
+    tls_direction: str | None
+    manual_review: bool
+
+
+@dataclass(frozen=True)
 class Instance:
     unit: str
     running: bool | None
@@ -120,6 +142,7 @@ class Instance:
     issues: tuple[Issue, ...] = ()
     clients: ClientOverview | None = None
     ca_certificate: Path | None = None
+    server: ServerSettings | None = None
 
 
 @dataclass(frozen=True)
@@ -137,6 +160,12 @@ _ARGS = frozenset({
     "cd", "config", "client", "mode", "server", "server-bridge", "topology",
     "client-config-dir", "ccd-exclusive", "ca", "status", "status-version", "log", "log-append",
     "ifconfig-push", "iroute", "push", "cert", "username-as-common-name", "x509-username-field",
+    "dev", "dev-type", "local", "proto", "port", "lport", "ifconfig",
+    "ifconfig-pool", "ifconfig-pool-persist", "client-connect", "client-disconnect",
+    "auth-user-pass-verify", "plugin", "tls-verify", "verify-client-cert",
+    "client-cert-not-required", "auth", "cipher", "data-ciphers", "ncp-ciphers",
+    "data-ciphers-fallback", "tls-auth", "tls-crypt", "tls-crypt-v2", "key-direction",
+    "compress", "comp-lzo", "auth-gen-token",
 })
 
 
@@ -179,6 +208,8 @@ def _config_options(text: str) -> list[tuple[str, tuple[str, ...]]]:
         tag = re.fullmatch(r"<([a-zA-Z0-9_-]+)>", content)
         if tag:
             inline = tag[1]
+            if inline in {"tls-auth", "tls-crypt", "tls-crypt-v2"}:
+                options.append((inline, ("[inline]",)))
             continue
         if not content or content[0] in "#;":
             continue
@@ -354,6 +385,70 @@ def inspect_instance(unit: str, status: c_service_status | None, roots: Roots, n
         return Instance(unit, running, config=config, working_directory=cwd, issues=(Issue.CONFIG_UNSUPPORTED,))
 
 
+def _server_settings(
+    merged: dict[str, tuple[str, ...]], cwd: Path, roots: Roots, network: IPv4Network | None,
+) -> ServerSettings:
+    protocol = _operand(merged, "proto") or "udp"
+    port = int(_operand(merged, "lport") or _operand(merged, "port") or "1194")
+    if not 1 <= port <= 65535:
+        raise ValueError("unverified OpenVPN port")
+    dev = _operand(merged, "dev") or ""
+    if not dev:
+        dev = _operand(merged, "dev-type") or ""
+    needs_review = (
+        any(name in merged for name in (
+            "client-connect", "auth-user-pass-verify", "plugin", "tls-verify",
+            "client-cert-not-required", "tls-crypt-v2", "ifconfig",
+        ))
+        or merged.get("verify-client-cert", ("require",)) != ("require",)
+        or merged.get("compress", ("no",)) != ("no",)
+        or merged.get("comp-lzo", ("no",)) != ("no",)
+    )
+    if "lport" in merged and "port" in merged and merged["lport"] != merged["port"]:
+        needs_review = True
+
+    pool = None
+    if "ifconfig-pool" in merged:
+        args = merged["ifconfig-pool"]
+        if len(args) not in {2, 3} or network is None:
+            raise ValueError("unverified OpenVPN IP pool")
+        first, last = IPv4Address(args[0]), IPv4Address(args[1])
+        if first not in network or last not in network or first > last:
+            raise ValueError("unverified OpenVPN IP pool")
+        if len(args) == 3 and IPv4Address(args[2]) != network.netmask:
+            raise ValueError("unverified OpenVPN IP pool netmask")
+        pool = first, last
+    pool_path = _operand(merged, "ifconfig-pool-persist")
+    pool_persist = _under_roots(cwd, pool_path, roots.allowed) if pool_path else None
+
+    tls_type = "tls-crypt" if "tls-crypt" in merged else "tls-auth" if "tls-auth" in merged else None
+    tls_key = None
+    tls_direction = None
+    if tls_type is not None:
+        tls_args = merged[tls_type]
+        # Private inline server material is not extracted by inventory.
+        if not tls_args or tls_args[0] == "[inline]" or {"tls-auth", "tls-crypt"} <= merged.keys():
+            needs_review = True
+        else:
+            tls_key = _under_roots(cwd, tls_args[0], (roots.config,))
+        if tls_type == "tls-auth":
+            direction = tls_args[1] if len(tls_args) == 2 else _operand(merged, "key-direction")
+            if direction in {"0", "1"}:
+                tls_direction = "1" if direction == "0" else "0"
+            elif direction is not None or len(tls_args) > 2:
+                needs_review = True
+        elif len(tls_args) != 1:
+            needs_review = True
+    args = merged.get("server", ())
+    return ServerSettings(
+        network=network, device=dev, protocol=protocol, port=port, bind_host=_operand(merged, "local"),
+        ccd_exclusive="ccd-exclusive" in merged, default_pool="nopool" not in args[2:],
+        address_pool=pool, pool_persist=pool_persist, auth=_operand(merged, "auth"),
+        cipher=_operand(merged, "cipher"), data_ciphers=_operand(merged, "data-ciphers") or _operand(merged, "ncp-ciphers"),
+        tls_type=tls_type, tls_key=tls_key, tls_direction=tls_direction, manual_review=needs_review,
+    )
+
+
 def _inspect_paths(
     unit: str, running: bool, config: Path, cwd: Path,
     merged: dict[str, tuple[str, ...]], roots: Roots, now: datetime, failed: bool,
@@ -431,7 +526,13 @@ def _inspect_paths(
         issues.append(Issue.LOG_UNAVAILABLE)
 
     clients = None
+    server = None
     if role is Role.SERVER:
+        try:
+            server = _server_settings(merged, cwd, roots, network)
+        except (OSError, RuntimeError, ValueError):
+            # Leave read-only diagnostics available when issuance capabilities are unknown.
+            pass
         server_serial = None
         if (server_cert := result_paths.get("cert")) is not None:
             try:
@@ -447,7 +548,7 @@ def _inspect_paths(
         topology=topology, ccd_directory=ccd_directory, ca_index=ca_index,
         status_file=status_file, log_file=log, ccd=ccd, certificates=certificates,
         sessions=len(connections) if connections is not None else None,
-        issues=tuple(dict.fromkeys(issues)), clients=clients, ca_certificate=ca,
+        issues=tuple(dict.fromkeys(issues)), clients=clients, ca_certificate=ca, server=server,
     )
 
 
