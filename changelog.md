@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.20-rc.3
+
+- OpenVPN Manager zobrazuje běžící instance s víceslovným popisem jednotky systemd a přiřazuje jim jejich konfiguraci přes opravené JBLibs (#3853).
+
 ## v2.26.20-rc.2
 
 - Hlavní nabídka přiděluje podaplikacím volné klávesy. Zachovává systémové volby při přidání OpenVPN Manageru (#3853).
