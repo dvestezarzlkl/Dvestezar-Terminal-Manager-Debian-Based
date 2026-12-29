@@ -124,6 +124,21 @@ TXT_PHP_PANEL_NO_DATABASES = "ISPConfig has no database assignments for these we
 TXT_PHP_PANEL_SERVICE = "FPM service"
 TXT_PHP_PANEL_DEFAULT = "Default PHP"
 
+TXT_PHP_API_MISSING = "Module missing. PHP Manager → p → i"
+TXT_PHP_API_INSTALL = "Install or restore the SysApps PHP module in ISPConfig"
+TXT_PHP_API_INSTALL_CONFIRM = "Install the ISPConfig module? API access and user accounts will stay unchanged."
+TXT_PHP_API_INSTALLED = "Module installed. Configure a local account with the SysApps PHP Manager permission."
+TXT_PHP_API_ACTIONS = {"add": "Register managed PHP", "update": "Update PHP registration", "delete": "Remove PHP registration"}
+TXT_PHP_API_NAME = "Edit registration name"
+TXT_PHP_API_ACTIVE = "Toggle active status in the proposal"
+TXT_PHP_API_HINT = "Use a to review changes before confirmation. External registrations remain read-only."
+TXT_PHP_API_FIELD = "Field"
+TXT_PHP_API_SCOPE = "Only the ISPConfig registration changes. PHP, websites and Jailkit stay unchanged."
+TXT_PHP_API_TYPE_ID = "Enter server_php_id {id} to remove this registration"
+TXT_PHP_API_CONFIRM = "{action} via ISPConfig Remote API?"
+TXT_PHP_API_PROGRESS = "Verifying and saving the registration in ISPConfig…"
+TXT_PHP_API_DONE = "Verified through ISPConfig API · {action} · #{id}"
+TXT_PHP_API_AFTER_INSTALL = "PHP installed. Review an ISPConfig registration now?"
 TXT_PHP_API_SETTINGS = "Configure ISPConfig Remote API"
 TXT_PHP_API_CONFIGURED = "Configured"
 TXT_PHP_API_NOT_CONFIGURED = "Not configured"
@@ -171,6 +186,16 @@ TXT_PHP_REMOVE_ERRORS = {
 }
 
 TXT_PHP_API_MESSAGES = {
+    "api_extension_missing": "SysApps PHP module is unavailable. Check PHP Manager → p → i.",
+    "api_extension_invalid": "Local ISPConfig or its module failed validation.",
+    "api_foreign": "No ownership receipt. This registration is read-only.",
+    "api_conflict": "Registration conflict or drift. Review the current panel entry.",
+    "api_in_use": "A website uses this registration or usage cannot be ruled out.",
+    "api_approval_busy": "Unfinished request. Check the registration before another write.",
+    "api_approval_missing": "Missing or expired local approval.",
+    "api_write_failed": "ISPConfig did not confirm the requested change.",
+    "api_read_failed": "ISPConfig could not read PHP registrations.",
+    "api_readback": "Write outcome uncertain. Verify the panel entry before trying again.",
     "api_config_permissions": "API settings must be a root-owned file with mode 0600.",
     "api_config_invalid": "Invalid settings. Provide an HTTPS /remote/json.php endpoint, a username, password and optional absolute CA path.",
     "api_config_changed": "The local config changed. Reopen this menu.",
@@ -180,7 +205,7 @@ TXT_PHP_API_MESSAGES = {
     "api_tls_verify_failed": "The ISPConfig certificate could not be verified. Check the server name and trusted CA.",
     "api_unavailable_or_untrusted": "Connection to ISPConfig Remote API failed. Check the endpoint and server availability.",
     "api_redirect_refused": "The endpoint redirects. Enter its direct HTTPS /remote/json.php address.",
-    "api_permission_denied": "The remote user cannot read PHP versions. Check the ISPConfig server_get permission.",
+    "api_permission_denied": "Check the SysApps PHP Manager permission and local connection.",
     "api_login_refused": "ISPConfig rejected the remote user login.",
     "api_call_refused": "ISPConfig rejected the API request.",
     "api_session_invalid": "ISPConfig did not return a valid session.",
@@ -229,7 +254,7 @@ TXT_PHP_JK_PROGRESS = "Verifying and saving Jailkit sections…"
 TXT_PHP_JK_CURRENT = "Managed PHP sections are up to date. No changes."
 TXT_PHP_JK_DONE = "Jailkit sections saved and verified."
 TXT_PHP_JK_ERROR = "Could not verify or save Jailkit sections."
-TXT_PHP_ISP_PANEL_APPLY = "Use these checked values in the ISPConfig panel. Remote PHP registration is read-only."
+TXT_PHP_ISP_PANEL_APPLY = "Use these values in the ISPConfig panel for manual registration."
 TXT_PHP_ISP_ALL_CLIENTS = "All clients (0)"
 TXT_PHP_ISP_NOT_APPLICABLE = "N/A / not verified"
 TXT_PHP_ISP_REGISTRATION_STATE = "Registration"

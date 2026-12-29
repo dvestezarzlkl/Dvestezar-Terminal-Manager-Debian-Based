@@ -3,6 +3,11 @@
 from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, onSelReturn
 from libs.JBLibs.helper import loadLng
 from libs.JBLibs.input import confirm, get_input, get_pwd, select, select_item
+import subprocess
+
+from libs.JBLibs.managed_fs import ManagedFsError
+from libs.app.runtime_lock import runtime_operation
+from libs.app.php_manager.ispconfig_addon import extension_installed, review_extension, install_extension
 from libs.app.php_manager.ispconfig_api import (
     ApiSettings, ISPConfigApiError, read_api_settings, remove_api_settings, save_api_settings, test_api_connection,
 )
@@ -47,13 +52,28 @@ class ISPConfigApiMenu(c_menu):
                 (TXT_PHP_API_USER, self.settings.username),
                 (TXT_PHP_API_CA, self.settings.ca_file or TXT_PHP_API_SYSTEM_CA),
             ))
+        installed = extension_installed()
+        rows.append(("SysApps PHP API", "OK" if installed else TXT_PHP_API_MISSING))
         self.title = c_menu_block_items(rows)
         self.menu = [
             c_menu_item(TXT_PHP_API_EDIT, "e", self._edit),
             c_menu_item(TXT_PHP_API_TEST, "t", self._test),
         ]
+        if not installed:
+            self.menu.append(c_menu_item(TXT_PHP_API_INSTALL, "i", self._install))
         if self.settings is not None:
             self.menu.append(c_menu_item(TXT_PHP_API_REMOVE, "r", self._remove))
+
+    def _install(self, item: c_menu_item) -> onSelReturn:
+        try:
+            plan = review_extension()
+            if not confirm(TXT_PHP_API_INSTALL_CONFIRM):
+                return onSelReturn()
+            with runtime_operation("php_install_ispconfig_extension"):
+                install_extension(plan)
+            return onSelReturn(ok=TXT_PHP_API_INSTALLED)
+        except (OSError, ManagedFsError, KeyError, ValueError, subprocess.SubprocessError) as error:
+            return onSelReturn(err=TXT_PHP_API_MESSAGES.get(str(error), api_message("api_extension_invalid")))
 
     def _edit(self, item: c_menu_item) -> onSelReturn:
         current = self.settings

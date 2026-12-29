@@ -124,6 +124,21 @@ TXT_PHP_PANEL_NO_DATABASES = "K těmto webům ISPConfig nepřiřazuje žádné d
 TXT_PHP_PANEL_SERVICE = "FPM služba"
 TXT_PHP_PANEL_DEFAULT = "Výchozí PHP"
 
+TXT_PHP_API_MISSING = "Doplněk chybí. PHP Manager → p → i"
+TXT_PHP_API_INSTALL = "Nainstalovat nebo obnovit doplněk SysApps PHP v ISPConfigu"
+TXT_PHP_API_INSTALL_CONFIRM = "Nainstalovat modul do ISPConfigu? Nezapne Remote API ani nezmění účty."
+TXT_PHP_API_INSTALLED = "Modul nainstalován. Nastavte místní účet s oprávněním SysApps PHP Manager."
+TXT_PHP_API_ACTIONS = {"add": "Zaregistrovat vlastní PHP", "update": "Aktualizovat registraci PHP", "delete": "Odebrat registraci PHP"}
+TXT_PHP_API_NAME = "Upravit název registrace"
+TXT_PHP_API_ACTIVE = "Přepnout aktivní stav v návrhu"
+TXT_PHP_API_HINT = "Volba a zobrazí změny před potvrzením. Cizí registrace zůstávají jen ke čtení."
+TXT_PHP_API_FIELD = "Pole"
+TXT_PHP_API_SCOPE = "Změní se pouze registrace v ISPConfigu. PHP, weby i Jailkit zůstanou beze změny."
+TXT_PHP_API_TYPE_ID = "Pro odebrání opište server_php_id {id}"
+TXT_PHP_API_CONFIRM = "{action} přes ISPConfig Remote API?"
+TXT_PHP_API_PROGRESS = "Ověřuji a ukládám registraci přes ISPConfig…"
+TXT_PHP_API_DONE = "Ověřeno přes ISPConfig API · {action} · #{id}"
+TXT_PHP_API_AFTER_INSTALL = "PHP je nainstalované. Zobrazit návrh registrace v ISPConfigu?"
 TXT_PHP_API_SETTINGS = "Nastavit ISPConfig Remote API"
 TXT_PHP_API_CONFIGURED = "Nastaveno"
 TXT_PHP_API_NOT_CONFIGURED = "Nenastaveno"
@@ -171,6 +186,16 @@ TXT_PHP_REMOVE_ERRORS = {
 }
 
 TXT_PHP_API_MESSAGES = {
+    "api_extension_missing": "Chybí doplněk SysApps PHP. Ověřte instalaci v PHP Manageru → p → i.",
+    "api_extension_invalid": "Místní instalace ISPConfigu nebo jeho doplněk neprošel kontrolou.",
+    "api_foreign": "Bez dokladu o vlastnictví. Registrace je jen ke čtení.",
+    "api_conflict": "Konflikt nebo změna registrace. Zkontrolujte aktuální údaje v panelu.",
+    "api_in_use": "Registraci využívá web nebo nelze vyloučit její použití.",
+    "api_approval_busy": "Existuje nedokončený požadavek. Zkontrolujte stav registrace před dalším zápisem.",
+    "api_approval_missing": "Místní potvrzení chybí nebo vypršelo.",
+    "api_write_failed": "ISPConfig nepotvrdil zápis registrace.",
+    "api_read_failed": "ISPConfig nedokázal přečíst registrace.",
+    "api_readback": "Výsledek zápisu není jistý. Ověřte záznam v panelu před dalším pokusem.",
     "api_config_permissions": "Konfigurace API musí být soubor vlastněný root s oprávněním 0600.",
     "api_config_invalid": "Neplatná konfigurace. Použijte HTTPS endpoint /remote/json.php, uživatele, heslo a případnou absolutní cestu k CA.",
     "api_config_changed": "Místní konfigurace se mezitím změnila. Otevřete menu znovu.",
@@ -180,7 +205,7 @@ TXT_PHP_API_MESSAGES = {
     "api_tls_verify_failed": "Certifikát ISPConfigu nelze ověřit. Zkontrolujte jméno serveru a důvěryhodnou CA.",
     "api_unavailable_or_untrusted": "Připojení k ISPConfig Remote API selhalo. Zkontrolujte adresu a dostupnost serveru.",
     "api_redirect_refused": "Endpoint přesměrovává. Zadejte přímo HTTPS adresu /remote/json.php.",
-    "api_permission_denied": "Vzdálený uživatel nemá právo číst informace o PHP. V ISPConfigu zkontrolujte oprávnění server_get.",
+    "api_permission_denied": "Ověřte oprávnění SysApps PHP Manager a připojení z localhostu.",
     "api_login_refused": "ISPConfig odmítl přihlášení vzdáleného uživatele.",
     "api_call_refused": "ISPConfig odmítl požadavek API.",
     "api_session_invalid": "ISPConfig neposlal platnou relaci.",
@@ -229,7 +254,7 @@ TXT_PHP_JK_PROGRESS = "Ověřuji a ukládám sekce Jailkitu…"
 TXT_PHP_JK_CURRENT = "Sekce vlastního PHP jsou v pořádku. Žádné změny."
 TXT_PHP_JK_DONE = "Sekce Jailkitu uloženy a ověřeny."
 TXT_PHP_JK_ERROR = "Sekce Jailkitu se nepodařilo ověřit nebo uložit."
-TXT_PHP_ISP_PANEL_APPLY = "Tyto hodnoty vyplňte v panelu ISPConfig. Remote API registrace PHP pouze čte."
+TXT_PHP_ISP_PANEL_APPLY = "Pro ruční registraci vyplňte tyto hodnoty v panelu ISPConfig."
 TXT_PHP_ISP_ALL_CLIENTS = "Všichni klienti (0)"
 TXT_PHP_ISP_NOT_APPLICABLE = "N/A nebo neověřeno"
 TXT_PHP_ISP_REGISTRATION_STATE = "Registrace"

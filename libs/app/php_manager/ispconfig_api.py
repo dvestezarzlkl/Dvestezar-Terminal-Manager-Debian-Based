@@ -1,4 +1,4 @@
-"""Read the documented ISPConfig JSON API with a server-local account."""
+"""ISPConfig JSON API transport. One local TLS policy and session lifecycle."""
 
 from dataclasses import asdict, dataclass, field
 import json
@@ -12,6 +12,7 @@ from libs.JBLibs.managed_fs import (
     ManagedFsError, ManagedPathSnapshot, ensure_managed_file, restore_managed_path, snapshot_managed_path,
 )
 
+from .ispconfig_addon import extension_installed
 from .ispconfig_form import RegistrationForm
 from .ispconfig_registration import _normalise_field
 
@@ -140,16 +141,21 @@ def _call(
         raise ISPConfigApiError("api_response_invalid")
     if reply.get("code") != "ok":
         code = reply.get("code")
+        if code == "invalid_method":
+            raise ISPConfigApiError("api_extension_missing")
+        if code == "remote_fault" and reply.get("message") in (
+            "api_permission_denied", "api_target_unverified", "api_read_failed", "api_write_failed",
+            "api_conflict", "api_in_use", "api_approval_missing",
+        ):
+            raise ISPConfigApiError(str(reply["message"]))
         if code == "permission_denied":
             raise ISPConfigApiError("api_permission_denied")
         raise ISPConfigApiError("api_login_refused" if method == "login" else "api_call_refused")
     return reply.get("response")
 
 
-def _php_versions(server_id: int) -> list[dict[str, object]]:
-    if type(server_id) is not int or not 1 <= server_id <= 2_147_483_647:
-        raise ISPConfigApiError("api_target_unverified")
-    settings = _settings()
+def _remote(settings: ApiSettings, method: str, **parameters: object) -> object:
+    """Authenticate and log out, including when a remote method rejects the call."""
     try:
         tls = ssl.create_default_context(cafile=settings.ca_file)
     except (OSError, ValueError):
@@ -159,9 +165,7 @@ def _php_versions(server_id: int) -> list[dict[str, object]]:
     if not isinstance(session, str) or not session:
         raise ISPConfigApiError("api_session_invalid")
     try:
-        response = _call(opener, settings.endpoint, "server_get_php_versions", {
-            "session_id": session, "server_id": server_id, "php": "php-fpm", "get_full_data": True,
-        })
+        response = _call(opener, settings.endpoint, method, {"session_id": session, **parameters})
     except ISPConfigApiError:
         try:
             _call(opener, settings.endpoint, "logout", {"session_id": session})
@@ -169,9 +173,28 @@ def _php_versions(server_id: int) -> list[dict[str, object]]:
             pass
         raise
     _call(opener, settings.endpoint, "logout", {"session_id": session})
+    return response
+
+
+def _records(response: object) -> list[dict[str, object]]:
     if not isinstance(response, list) or not all(isinstance(row, dict) for row in response):
         raise ISPConfigApiError("api_response_invalid")
     return response
+
+
+def _php_versions(server_id: int) -> list[dict[str, object]]:
+    if type(server_id) is not int or not 1 <= server_id <= 2_147_483_647:
+        raise ISPConfigApiError("api_target_unverified")
+    settings = _settings()
+    if extension_installed():
+        try:
+            return [row for row in _records(_remote(settings, "sysapps_php_list"))
+                    if str(row.get("server_id")) == str(server_id)]
+        except ISPConfigApiError as error:
+            if str(error) not in ("api_permission_denied", "api_extension_missing"):
+                raise
+    return _records(_remote(settings, "server_get_php_versions", server_id=server_id,
+                            php="php-fpm", get_full_data=True))
 
 
 def test_api_connection(server_id: int) -> int:
@@ -184,7 +207,7 @@ def review_api(form: RegistrationForm) -> ApiReview:
     fields = form.fields
     if fields.server_id is None or fields.php_fpm_init_script is None or fields.php_cli_binary is None:
         raise ISPConfigApiError("api_target_unverified")
-    if fields.client_id not in (0, None):
+    if fields.client_id not in (0, None) and not extension_installed():
         return ApiReview("api_global_registrations_only")
     response = _php_versions(fields.server_id)
     endpoint_fields = {"php_fpm_init_script": fields.php_fpm_init_script, "php_cli_binary": fields.php_cli_binary}

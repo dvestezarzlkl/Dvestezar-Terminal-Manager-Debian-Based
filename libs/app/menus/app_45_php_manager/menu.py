@@ -61,7 +61,11 @@ from libs.app.php_manager.installation_usage import InstallationUsage, read_inst
 from libs.app.php_manager.ispconfig_registration import SAPI_REGISTRATION_FIELDS, SAPI_WEBSITE_MODES
 from libs.app.php_manager.ispconfig_form import RegistrationForm, registration_form
 from libs.app.php_manager.ispconfig_inventory import ISPConfigInventory, read_ispconfig_inventory
+from libs.app.php_manager.ispconfig_addon import extension_installed
 from libs.app.php_manager.ispconfig_api import ISPConfigApiError, review_api
+from libs.app.php_manager.ispconfig_sync import (
+    apply_registration, current_usage, locally_owned, review_registration,
+)
 from libs.app.php_manager.ini_editor import observed_ini, verify_loaded_ini
 from libs.app.php_manager.module_packages import ModulePlan, download_modules, resolve_modules
 from libs.app.php_manager.planning import DependencyPlanError, build_dependency_plan
@@ -838,9 +842,13 @@ class _SeriesMenu(c_menu):
         self._packages_menu = _PackagesMenu(changed)
         self._private_modules = PrivateModulesMenu(changed)
         self._source_build_menu = _SourceBuildMenu()
-        self._ispconfig_menu = _ISPConfigMenu()
+        self._ispconfig_menu = _ISPConfigMenu(self._registered)
         self._changed = changed
         self._updates_menu = _UpdatesMenu(self._updated)
+
+    def _registered(self, usage: InstallationUsage) -> None:
+        self._compose(usage)
+        self._changed()
 
     def _updated(self) -> None:
         self._refresh_series = True
@@ -985,7 +993,7 @@ def _registration_lines(form: RegistrationForm) -> tuple[str, ...]:
     )
     return (
         "ISPConfig / System / Additional PHP Versions",
-        TXT_PHP_ISP_PANEL_APPLY,
+        TXT_PHP_API_HINT if form.instance and extension_installed() else TXT_PHP_ISP_PANEL_APPLY,
         *(f"{label}  {value if value is not None else TXT_PHP_ISP_NOT_APPLICABLE}" for label, value in values),
         f"{TXT_PHP_ISP_REGISTRATION_STATE}  {form.state}",
         *((f"{TXT_PHP_ISP_DIFF}  {', '.join(form.differences)}",) if form.differences else ())
@@ -993,20 +1001,104 @@ def _registration_lines(form: RegistrationForm) -> tuple[str, ...]:
 
 
 class _ISPConfigMenu(c_menu):
-    """Instructions and YAML review for the selected installation only."""
-
-    idleExitSafe = True
-
+    """Review one proposal. Only an explicit confirmation sends it to the local module."""
     ESC_is_quit = True
+
+    def __init__(self, changed: Callable[[InstallationUsage], None] | None = None):
+        super().__init__()
+        self._changed = changed
+
+    @property
+    def idleExitSafe(self) -> bool:
+        return getattr(self, "form", None) == getattr(self, "_original", None)
 
     def onEnterMenu(self) -> None:
         self.usage: InstallationUsage = self._runSelItem.data
-        self.title = TXT_PHP_ISPCONFIG_FIELDS
-        self.form = registration_form(self.usage)
+        self._original = self.form = registration_form(self.usage)
+
+    def onShowMenu(self) -> None:
+        fields = self.form.fields
+        series = self.usage.installation.series
+        self.title = c_menu_block_items([
+            (TXT_PHP_ISPCONFIG_FIELDS, "c"), (f"PHP {series}", fields.name),
+            ("server_php_id", str(self.form.record_id or "—")),
+            ("Client / PHP Sort Priority", f"{fields.client_id} / {fields.sortprio}"),
+            ("Active / Jailkit", f"{fields.active} / {fields.php_jk_section or '—'}"),
+        ])
         self.menu = [c_menu_item(TXT_PHP_ISPCONFIG_VALUES, "i", self._show_fields),
                      c_menu_item(TXT_PHP_ISP_PLACEMENT, "c", self._placement),
                      c_menu_item(TXT_PHP_ISP_CHECK_API, "p", self._api_review),
                      c_menu_item(TXT_PHP_EXPORT, "e", self._export)]
+        if not self.usage.installation.managed:
+            return
+        if not extension_installed():
+            self.menu.append(c_menu_item(TXT_PHP_API_MISSING))
+        elif self.form.state == "not_registered" or locally_owned(self.form, series):
+            self.menu.extend([
+                c_menu_item(TXT_PHP_API_NAME, "n", self._name),
+                c_menu_item(TXT_PHP_API_ACTIVE, "v", self._active, atRight=fields.active),
+                c_menu_item(TXT_PHP_API_ACTIONS["update" if self.form.record_id else "add"], "a", self._sync),
+            ])
+            if self.form.record_id:
+                self.menu.append(c_menu_item(TXT_PHP_API_ACTIONS["delete"], "r", self._sync))
+        else:
+            self.menu.append(c_menu_item(text_color(api_message("api_foreign"), en_color.BRIGHT_YELLOW)))
+
+    def _name(self, item: c_menu_item) -> onSelReturn:
+        name = get_input(TXT_PHP_API_NAME, rgx=r"[a-zA-Z0-9 ._()+-]{1,100}\Z", maxLen=100,
+                         titleNote=self.form.fields.name)
+        if name and name.strip():
+            self.form = replace(self.form, fields=replace(self.form.fields, name=name.strip()))
+        return onSelReturn()
+
+    def _active(self, item: c_menu_item) -> onSelReturn:
+        value = "n" if self.form.fields.active == "y" else "y"
+        self.form = replace(self.form, fields=replace(self.form.fields, active=value))
+        return onSelReturn()
+
+    def _sync(self, item: c_menu_item) -> onSelReturn:
+        series = self.usage.installation.series
+        try:
+            with runtime_operation("php_review_registration"):
+                change = review_registration(series, self.form, remove=item.choice == "r")
+            if not change.changes:
+                return onSelReturn(ok=api_message("api_record_matches"))
+            action = TXT_PHP_API_ACTIONS[change.action]
+            header = c_menu_block_items([
+                (text_color(action, en_color.BRIGHT_CYAN), "c"),
+                (f"PHP {series}", change.proposal.host),
+                ("server_php_id", str(change.proposal.record_id or "—")),
+                ("CLI", str(change.proposal.fields.php_cli_binary)),
+            ])
+            fields = {
+                "field": TableField(TXT_PHP_API_FIELD, max_width=24),
+                "before": TableField(TXT_PHP_MODULE_BEFORE, max_width=42),
+                "after": TableField(TXT_PHP_MODULE_AFTER, max_width=42),
+            }
+            rows = [{"field": k, "before": old, "after": new} for k, old, new in change.changes]
+            printBlock(header, c_menu_block_items([*render_table_rows(rows, fields)[0], TXT_PHP_API_SCOPE]), charObal="|")
+            if change.action == "delete":
+                answer = get_input(TXT_PHP_API_TYPE_ID.format(id=change.proposal.record_id))
+                if answer != str(change.proposal.record_id):
+                    return onSelReturn(ok=TXT_PHP_CANCELLED)
+            if not confirm(TXT_PHP_API_CONFIRM.format(action=action), processingText=TXT_PHP_API_PROGRESS):
+                return onSelReturn()
+            with runtime_operation("php_apply_registration"):
+                result = apply_registration(change)
+                self.usage = current_usage(series)
+                self._original = self.form = registration_form(self.usage)
+            if self._changed:
+                self._changed(self.usage)
+            if ((change.action == "delete" and self.form.state != "not_registered")
+                    or (change.action != "delete" and self.form.record_id != result)):
+                return onSelReturn(err=api_message("api_readback"))
+            return onSelReturn(ok=TXT_PHP_API_DONE.format(id=result, action=action))
+        except ISPConfigApiError as error:
+            return onSelReturn(err=api_message(str(error)))
+        except (ManagedInstallError, ManagedFsError, OSError, ValueError, subprocess.SubprocessError) as error:
+            return onSelReturn(err=TXT_PHP_INSTALL_ERRORS.get(str(error), api_message("api_conflict")))
+        except KeyboardInterrupt:
+            return onSelReturn(ok=TXT_PHP_CANCELLED)
 
     def _show_fields(self, item: c_menu_item) -> onSelReturn:
         return _ExtensionDraftMenu._show_report(_registration_lines(self.form))
@@ -1040,7 +1132,7 @@ class _ISPConfigMenu(c_menu):
             f"ISPConfig Remote API  {api_message(status.state)}",
             f"server_php_id  {status.registration_id or TXT_PHP_ISP_NOT_APPLICABLE}",
             f"{TXT_PHP_ISP_DIFF}  {', '.join(status.differences) or '—'}",
-            TXT_PHP_ISP_PANEL_APPLY,
+            TXT_PHP_API_HINT if self.form.instance and extension_installed() else TXT_PHP_ISP_PANEL_APPLY,
         ))
 
     def _export(self, item: c_menu_item) -> onSelReturn:
@@ -1055,7 +1147,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.20.1"
+    _VERSION_: str = "0.21.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -1284,6 +1376,15 @@ class menu(c_menu):
             usage = next((candidate for candidate in self._usage
                           if candidate.installation.managed and candidate.installation.series == installed.series), None)
             if usage is not None and usage.ispconfig_state == "confirmed-present":
+                if extension_installed() and usage.registration.state == "not_registered":
+                    if confirm(TXT_PHP_API_AFTER_INSTALL):
+                        registration = _ISPConfigMenu()
+                        registration.usage = usage
+                        registration._original = registration.form = registration_form(usage)
+                        result = registration._sync(c_menu_item(TXT_PHP_API_ACTIONS["add"], "a"))
+                        if result.err:
+                            return onSelReturn(err=f"{TXT_PHP_INSTALL_OK.format(version=installed.version)} {result.err}")
+                        usage = registration.usage
                 _ExtensionDraftMenu._show_report(_registration_lines(registration_form(usage)))
             return onSelReturn(ok=TXT_PHP_INSTALL_OK.format(version=installed.version))
         except ManagedInstallError as error:

@@ -1,0 +1,199 @@
+<?php
+/** ISPConfig Remote API module. No generic record writer or client-defined paths. */
+if (!class_exists('remoting', false)) {
+    exit;
+}
+
+final class remoting_sysapps_php extends remoting
+{
+    private const INTENT = '/etc/jb_sys_apps/ispconfig-php/request.json';
+
+    private function authorize($session_id): int
+    {
+        global $conf;
+        if (!in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
+            || !$this->checkPerm($session_id, 'sysapps_php')) {
+            throw new SoapFault('permission_denied', 'api_permission_denied');
+        }
+        $this->checkSecurityPermission('admin_allow_server_php');
+        $server = (int)($conf['server_id'] ?? 0);
+        if ($server < 1) {
+            throw new SoapFault('invalid_target', 'api_target_unverified');
+        }
+        return $server;
+    }
+
+    private function records(int $server, bool $lock): array
+    {
+        global $app;
+        $rows = $app->db->queryAllRecords('SELECT * FROM server_php WHERE server_id = ? ORDER BY server_php_id'
+            . ($lock ? ' FOR UPDATE' : ''), $server);
+        if (!is_array($rows) || !empty($app->db->errorMessage)) {
+            throw new SoapFault('read_error', 'api_read_failed');
+        }
+        foreach ($rows as &$row) {
+            ksort($row);
+            $row['revision'] = hash('sha256', json_encode($row, JSON_THROW_ON_ERROR));
+            foreach (array_keys($row) as $key) {
+                if (strpos($key, 'sys_') === 0) {
+                    unset($row[$key]);
+                }
+            }
+        }
+        return $rows;
+    }
+
+    public function sysapps_php_list($session_id): array
+    {
+        return $this->records($this->authorize($session_id), false);
+    }
+
+    private function approved(int $server, $nonce): array
+    {
+        $stat = @lstat(self::INTENT);
+        if (!is_string($nonce) || !$stat || $stat['uid'] !== 0 || ($stat['mode'] & 0177777) !== 0100640
+            || $stat['nlink'] !== 1 || $stat['size'] > 8192) {
+            throw new SoapFault('request', 'api_approval_missing');
+        }
+        $job = json_decode((string)@file_get_contents(self::INTENT), true);
+        if (!is_array($job) || !hash_equals($job['nonce'] ?? '', $nonce)
+            || ($job['expires'] ?? 0) < time() || $job['expires'] > time() + 60
+            || $job['server'] !== $server || $job['host'] !== gethostname()
+            || !preg_match('/^[0-9a-f-]{36}$/D', $job['instance'])
+            || !in_array($job['action'], ['add', 'update', 'delete'], true)
+            || !preg_match('/^[1-9][0-9]?\.[0-9]{1,2}$/D', $job['series'])) {
+            throw new SoapFault('request', 'api_approval_missing');
+        }
+        return $job;
+    }
+
+    private function values(array $job): array
+    {
+        $data = $job['fields'];
+        $series = $job['series'];
+        $id = str_replace('.', '', $series);
+        $cli = $data['php_cli_binary'];
+        if (!preg_match('~^/opt/phpsys/php-' . preg_quote($series, '~') . '(?:\.[0-9]{1,3})?/bin/php$~D', $cli)
+            || !is_executable($cli) || !is_int($data['sortprio']) || $data['sortprio'] < 0
+            || $data['sortprio'] > 2147483647 || !is_int($data['client_id']) || $data['client_id'] < 0
+            || !in_array($data['active'], ['y', 'n'], true)
+            || !preg_match('/^[a-zA-Z0-9 ._()+-]{1,100}$/D', $data['name']) || trim($data['name']) === '') {
+            throw new SoapFault('target', 'api_target_unverified');
+        }
+        $etc = dirname($cli, 2) . '/etc';
+        $expected = [
+            'server_id' => $job['server'], 'php_jk_section' => 'phpsys_php' . $id,
+            'php_cli_binary' => $cli, 'php_fastcgi_binary' => '', 'php_fastcgi_ini_dir' => '',
+            'php_fpm_init_script' => 'phpsys-php' . $id . '-fpm',
+            'php_fpm_ini_dir' => $etc, 'php_fpm_pool_dir' => $etc . '/php-fpm.d',
+            'php_fpm_socket_dir' => '/run/phpsys-php' . $id,
+        ];
+        foreach ($expected as $key => $value) {
+            if (($data[$key] ?? null) !== $value) {
+                throw new SoapFault('target', 'api_target_unverified');
+            }
+        }
+        return $expected + array_intersect_key($data, array_flip(['name', 'client_id', 'sortprio', 'active']));
+    }
+
+    private function change(array $job, array $fields): array
+    {
+        global $app;
+        $server = $job['server'];
+        $id = $job['record_id'];
+        $create = $job['action'] === 'add';
+        if (!is_int($id) || ($create ? $id !== 0 : $id < 1)) {
+            throw new SoapFault('target', 'api_conflict');
+        }
+        $current = null;
+        foreach ($this->records($server, true) as $row) {
+            if ((int)$row['server_php_id'] === $id) {
+                $current = $row;
+                continue;
+            }
+            foreach (['name', 'php_cli_binary', 'php_fpm_init_script', 'php_jk_section',
+                      'php_fpm_pool_dir', 'php_fpm_socket_dir'] as $key) {
+                $value = rtrim((string)$row[$key], '/');
+                if ($key === 'php_fpm_init_script') {
+                    $value = preg_replace('/\.service$/D', '', basename($value));
+                }
+                if (strcasecmp($value, $fields[$key]) === 0) {
+                    throw new SoapFault('collision', 'api_conflict');
+                }
+            }
+        }
+        if (!$create) {
+            if (!$current || !hash_equals($current['revision'], $job['revision'])
+                || $current['php_cli_binary'] !== $fields['php_cli_binary']
+                || $current['php_fpm_init_script'] !== $fields['php_fpm_init_script']) {
+                throw new SoapFault('changed', 'api_conflict');
+            }
+            $sites = $app->db->queryAllRecords('SELECT domain_id FROM web_domain WHERE server_id = ? AND server_php_id = ? FOR UPDATE', $server, $id);
+            if (!is_array($sites) || $sites || !empty($app->db->errorMessage)) {
+                throw new SoapFault('used', 'api_in_use');
+            }
+        }
+        if ($fields['client_id'] && !$app->db->queryOneRecord('SELECT client_id FROM client WHERE client_id = ? FOR UPDATE', $fields['client_id'])) {
+            throw new SoapFault('client', 'api_target_unverified');
+        }
+        if ($job['expires'] < time()) {
+            throw new SoapFault('request', 'api_approval_missing');
+        }
+
+        // Standard ISPConfig datalog is responsible for replication and history.
+        if ($create) {
+            $id = (int)$app->db->datalogInsert('server_php', $fields + [
+                'sys_userid' => 1, 'sys_groupid' => 1, 'sys_perm_user' => 'riud',
+                'sys_perm_group' => 'riud', 'sys_perm_other' => '',
+            ], 'server_php_id');
+        } elseif ($job['action'] === 'delete') {
+            $app->db->datalogDelete('server_php', 'server_php_id', $id);
+        } else {
+            $app->db->datalogUpdate('server_php', $fields, 'server_php_id', $id);
+        }
+        if ($id < 1 || !empty($app->db->errorMessage)) {
+            throw new SoapFault('write', 'api_write_failed');
+        }
+        $result = null;
+        foreach ($this->records($server, true) as $row) {
+            if ((int)$row['server_php_id'] === $id) {
+                $result = $row;
+            }
+        }
+        if (($result === null) !== ($job['action'] === 'delete')) {
+            throw new SoapFault('readback', 'api_write_failed');
+        }
+        if ($result !== null) {
+            foreach ($fields as $key => $value) {
+                if ((string)$result[$key] !== (string)$value) {
+                    throw new SoapFault('readback', 'api_write_failed');
+                }
+            }
+        }
+        return ['id' => $id, 'revision' => $result['revision'] ?? null, 'instance' => $job['instance']];
+    }
+
+    public function sysapps_php_apply($session_id, $nonce): array
+    {
+        global $app;
+        $server = $this->authorize($session_id);
+        $job = $this->approved($server, $nonce);
+        $fields = $this->values($job);
+        if (!$app->db->query('START TRANSACTION')) {
+            throw new SoapFault('write', 'api_write_failed');
+        }
+        try {
+            $result = $this->change($job, $fields);
+            if (!$app->db->query('COMMIT')) {
+                throw new SoapFault('write', 'api_write_failed');
+            }
+            return $result;
+        } catch (Throwable $e) {
+            $app->db->query('ROLLBACK');
+            if ($e instanceof SoapFault) {
+                throw $e;
+            }
+            throw new SoapFault('write', 'api_write_failed');
+        }
+    }
+}

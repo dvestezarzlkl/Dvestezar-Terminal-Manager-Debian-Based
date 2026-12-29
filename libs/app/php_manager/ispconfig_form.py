@@ -11,6 +11,7 @@ from uuid import NAMESPACE_URL, uuid5
 from libs.JBLibs.managed_fs import ManagedFsError, snapshot_managed_path
 
 from .installation_usage import InstallationUsage
+from .ispconfig_addon import extension_installed
 from .managed_jailkit import JAILKIT as _JAILKIT, section_name
 from .ispconfig_registration import _field_matches, _ispconfig_client, _local_server_id, _read_ispconfig
 
@@ -73,7 +74,7 @@ class RegistrationForm:
             "registration": self.state,
             "web_count": self.web_count,
             "differences": list(self.differences),
-            "registration_action": "panel_only",
+            "registration_action": "local_review" if self.instance and extension_installed() else "panel_only",
         }
 
 

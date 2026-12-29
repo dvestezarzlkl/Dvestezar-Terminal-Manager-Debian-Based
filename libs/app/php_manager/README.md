@@ -478,9 +478,10 @@ In the managed PHP row, choose **r · Remove managed PHP**. Review the
 receipt, build, active paths, FPM socket and any known consumers before
 confirming. A registration in ISPConfig, an assigned website, another pool,
 a live PHP process or unverifiable use blocks removal. For an ISPConfig
-registration, first reassign its sites and remove the record in
-**System → Additional PHP Versions**, then choose **PHP Manager → d → r**
-to refresh the inventory.
+registration, first reassign its sites. Remove an owned entry using
+**PHP Manager → managed version → i → r**. For external entries use
+**System → Additional PHP Versions** in ISPConfig, then choose
+**PHP Manager → d → r** to refresh the inventory.
 
 An unused slot is stopped, disabled and taken out of the managed inventory.
 Its owned runtime tree, configuration, receipt and unit definition are
@@ -545,24 +546,55 @@ directory for the jailed account. Check the actual CLI as that account,
 including extensions, after building or refreshing a jail. A successful
 jk_init exit alone cannot demonstrate that the CLI works.
 
-The action changes the section definitions only. ISPConfig owns
-registration, site assignment and rebuilding existing website jails.
-ISPConfig 3.4.1 on dev-vm exposes server_get_php_versions for reading
-global records. It has no matching Remote API write method for
-Additional PHP Versions. Never substitute server_config_set or direct
-database writes.
+This action changes only the section definitions. ISPConfig owns website
+assignment and rebuilding existing website jails.
 
-Open **PHP Manager → p · Configure ISPConfig Remote API**. Under **e** enter
-the HTTPS `/remote/json.php` endpoint, the ISPConfig remote username and
-password, and optionally the absolute path to the panel's trusted CA file.
-Use the hostname covered by the certificate. For the connection test,
-**t** verifies TLS, login, `server_get_php_versions` access and logout.
-The remote user requires `server_get`. **r** clears the local connection
-configuration. The root-owned settings file
-`/etc/jb_sys_apps/ispconfig-api.json` uses mode `0600`.
+### Automatic registration through ISPConfig Remote API
 
-Each PHP row also offers **i · ISPConfig fields → p · Check Remote API and
-review differences**. It compares global registration fields through the same
-verified connection. Registration itself takes place in the ISPConfig panel.
+ISPConfig 3.4.1 on dev-vm has a native reader (server_get_php_versions).
+The optional SysApps module adds two methods, sysapps_php_list and
+sysapps_php_apply, to the existing HTTPS JSON service. The write path uses
+the ISPConfig datalog for replication and history. It is local to the panel
+on the same server as the managed PHP installation. A standalone server
+requires no ISPConfig setup. The manual form and YAML remain available.
+
+1. On the panel host open **PHP Manager → p → i**. Review and confirm the
+   installation under /usr/local/ispconfig/interface/web/sysapps_php.
+   The module uses the standard ISPConfig module loader and remote permission
+   list. No panel core files, security settings or accounts are changed by
+   this action. Recheck this option after an ISPConfig upgrade.
+2. An authorized ISPConfig administrator must enable Remote API according
+   to local policy and allow server PHP administration. In **System →
+   Remote Users** use a dedicated user with external access off and only
+   the **SysApps PHP Manager** permission. The module checks the ISPConfig
+   session, permission, local server ID and loopback source. Do not grant the
+   general server functions group for this integration.
+3. Under **p → e** save the local HTTPS /remote/json.php endpoint, username,
+   password and optionally the trusted panel CA file. Use a certificate name
+   that resolves locally. **p → t** checks TLS, login, list and logout.
+   **p → r** removes local credentials only. Existing readers without the
+   module can still use the standard server_get permission for global rows.
+4. Choose **m8.4 → i** or another managed series. **i** shows the fields,
+   **c** selects client and priority, **n** edits the name and **v** toggles
+   active status in the proposal. **a** previews an insert or update.
+   Confirm to submit the exact change. A new managed installation can also
+   offer registration after successful installation. Declining leaves PHP
+   installed. **p** compares the current proposal with the remote record.
+5. **r** in this submenu removes only the owned registration. Retype its
+   server_php_id and confirm. PHP, its FPM service and its Jailkit definition
+   stay installed. Move any assigned websites before changing or removing
+   a registration.
+
+A short-lived root-approved request under /etc/jb_sys_apps/ispconfig-php
+binds the local host, slot UUID, server, ID, revision, action and exact fields.
+The API accepts a random reference, never arbitrary PHP paths from a caller.
+It checks for collisions and website usage while locking the rows, writes
+through ISPConfig, then verifies before commit. SysApps reads the new state
+again via API and local inventory. Keep the root-only per-series ownership
+receipts on this host. Existing manual registrations are never adopted by
+name. A manual change, missing receipt or uncertain result requires checking
+the panel before retrying. Do not delete the receipt to bypass a conflict.
+
+The local connection file is /etc/jb_sys_apps/ispconfig-api.json, mode 0600.
 Credentials are stored only in the local settings file and used in HTTPS
 login. Exports, Hub data and command output carry no credentials or sessions.

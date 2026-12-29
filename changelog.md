@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.20-rc.12
+
+- PHP Manager 0.21.0 a volitelný modul ISPConfig Remote API umožňují přes HTTPS registrovat vlastní CLI/FPM, změnit název, aktivitu, klienta a prioritu a odebrat samostatnou registraci (#3555). Automaticky sestavený návrh je dostupný i po instalaci.
+- Zápis vyžaduje místní potvrzení, speciální oprávnění a kontrolu skutečné řady, hosta, UUID, ID a revize. Změny blokuje ruční zásah nebo používaný záznam. Po zápisu následuje nové čtení z API i místní inventury. Bez doplňku zůstává formulář a YAML.
+- Instalace doplňku v PHP Manageru → p → i sama nezapíná API ani nemění účty. Stávající instalace PHP i ruční registrace zůstávají beze změny.
+
 ## v2.26.20-rc.11
 
 - PHP Manager 0.20.1 zachová původní jk_init.ini po přidání a odebrání vlastních sekcí přesně po bajtech i u souboru bez koncového odřádkování. Ověřeno na kopii konfigurace dev-vm a v regresním testu (#3555).
