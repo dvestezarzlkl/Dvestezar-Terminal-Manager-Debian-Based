@@ -2,6 +2,8 @@
 
 ## v2.26.20-rc.9
 
+- PHP 8.5 používá igbinary 3.2.17RC1 s podporou změněných hlaviček PHP (#3554).
+
 - Při sestavení externího IMAP se původní adresář s testy PHP 8.4 a vyšších uchová mimo zdroj modulu (#3554).
 
 - Sestavení přidaných modulů používá jeden postup pro všechny cíle. Přesná verze PHP určuje ABI, načtení OPcache, původ IMAP a ověřené verze zdrojů. PHP 8.6 používá testovací Xdebug a igbinary. CI kontroluje skutečné verze načtených modulů (#3554).
