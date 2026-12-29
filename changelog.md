@@ -2,6 +2,7 @@
 
 ## v2.26.20-rc.8
 
+- Pro vlastní PHP 8.2.37 vznikají oddělené balíky modulů ze zdrojů PHP a PECL na Ubuntu 20.04, 22.04 a 24.04 bez závislosti na repozitáři PHP. Každý cíl ověřuje načtení v CLI a FPM (#3554).
 - PHP Manager sestavuje PHP 8.2 CLI a FPM také pro Ubuntu 22.04 x86_64 ze stejných ověřených zdrojů jako ostatní cíle (#3554).
 
 ## v2.26.20-rc.7

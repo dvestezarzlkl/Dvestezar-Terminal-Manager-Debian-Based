@@ -1,0 +1,78 @@
+name: Compile managed PHP modules without a PHP repository
+
+on:
+  push:
+    branches: [prerelease]
+    paths:
+      - .github/workflows/build-php-modules.yml
+      - libs/app/php_manager/build_modules.sh
+      - libs/app/php_manager/module_sources.tsv
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  modules:
+    runs-on: ubuntu-24.04
+    container: ubuntu:${{ matrix.ubuntu }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["20.04", "22.04", "24.04"]
+    env:
+      PLATFORM: ${{ matrix.ubuntu }}
+    steps:
+      - name: Install only Ubuntu build prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git python3 build-essential autoconf pkg-config xz-utils re2c bison \
+            libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev libfcgi-bin \
+            zlib1g-dev libzip-dev libonig-dev libicu-dev libbz2-dev libgd-dev libldap2-dev \
+            libreadline-dev libxslt1-dev libpq-dev libmagickwand-dev libtidy-dev libc-client2007e-dev \
+            libkrb5-dev libexpat1-dev
+          useradd --create-home --shell /bin/bash phpbuild
+          install -d -o phpbuild -g phpbuild -m 700 /home/phpbuild/output
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Get the Jammy CLI and FPM from this project's pinned CI build
+        if: matrix.ubuntu == '22.04'
+        uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52482837291
+          name: php-8.2.37-ubuntu22.04-x86_64-cli-fpm
+          path: /home/phpbuild/jammy
+      - name: Select the original verified core
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$PLATFORM" == 22.04 ]]; then
+            cp /home/phpbuild/jammy/php-8.2.37-cli-fpm.tar.gz /home/phpbuild/php.tar.gz
+          else
+            python3 - <<'PY'
+          import json, os, hashlib, subprocess
+          from pathlib import Path
+          release = next(r for r in json.loads(Path("libs/app/php_manager/published_builds.json").read_text())["builds"] if r["version"] == "8.2.37")
+          target = next(r for r in release["artifacts"] if r["ubuntu"] == os.environ["PLATFORM"])
+          suffix = f"php-{release['version']}-ubuntu{target['ubuntu']}-x86_64-cli-fpm.tar.gz"
+          url = f"https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/releases/download/{release['release_tag']}/{suffix}"
+          path = Path("/home/phpbuild/php.tar.gz")
+          subprocess.run(["curl","-fsSL","--retry","3","--proto","=https","--proto-redir","=https",url,"-o",str(path)],check=True)
+          if hashlib.sha256(path.read_bytes()).hexdigest() != target["sha256"]:
+              raise SystemExit("Incorrect PHP SDK checksum")
+          PY
+          fi
+          chmod 644 /home/phpbuild/php.tar.gz
+      - name: Build and verify CLI and FPM modules as an unprivileged user
+        run: |
+          runuser -u phpbuild -- bash libs/app/php_manager/build_modules.sh /home/phpbuild/output /home/phpbuild/php.tar.gz
+      - uses: actions/upload-artifact@v6
+        with:
+          name: php-8.2.37-ubuntu${{ matrix.ubuntu }}-x86_64-modules
+          path: /home/phpbuild/output/php-*.tar.gz
+          if-no-files-found: error
