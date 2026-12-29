@@ -54,7 +54,7 @@ def _library_evidence(observed: Mapping[str, Any], name: str) -> Optional[Mappin
     if not isinstance(libraries, Mapping):
         return None
     value = libraries.get(name)
-    if isinstance(value, Mapping):
+    if isinstance(value, Mapping) and value.get("state") in ("observed", "verified"):
         return value
     if value is True:
         return {"state": "observed"}
@@ -86,10 +86,6 @@ def _php_extension_dependency(
         return dependency, warnings
     modules = observed.get("modules", [])
     module_observed = isinstance(modules, list) and module in modules
-    if not module_observed:
-        dependency["status"] = "missing"
-        dependency["evidence"] = "target_runtime_module_not_observed"
-        return dependency, warnings
     requirements = spec.get("requires", [])
     if requirements:
         requirement_results = []
@@ -109,9 +105,14 @@ def _php_extension_dependency(
             requirement_results.append(item)
         dependency["requirements"] = requirement_results
         if not all_observed:
-            dependency["status"] = "needs_abi_verification"
             warnings.append(f"{name}:library_abi_must_match_runtime")
-            return dependency, warnings
+            if module_observed:
+                dependency["status"] = "needs_abi_verification"
+                return dependency, warnings
+    if not module_observed:
+        dependency["status"] = "missing"
+        dependency["evidence"] = "target_runtime_module_not_observed"
+        return dependency, warnings
     dependency["status"] = "observed"
     dependency["evidence"] = "target_runtime_module_observed"
     return dependency, warnings

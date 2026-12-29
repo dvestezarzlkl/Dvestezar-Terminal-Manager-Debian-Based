@@ -12,10 +12,27 @@ Pokud máte uložené šablony, průvodce zobrazí verzi a seznam modulů jejíh
 připraveného balíku CLI/FPM. Pro PHP 8.2.37 profil obsahuje APCu, cURL,
 Intl, Mbstring, MySQL, OPcache, SQLite3, XML a ZIP.
 
-- **d** pokračuje s výchozími moduly uvedenými na obrazovce.
-- **Číslo šablony** zkontroluje, zda tento balík splní všechny její požadavky.
-  Uvidíte dostupné i chybějící moduly. Pokud něco chybí, instalace se zastaví.
-  Výběr šablony sám moduly nedoinstaluje a neodebere ostatní součásti balíku.
+- **d** použije jen výchozí moduly z archivu.
+- **Číslo šablony** zobrazí moduly v archivu, moduly dostupné z APT pro stejnou
+  řadu PHP a potřebné knihovny. Šablony upravíte v **t → Správa modulů PHP – šablony**.
+  Při výběru Redis může přibýt igbinary, PostgreSQL přidá i PDO a XSL pochází
+  z balíku XML. Výchozí moduly zůstanou zachované.
+- **Potvrzení stažení** dovolí vyzkoušet kombinaci před instalací. Správce
+  stáhne balíky určené místním indexem APT, zkontroluje velikost a SHA-256
+  a načte pouze potřebné soubory pro stejné PHP API. Spustí test CLI i FPM,
+  ověří Xdebug mezi Zend moduly a přes Imagick vytvoří zkušební obrázek.
+  Závěrečné potvrzení instalace je samostatné. Esc návrh zahodí.
+- **Bez dostupného balíku v APT** znamená, že pro danou řadu nemá tento server
+  ke stažení ověřitelný balík. U chybějících knihoven doplňte uvedené běhové
+  závislosti a zopakujte kontrolu. Správce neinstaluje systémové balíky,
+  nezapíná repozitáře a nevynechá požadovaný modul.
+
+Doplňky se ukládají do adresáře `etc/sysapps-modules` u vlastního PHP.
+Soubor `manifest.json` obsahuje požadavky, verze zdrojových balíků a kontrolní
+součty. Před přepnutím na jiný build i při návratu se ověřují se stejnou
+konfigurací. Aktualizace balíkového PHP tyto soukromé kopie neaktualizuje.
+Načtení Xdebugu samo nezapne vzdálené ladění. Pro web bez ladění použijte
+odpovídající šablonu.
 
 ## Kde vzít balík a jak ověřit výběr
 
@@ -43,8 +60,8 @@ FPM a vyžádá si potvrzení. Esc ukončí výběr. Profil každé verze je v
 | --- | --- | --- |
 | [3551 – architektura](https://plan.zlkl.tech/issues/3551) | Jedno c_menu, sdílené select_check, barvy, service helpery, typy a mapa JBLibs. | Uživatelská přejímka konečného rozsahu. Nevytvářet další framework. |
 | [3552 – inventura](https://plan.zlkl.tech/issues/3552) | Přesné buildy, SAPI, registrace a přiřazené weby. CLI úlohy a nejednoznačné Apache vazby zůstávají neověřené. | Znovu ověřit finální sestavení, včetně odlišení zachovaných APT balíků od aktivního migrovaného FPM. |
-| [3553 – YAML a CLI](https://plan.zlkl.tech/issues/3553) | Verzovaný YAML profil rozšíření a source buildu, náhled importu a CLI verify/update/rollback nad backendem menu v RC.28. Inventura a ISPConfig export mají samostatný formát. | Uživatelská přejímka YAML a provozního CLI. |
-| [3554 – rozšíření](https://plan.zlkl.tech/issues/3554) | APT výběr a Apply backend, zachování 65 CLI/FPM modulů při migraci a doplnění APCu. Verifikace místních verzovaných PECL pro stejné ABI. | Skutečná běžná APT změna, plošné per-SAPI/Imagick/ImageMagick ověření, ABI a reprodukovatelný export na schválených OS. |
+| [3553 – YAML a CLI](https://plan.zlkl.tech/issues/3553) | Verzovaný YAML profil modulů a source buildu, náhled importu a CLI verify/update/rollback nad backendem menu v RC.28. Inventura a ISPConfig export mají samostatný formát. | Uživatelská přejímka YAML a provozního CLI. |
+| [3554 – moduly PHP](https://plan.zlkl.tech/issues/3554) | APT výběr a Apply backend, zachování 65 CLI/FPM modulů při migraci a doplnění APCu. U vlastní instalace doplnění modulů z APT pro stejné API, kontrola CLI/FPM, Xdebugu a Imagicku. | Skutečná běžná APT změna, plošné per-SAPI/Imagick/ImageMagick ověření, ABI a reprodukovatelný export na schválených OS. |
 | [3555 – ISPConfig](https://plan.zlkl.tech/issues/3555) | Export, přesné cesty a ověření registrace i webu #13. | Výslovně uzavřít rozsah API diff/sync. Zápis jen pro doložené metody a ověřené vlastnictví; bez přímého SQL. |
 | [3556 – lifecycle](https://plan.zlkl.tech/issues/3556) | Instalace prvního managed 8.2, update dvou buildů i 8.2.36/37, automatický a ruční návrat. APT migrace, samostatné odebrání balíků a offline obnova v izolaci. | RC.27 pokrývá update již migrované instalace s balíky i samostatnou službou. Zbývá uživatelská přejímka tohoto postupu a CLI z RC.28. |
 | [3557 – UI a Hub](https://plan.zlkl.tech/issues/3557) | Atomická menu, R/W přehledy, sdílené tabulky, Hub 017 a verzované šablony s náhledem před převzetím. | Konečná UI přejímka, uzavření desired/observed rozsahu a čerstvý report finálního kandidáta po schválení. |

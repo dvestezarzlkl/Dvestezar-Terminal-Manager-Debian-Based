@@ -44,7 +44,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.16.1")
+        self.assertEqual(php_menu.menu._VERSION_, "0.17.0")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -221,7 +221,7 @@ class PHPManagerMenuTests(unittest.TestCase):
                 download.assert_called_once_with(plan)
 
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
-    def test_incomplete_managed_profile_never_offers_to_add_missing_modules(self) -> None:
+    def test_missing_repository_package_blocks_partial_managed_install(self) -> None:
         from libs.app.menus.app_45_php_manager import menu as pm, template_menu
 
         plan = pm.compatible_managed(dict(os_id="ubuntu", version_id="24.04", arch="x86_64"), "8.2")
@@ -230,6 +230,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         with patch.object(pm, "plan_managed_php", return_value=plan), \
                 patch.object(pm, "select", side_effect=picks), \
                 patch.object(pm, "load_catalog", return_value=SimpleNamespace(templates=(template,))), \
+                patch.object(pm, "resolve_modules", return_value=pm.ModulePlan(template.extensions, (), ("xdebug",))), \
                 patch.object(template_menu, "anyKey"), patch.object(template_menu, "confirm") as confirm, \
                 patch("builtins.print") as show, patch.object(pm, "_managed_archive") as download:
             self.assertTrue(pm.menu()._add_managed_php(None).hasError)

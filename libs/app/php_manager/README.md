@@ -84,7 +84,7 @@ registration's associated sites and the Apache vhosts separately. For CLI,
 the configured binary is an ISPConfig association. The number of CLI jobs
 stays unverified without a source that enumerates them.
 
-## Extension templates and Hub
+## PHP module templates and Hub
 
 The package editor lists APCu, Xdebug and other supported extensions using
 the selected PHP series. APT distinguishes an installed version from an
@@ -92,7 +92,7 @@ available repository candidate. An unversioned package such as `php-apcu`
 does not establish which SAPI loaded APCu. Check module evidence for the
 target runtime before choosing a JBCore deployment.
 
-With Hub schema 017, use **PHP extension templates** in the PHP Manager to
+With Hub schema 017, use **t · Manage PHP modules – templates** in the PHP Manager to
 create, edit, rename or synchronize the shared catalog. A rename selects an
 existing template and changes the name in one revision. Conflicting names
 and stale revisions are rejected. The catalog revision is read separately
@@ -106,7 +106,7 @@ confirmation. A source build draft selects requirements of a pinned source
 profile and shows the build dependencies and supported artifact targets.
 
 The **Source build requirements** item reports runtime capabilities and ABI
-checks for a proposed build. The **Packages and extensions** menu owns the
+checks for a proposed build. The **Manage PHP modules (APT)** menu owns the
 APT dependency simulation and package transactions.
 
 ### YAML profiles and lifecycle CLI
@@ -394,10 +394,11 @@ an incomplete restore. No package removal or repository changes are made.
 1. Open **PHP Manager → a · Add managed PHP**. Select the compatible
    CLI/FPM build for PHP 8.2.37, 8.3.38, 8.4.29, 8.5.14 or 8.6.1. The published
    builds cover Ubuntu 20.04 and 24.04 x86-64.
-2. Keep the published module profile or preview a synchronized extension
-   template against it. A template with unsupported modules cannot be applied
-   to the prebuilt binary. **Source build draft** shows the inputs needed to
-   compile a different profile on a build host.
+2. Keep the bundled modules or select a PHP module template. Check the
+   required additions and libraries. SysApps can download the exact matching
+   series from configured APT repositories without installing a package or
+   running its maintainer scripts. If a candidate or library is missing,
+   resolve it before retrying. The source build planner is a separate preview.
 3. Choose **d · Download verified build**. SysApps fetches the original tarball
    from the development release into private staging. It verifies the pinned
    length and SHA-256, runtime libraries, CLI, FPM and APCu. A local original
@@ -406,6 +407,21 @@ an incomplete restore. No package removal or repository changes are made.
    FPM unit and socket. It leaves the distribution's PHP and active websites
    in place. The root-owned receipt records the CI run, source commit, archive
    digest and exact executable hashes.
+
+Module downloads are separate from the PHP tarball, including when you select
+a local tarball. The preview and Apply both recheck the package identity,
+SHA-256, native NTS API, library links and actual CLI and FPM module lists.
+Imagick must create an image. Xdebug must load as a Zend module. Only select
+Xdebug where needed. No remote debugging settings are added.
+
+Each series keeps private libraries and the package and file hashes in
+`etc/sysapps-modules/` under its own prefix. These are snapshots. APT upgrades
+of the distribution's PHP do not refresh them. The update and rollback checks
+validate them with the candidate runtime and preserved configuration.
+A separate APT module installation checks newly added modules in each
+installed CLI, CGI and FPM binary after dpkg completes. If PHP does not load
+a requested module, check the reported SAPI and the saved package list.
+The APT transaction has already run at that point.
 
 The managed row's **Updates** menu uses the same published source for
 standalone updates. It keeps stable ISPConfig paths and the verified module

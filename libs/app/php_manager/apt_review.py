@@ -231,6 +231,47 @@ def review_upgrade(snapshot: AptSeries) -> AptTransaction:
     return _review(snapshot, cached_upgrade_pins(snapshot), set(), upgrade=True)
 
 
+class AptModuleError(ValueError):
+    """The package manager changed the host but the expected modules could not be verified."""
+
+
+def verify_added_modules(transaction: AptTransaction, installed: dict[str, str], backup: Path) -> None:
+    """Check new PHP packages only. An upgrade may intentionally keep existing modules disabled."""
+    from .discovery import _installed_dpkg_package
+    from .managed_install import ManagedInstallError, module_names
+    from .managed_inventory import _protected
+    from .module_probe import _modules
+
+    series = transaction.series
+    baseline = dict(transaction.baseline)
+    requested = tuple(name.removeprefix(f"php{series}-") for name, version in transaction.expected
+                      if version and name not in baseline and name.startswith(f"php{series}-"))
+    if not requested:
+        return
+    required = {name.lower() for name in module_names(requested)}
+    failures: list[str] = []
+    checked = 0
+    for sapi, path in (("cli", f"/usr/bin/php{series}"), ("fpm", f"/usr/sbin/php-fpm{series}"),
+                       ("cgi", f"/usr/bin/php-cgi{series}")):
+        package = f"php{series}-{sapi}"
+        if package not in installed:
+            continue
+        checked += 1
+        binary = Path(path)
+        try:
+            owner = _installed_dpkg_package(binary)
+            if not owner or owner.package != package or not _protected(binary, stat.S_IFREG):
+                raise ManagedInstallError("apt_runtime")
+            missing = required - set(_modules(binary, ()))
+        except (ManagedInstallError, OSError, subprocess.SubprocessError):
+            missing = required
+        if missing:
+            failures.append(f"{sapi.upper()} · {', '.join(sorted(missing))}")
+    if not checked or failures:
+        detail = " / ".join(failures) if checked else ", ".join(requested)
+        raise AptModuleError(f"PHP {series} · {detail} · {backup}")
+
+
 def apply_reviewed_transaction(transaction: AptTransaction, rebuild: Callable[[], AptTransaction]) -> Path:
     """Revalidate the approved simulation, save the baseline, and run interactive APT."""
     if os.name != "posix" or os.geteuid() != 0:
@@ -262,4 +303,5 @@ def apply_reviewed_transaction(transaction: AptTransaction, rebuild: Callable[[]
     current = read_apt_series(transaction.series).installed
     if any(current.get(name) != version for name, version in transaction.expected):
         raise ValueError(f"Expected package changes could not be verified. Package list: {backup}")
+    verify_added_modules(transaction, current, backup)
     return backup

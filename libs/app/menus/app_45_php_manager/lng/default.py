@@ -2,14 +2,14 @@ TXT_PHP_MENU = "PHP Manager"
 TXT_PHP_READ_APT = "Reading installed PHP packages and cached APT candidates…"
 TXT_PHP_APT_UNAVAILABLE = "APT review unavailable"
 TXT_PHP_APT_PACKAGES = "APT packages"
-TXT_PHP_EXT_SELECT = "Select extensions"
+TXT_PHP_EXT_SELECT = "Select PHP modules"
 TXT_PHP_SELECTED = "selected"
 TXT_PHP_PREVIEW = "Preview install/removal plan"
-TXT_PHP_APPLY_EXT = "Review and apply extension selection"
+TXT_PHP_APPLY_EXT = "Review and apply selected modules"
 TXT_PHP_UPGRADE = "Update this PHP series"
 TXT_PHP_PKG_LIST = "Installed package list and available versions"
 TXT_PHP_NO_CANDIDATE = "No cached candidate"
-TXT_PHP_SELECT_EXT = "Select PHP extensions"
+TXT_PHP_SELECT_EXT = "Select PHP modules"
 TXT_PHP_KEEP = "Keep selection"
 TXT_PHP_CLEAR = "Clear selection"
 TXT_PHP_PLAN_UNAVAILABLE = "APT plan unavailable"
@@ -35,9 +35,9 @@ TXT_PHP_ISPCONFIG_ABSENT = "ISPConfig absent"
 TXT_PHP_ISPCONFIG_FIELDS = "ISPConfig – setup instructions"
 TXT_PHP_OBSERVED = "Observed"
 TXT_PHP_NOT_OBSERVED = "Not observed"
-TXT_PHP_EXTENSIONS = "Extensions"
-TXT_PHP_MANAGED_BY_BUILD = "Modules are included in the managed PHP package"
-TXT_PHP_PACKAGES_EXT = "Packages and extensions"
+TXT_PHP_EXTENSIONS = "PHP modules"
+TXT_PHP_MANAGED_BY_BUILD = "The managed package provides the default PHP modules"
+TXT_PHP_PACKAGES_EXT = "PHP modules and updates"
 TXT_PHP_CLI_BINARY = "CLI binary"
 TXT_PHP_CGI_BINARY = "FastCGI binary"
 TXT_PHP_CGI_INI = "FastCGI php.ini directory"
@@ -91,7 +91,7 @@ TXT_PHP_SVC_ENABLE = "Enable at boot"
 TXT_PHP_SVC_DISABLE = "Disable at boot"
 TXT_PHP_SVC_OK = "verified."
 TXT_PHP_SVC_ERROR = "Could not verify"
-TXT_PHP_TEMPLATE_LOAD = "Load extension template"
+TXT_PHP_TEMPLATE_LOAD = "Load a PHP module template"
 TXT_PHP_INSTALL_PARALLEL = "Add parallel managed PHP"
 
 TXT_PHP_REMOVE = "Remove managed PHP"
@@ -205,7 +205,7 @@ TXT_PHP_TEMPLATE_POLICY = "Module check"
 TXT_PHP_RELEASE_MODULES = "Bundled modules"
 TXT_PHP_PROFILE_MATCH = "The package includes all required modules. Continue?"
 TXT_PHP_PROFILE_PRESENT = "Requested modules included"
-TXT_PHP_PROFILE_MISSING = "Missing from the package"
+TXT_PHP_PROFILE_MISSING = "No package available in APT"
 TXT_PHP_INSTALL_VERIFY = "Review before installing managed PHP"
 TXT_PHP_RELEASE_SOURCE = "Where should the PHP package come from?"
 TXT_PHP_RELEASE_DOWNLOAD = "Download PHP {version} from GitHub (recommended)"
@@ -213,9 +213,9 @@ TXT_PHP_LOCAL_ARCHIVE = "Select a copy of the same package on this server"
 TXT_PHP_RELEASE_DOWNLOADING = "Downloading PHP {version} from GitHub and checking SHA-256…"
 TXT_PHP_RELEASE_FALLBACK = "PHP {version} download failed. Select a copy of the same package on this server?"
 TXT_PHP_RELEASE_PROFILE = "Which modules do you need for PHP {version}?"
-TXT_PHP_RELEASE_DEFAULT_PROFILE = "Use default PHP modules without checking a template"
-TXT_PHP_RELEASE_TEMPLATE_CHECK = "A template checks required modules without changing the package."
-TXT_PHP_RELEASE_PROFILE_UNAVAILABLE = "This PHP build lacks modules required by the template."
+TXT_PHP_RELEASE_DEFAULT_PROFILE = "Use only the modules bundled with PHP"
+TXT_PHP_RELEASE_TEMPLATE_CHECK = "A template can add modules from APT to this managed PHP only."
+TXT_PHP_RELEASE_PROFILE_UNAVAILABLE = "Some modules have no package source. Installation did not start."
 TXT_PHP_ISP_PANEL_APPLY = "Use these checked values in the ISPConfig panel. Remote PHP registration is read-only."
 TXT_PHP_ISP_ALL_CLIENTS = "All clients (0)"
 TXT_PHP_ISP_NOT_APPLICABLE = "N/A / not verified"
@@ -231,13 +231,13 @@ TXT_PHP_PROFILE_PATH = "Path to a PHP profile. Enter opens the file picker."
 TXT_PHP_PROFILE_ERROR = "PHP profile could not be used. Check its format and selected PHP target."
 TXT_PHP_TEMPLATE_PUBLISH = "Publish selection as Hub template"
 TXT_PHP_TEMPLATE_SYNC = "Synchronize Hub templates"
-TXT_PHP_TEMPLATE_EMPTY = "No cached extension templates. Synchronize templates from Hub first."
-TXT_PHP_TEMPLATE_DRAFT = "Template {name} added to the draft."
+TXT_PHP_TEMPLATE_EMPTY = "No cached module templates. Synchronize templates from Hub first."
+TXT_PHP_TEMPLATE_DRAFT = "Added modules from {name} to the draft."
 TXT_PHP_TEMPLATE_NAME = "Template name"
 TXT_PHP_TEMPLATE_CONFIRM = "Save {name} to the shared Hub catalog at revision {revision}?"
 TXT_PHP_TEMPLATE_PUBLISHED = "Published {name} in Hub catalog revision {revision}."
-TXT_PHP_TEMPLATE_SYNCED = "PHP extension templates synchronized."
-TXT_PHP_TEMPLATES = "PHP extension templates"
+TXT_PHP_TEMPLATE_SYNCED = "PHP module templates synchronized."
+TXT_PHP_TEMPLATES = "Manage PHP modules – templates"
 TXT_PHP_TEMPLATE_REVISION = "Catalog revision"
 TXT_PHP_TEMPLATE_CREATE = "Create template"
 TXT_PHP_TEMPLATE_RENAME = "Rename existing template"
@@ -251,8 +251,8 @@ TXT_PHP_TEMPLATE_ADD = "Add to draft  {names}"
 TXT_PHP_TEMPLATE_KEEP = "Already selected  {names}"
 TXT_PHP_TEMPLATE_UNAVAILABLE = "Unavailable on this PHP target"
 TXT_PHP_TEMPLATE_NO_REPO = "no candidate in the current repository cache"
-TXT_PHP_TEMPLATE_NO_BUILD = "this PHP package does not include the module"
-TXT_PHP_TEMPLATE_ACCEPT = "Keep the existing draft and add the listed extensions?"
+TXT_PHP_TEMPLATE_NO_BUILD = "requires a module outside the base archive"
+TXT_PHP_TEMPLATE_ACCEPT = "Keep the existing draft and add the listed PHP modules?"
 TXT_PHP_NONE = "none"
 TXT_PHP_BUILD_DRAFT = "Plan a PHP source build (no installation)"
 TXT_PHP_INSTALL_82 = "Add managed PHP 8.2"
@@ -271,19 +271,32 @@ TXT_PHP_INSTALL_CONFIRM = "Install PHP {version} side by side and start FPM?"
 TXT_PHP_INSTALL_PROGRESS = "Installing verified PHP CLI and FPM…"
 TXT_PHP_INSTALL_OK = "Managed PHP {version} is installed and its FPM socket is ready."
 TXT_PHP_INSTALL_ERROR = "Managed PHP installation failed."
+TXT_PHP_APT_MODULE_ERROR = "APT changed packages. Could not verify the following modules. The last path is the original package list."
+TXT_PHP_MODULE_RESOLVE = "Resolving modules and dependencies using the local APT index…"
+TXT_PHP_MODULE_EXTRA = "Add from APT"
+TXT_PHP_MODULE_REQUIRED = "Additional modules"
+TXT_PHP_MODULE_LIBS = "Check libraries and PHP API"
+TXT_PHP_MODULE_SCOPE = "Modules stay in this PHP series. System packages are unchanged."
+TXT_PHP_MODULE_CONFIRM = "Download and test the modules in both CLI and FPM before installation?"
+TXT_PHP_MODULE_FETCH = "Downloading pinned modules from APT without installing packages…"
+TXT_PHP_MODULE_TESTED = "Modules verified in CLI and FPM"
 TXT_PHP_INSTALL_ERRORS = {
+    "module_index": "Could not verify the APT package index.",
+    "module_download": "Module download failed. Check the repository and local APT index.",
+    "module_changed": "The module plan, payload or checksum changed. Review again.",
+    "module_load": "Failed to load and verify PHP modules.",
     "root_required": "Managed PHP installation requires root.",
     "systemd_required": "Managed PHP-FPM requires systemd.",
     "platform": "No verified package matches the PHP series, OS version and architecture.",
-    "occupied": "A managed PHP 8.2 path, receipt, service or runtime already exists. Verified installations appear under m8.2.",
+    "occupied": "A managed path, receipt, service or runtime already exists for this series. Check the installation list.",
     "unsafe_directory": "An installation directory or parent is not protected and root-owned.",
     "artifact_file": "Enter the absolute path to a readable local archive file.",
     "artifact_digest": "The archive does not match the SHA-256 and size pinned for this platform.",
-    "artifact_layout": "The archive does not have the expected PHP 8.2 CLI/FPM layout.",
+    "artifact_layout": "The archive does not have the expected PHP CLI/FPM layout.",
     "plan_changed": "The installation plan changed. Open the action again to review it.",
     "runtime_libraries": "Install the packages providing these PHP runtime libraries and retry.",
     "runtime_abi": "The artifact runtime is incompatible with the installed libraries.",
-    "cli_check": "CLI verification failed. Check the build's runtime libraries and extensions.",
+    "cli_check": "CLI verification failed. Check the build's runtime libraries and modules.",
     "fpm_check": "PHP-FPM could not validate the candidate configuration and runtime.",
     "service_start": "The new PHP-FPM unit could not be verified and started.",
     "socket_check": "The new PHP-FPM socket did not accept a connection.",
@@ -293,7 +306,7 @@ TXT_PHP_INSTALL_ERRORS = {
 }
 TXT_PHP_BUILD_PROFILE = "PHP {version} build plan for CLI and FPM"
 TXT_PHP_BUILD_DEPS = "Packages required to compile PHP"
-TXT_PHP_BUILD_SELECTED = "Extensions required by the draft"
+TXT_PHP_BUILD_SELECTED = "PHP modules requested in the draft"
 TXT_PHP_BUILD_INCLUDED = "Modules in the published PHP package"
 TXT_PHP_BUILD_TARGETS = "Build targets"
 TXT_PHP_BUILD_ARTIFACT = "This plan does not compile PHP. Use Add managed PHP to install a package."
@@ -306,7 +319,7 @@ TXT_PHP_ISPCONFIG_DISABLED = "Registered, disabled"
 TXT_PHP_DIAGNOSTICS = "Diagnostics and export"
 TXT_PHP_USAGE = "Overview and usage"
 TXT_PHP_SAPIS = "PHP modes"
-TXT_PHP_EDIT_PACKAGES = "Manage packages and extensions"
+TXT_PHP_EDIT_PACKAGES = "Manage PHP modules (APT)"
 TXT_PHP_UPDATES = "Updates"
 TXT_PHP_CHECK_THIS = "Check for updates to this series"
 TXT_PHP_SWITCH_AVAILABLE = "Different build"
@@ -316,7 +329,7 @@ TXT_PHP_SWITCH_ROLLBACK = "Restore the saved previous PHP build"
 TXT_PHP_SWITCH_WEB = "Health check host and path"
 TXT_PHP_SWITCH_WEB_NOTE = "Optional HTTP check on this server, e.g. site.test/health.php.\nUse the documented PHP probe. Enter checks CLI, FPM and sockets without HTTP."
 TXT_PHP_SWITCH_REVIEW = "Checking the build, configuration, sites and temporary FPM…"
-TXT_PHP_SWITCH_CHECKED = "Libraries, extensions, configuration and temporary FPM verified"
+TXT_PHP_SWITCH_CHECKED = "Libraries, PHP modules, configuration and temporary FPM verified"
 TXT_PHP_SWITCH_SCOPE = "Switching builds restarts FPM. Websites may be briefly unavailable.\nConfiguration and pools are preserved. Failure restores the original build."
 TXT_PHP_SWITCH_CONFIRM = "Switch to this build and restart FPM?"
 TXT_PHP_SWITCH_PROGRESS = "Rechecking the plan, switching PHP and verifying the service…"
@@ -392,7 +405,7 @@ TXT_PHP_APT_ERRORS = {
     "apt_package_operation": "Package check or dpkg operation failed.",
     "apt_repack": "A verified dpkg-repack is required.",
     "apt_package_set": "The package state differs from the plan or a PHP 8.2 package change is incomplete.",
-    "apt_modules": "Could not retain extensions",
+    "apt_modules": "Could not retain modules",
     "apt_runtime": "Cannot verify CLI and FPM.",
     "apt_config": "Cannot safely import this configuration.",
     "apt_override": "The service has another override or a pending reload.",

@@ -2,14 +2,14 @@ TXT_PHP_MENU = "PHP Manager"
 TXT_PHP_READ_APT = "Načítám instalované balíky PHP a kandidáty z mezipaměti APT…"
 TXT_PHP_APT_UNAVAILABLE = "Přehled APT není dostupný"
 TXT_PHP_APT_PACKAGES = "Balíky APT"
-TXT_PHP_EXT_SELECT = "Vybrat rozšíření"
+TXT_PHP_EXT_SELECT = "Vybrat moduly PHP"
 TXT_PHP_SELECTED = "vybráno"
 TXT_PHP_PREVIEW = "Náhled instalace a odebrání"
-TXT_PHP_APPLY_EXT = "Zkontrolovat a použít výběr rozšíření"
+TXT_PHP_APPLY_EXT = "Zkontrolovat a použít výběr modulů"
 TXT_PHP_UPGRADE = "Aktualizovat tuto řadu PHP"
 TXT_PHP_PKG_LIST = "Instalované balíky a dostupné verze"
 TXT_PHP_NO_CANDIDATE = "Bez kandidáta v mezipaměti"
-TXT_PHP_SELECT_EXT = "Vybrat rozšíření PHP"
+TXT_PHP_SELECT_EXT = "Vybrat moduly PHP"
 TXT_PHP_KEEP = "Ponechat výběr"
 TXT_PHP_CLEAR = "Vymazat výběr"
 TXT_PHP_PLAN_UNAVAILABLE = "Plán APT není dostupný"
@@ -35,9 +35,9 @@ TXT_PHP_ISPCONFIG_ABSENT = "ISPConfig není přítomen"
 TXT_PHP_ISPCONFIG_FIELDS = "ISPConfig – jak nastavit"
 TXT_PHP_OBSERVED = "Zjištěno"
 TXT_PHP_NOT_OBSERVED = "Nezjištěno"
-TXT_PHP_EXTENSIONS = "Rozšíření"
-TXT_PHP_MANAGED_BY_BUILD = "Moduly jsou součástí balíku vlastního PHP"
-TXT_PHP_PACKAGES_EXT = "Balíky a rozšíření"
+TXT_PHP_EXTENSIONS = "Moduly PHP"
+TXT_PHP_MANAGED_BY_BUILD = "Výchozí moduly dodává balík vlastního PHP"
+TXT_PHP_PACKAGES_EXT = "Moduly a aktualizace PHP"
 TXT_PHP_CLI_BINARY = "Binárka CLI"
 TXT_PHP_CGI_BINARY = "Binárka FastCGI"
 TXT_PHP_CGI_INI = "Adresář php.ini pro FastCGI"
@@ -91,7 +91,7 @@ TXT_PHP_SVC_ENABLE = "Povolit start po bootu"
 TXT_PHP_SVC_DISABLE = "Zakázat start po bootu"
 TXT_PHP_SVC_OK = "ověřeno."
 TXT_PHP_SVC_ERROR = "Nepodařilo se ověřit"
-TXT_PHP_TEMPLATE_LOAD = "Načíst šablonu rozšíření"
+TXT_PHP_TEMPLATE_LOAD = "Načíst šablonu modulů PHP"
 TXT_PHP_INSTALL_PARALLEL = "Přidat vlastní PHP vedle stávajících"
 
 TXT_PHP_REMOVE = "Odebrat vlastní PHP"
@@ -205,7 +205,7 @@ TXT_PHP_TEMPLATE_POLICY = "Kontrola modulů"
 TXT_PHP_RELEASE_MODULES = "Moduly v balíku"
 TXT_PHP_PROFILE_MATCH = "V balíku jsou všechny požadované moduly. Pokračovat?"
 TXT_PHP_PROFILE_PRESENT = "Z požadovaných modulů balík obsahuje"
-TXT_PHP_PROFILE_MISSING = "V balíku chybí"
+TXT_PHP_PROFILE_MISSING = "Bez dostupného balíku v APT"
 TXT_PHP_INSTALL_VERIFY = "Ověření před instalací vlastního PHP"
 TXT_PHP_RELEASE_SOURCE = "Odkud získat balík PHP?"
 TXT_PHP_RELEASE_DOWNLOAD = "Stáhnout PHP {version} z GitHubu (doporučeno)"
@@ -213,9 +213,9 @@ TXT_PHP_LOCAL_ARCHIVE = "Vybrat vlastní kopii stejného balíku na serveru"
 TXT_PHP_RELEASE_DOWNLOADING = "Stahuji PHP {version} z GitHubu a ověřuji SHA-256…"
 TXT_PHP_RELEASE_FALLBACK = "Stažení PHP {version} selhalo. Vybrat kopii stejného balíku na serveru?"
 TXT_PHP_RELEASE_PROFILE = "Které moduly potřebujete pro PHP {version}?"
-TXT_PHP_RELEASE_DEFAULT_PROFILE = "Použít výchozí moduly PHP bez kontroly šablony"
-TXT_PHP_RELEASE_TEMPLATE_CHECK = "Šablona ověří požadované moduly. Obsah balíku nezmění."
-TXT_PHP_RELEASE_PROFILE_UNAVAILABLE = "V této verzi PHP chybí některé moduly požadované šablonou."
+TXT_PHP_RELEASE_DEFAULT_PROFILE = "Použít jen výchozí moduly z archivu PHP"
+TXT_PHP_RELEASE_TEMPLATE_CHECK = "Šablona doplní dostupné moduly z APT jen do vlastního PHP."
+TXT_PHP_RELEASE_PROFILE_UNAVAILABLE = "Pro tuto šablonu chybí zdroj některých modulů. Instalace se nespustila."
 TXT_PHP_ISP_PANEL_APPLY = "Tyto hodnoty vyplňte v panelu ISPConfig. Remote API registrace PHP pouze čte."
 TXT_PHP_ISP_ALL_CLIENTS = "Všichni klienti (0)"
 TXT_PHP_ISP_NOT_APPLICABLE = "N/A nebo neověřeno"
@@ -232,12 +232,12 @@ TXT_PHP_PROFILE_ERROR = "PHP profil nelze použít. Zkontrolujte formát a zvole
 TXT_PHP_TEMPLATE_PUBLISH = "Publikovat výběr jako šablonu v Hubu"
 TXT_PHP_TEMPLATE_SYNC = "Synchronizovat šablony s Hubem"
 TXT_PHP_TEMPLATE_EMPTY = "Místní mezipaměť nemá šablony. Nejdřív je synchronizujte s Hubem."
-TXT_PHP_TEMPLATE_DRAFT = "Rozšíření ze šablony {name} přidána do návrhu."
+TXT_PHP_TEMPLATE_DRAFT = "Moduly ze šablony {name} přidány do návrhu."
 TXT_PHP_TEMPLATE_NAME = "Název šablony"
 TXT_PHP_TEMPLATE_CONFIRM = "Uložit šablonu {name} do sdíleného katalogu Hubu v revizi {revision}?"
 TXT_PHP_TEMPLATE_PUBLISHED = "Šablona {name} byla zveřejněna v revizi katalogu {revision}."
-TXT_PHP_TEMPLATE_SYNCED = "Šablony rozšíření PHP jsou synchronizované."
-TXT_PHP_TEMPLATES = "Šablony rozšíření PHP"
+TXT_PHP_TEMPLATE_SYNCED = "Šablony modulů PHP jsou synchronizované."
+TXT_PHP_TEMPLATES = "Správa modulů PHP – šablony"
 TXT_PHP_TEMPLATE_REVISION = "Revize katalogu"
 TXT_PHP_TEMPLATE_CREATE = "Vytvořit šablonu"
 TXT_PHP_TEMPLATE_RENAME = "Přejmenovat existující šablonu"
@@ -251,8 +251,8 @@ TXT_PHP_TEMPLATE_ADD = "Přidat do návrhu  {names}"
 TXT_PHP_TEMPLATE_KEEP = "Už ve výběru  {names}"
 TXT_PHP_TEMPLATE_UNAVAILABLE = "Pro tuto instalaci PHP nepoužitelné"
 TXT_PHP_TEMPLATE_NO_REPO = "v aktuální mezipaměti repozitáře chybí kandidát"
-TXT_PHP_TEMPLATE_NO_BUILD = "tento balík PHP modul neobsahuje"
-TXT_PHP_TEMPLATE_ACCEPT = "Zachovat současný výběr a přidat uvedená rozšíření?"
+TXT_PHP_TEMPLATE_NO_BUILD = "vyžaduje doplnění mimo základní archiv"
+TXT_PHP_TEMPLATE_ACCEPT = "Zachovat současný výběr a přidat uvedené moduly PHP?"
 TXT_PHP_NONE = "žádné"
 TXT_PHP_BUILD_DRAFT = "Naplánovat sestavení PHP ze zdrojů (bez instalace)"
 TXT_PHP_INSTALL_82 = "Přidat vlastní PHP 8.2"
@@ -271,19 +271,32 @@ TXT_PHP_INSTALL_CONFIRM = "Nainstalovat PHP {version} vedle stávajících verz�
 TXT_PHP_INSTALL_PROGRESS = "Instaluji ověřené PHP CLI a FPM…"
 TXT_PHP_INSTALL_OK = "Vlastní PHP {version} je nainstalované a jeho FPM socket je připravený."
 TXT_PHP_INSTALL_ERROR = "Instalace vlastního PHP selhala."
+TXT_PHP_APT_MODULE_ERROR = "APT změnil balíky. Načtení těchto modulů se nepodařilo ověřit. Následuje cesta k původnímu seznamu balíků."
+TXT_PHP_MODULE_RESOLVE = "Ověřuji moduly a jejich závislosti v místním seznamu APT…"
+TXT_PHP_MODULE_EXTRA = "Doplnit z APT"
+TXT_PHP_MODULE_REQUIRED = "Další související moduly"
+TXT_PHP_MODULE_LIBS = "Ověřit knihovny a PHP API"
+TXT_PHP_MODULE_SCOPE = "Moduly se uloží jen k této řadě PHP. Systémové balíky se nezmění."
+TXT_PHP_MODULE_CONFIRM = "Stáhnout moduly a vyzkoušet je v CLI i FPM před instalací?"
+TXT_PHP_MODULE_FETCH = "Stahuji přesné verze modulů z APT bez instalace balíků…"
+TXT_PHP_MODULE_TESTED = "Moduly ověřené v CLI i FPM"
 TXT_PHP_INSTALL_ERRORS = {
+    "module_index": "Seznam balíků APT nelze ověřit.",
+    "module_download": "Stažení modulů selhalo. Zkontrolujte dostupnost zdroje a aktuálnost seznamů APT.",
+    "module_changed": "Změnil se plán, obsah nebo kontrolní součet modulu. Opakujte kontrolu.",
+    "module_load": "Nepodařilo se načíst a ověřit moduly PHP.",
     "root_required": "Instalace vlastního PHP vyžaduje oprávnění root.",
     "systemd_required": "Spravovaná služba PHP-FPM vyžaduje systemd.",
     "platform": "Pro vybranou řadu PHP a tuto verzi systému nebo architekturu není dostupný ověřený balík.",
-    "occupied": "Cesta, příjemka, služba nebo runtime vlastního PHP 8.2 už existuje. Ověřenou instalaci najdete pod m8.2.",
+    "occupied": "Cesta, příjemka, služba nebo runtime této řady PHP už existuje. Zkontrolujte přehled instalací.",
     "unsafe_directory": "Instalační adresář nebo jeho nadřazený adresář není chráněný a vlastněný rootem.",
     "artifact_file": "Zadejte absolutní cestu k čitelnému lokálnímu archivu.",
     "artifact_digest": "Archiv neodpovídá ověřenému SHA-256 a velikosti pro tuto platformu.",
-    "artifact_layout": "Archiv nemá očekávanou strukturu PHP 8.2 CLI/FPM.",
+    "artifact_layout": "Archiv nemá očekávanou strukturu PHP CLI/FPM.",
     "plan_changed": "Instalační plán se změnil. Otevřete volbu znovu a zkontrolujte jej.",
     "runtime_libraries": "Doplňte balíky s těmito běhovými knihovnami PHP a zkuste znovu.",
     "runtime_abi": "Běhové prostředí artefaktu není kompatibilní s nainstalovanými knihovnami.",
-    "cli_check": "Ověření CLI selhalo. Zkontrolujte běhové knihovny a rozšíření buildu.",
+    "cli_check": "Ověření CLI selhalo. Zkontrolujte běhové knihovny a moduly PHP.",
     "fpm_check": "PHP-FPM nedokázalo ověřit konfiguraci a běhové prostředí kandidáta.",
     "service_start": "Novou jednotku PHP-FPM se nepodařilo ověřit a spustit.",
     "socket_check": "Nový FPM socket nepřijal spojení.",
@@ -293,7 +306,7 @@ TXT_PHP_INSTALL_ERRORS = {
 }
 TXT_PHP_BUILD_PROFILE = "Plán sestavení PHP {version} pro CLI a FPM"
 TXT_PHP_BUILD_DEPS = "Balíky potřebné pro kompilaci"
-TXT_PHP_BUILD_SELECTED = "Rozšíření požadovaná v návrhu"
+TXT_PHP_BUILD_SELECTED = "Moduly PHP požadované v návrhu"
 TXT_PHP_BUILD_INCLUDED = "Moduly ve vydaném balíku PHP"
 TXT_PHP_BUILD_TARGETS = "Cíle sestavení"
 TXT_PHP_BUILD_ARTIFACT = "Tento návrh PHP nezkompiluje. Pro instalaci vyberte Přidat vlastní PHP."
@@ -306,7 +319,7 @@ TXT_PHP_ISPCONFIG_DISABLED = "Registrováno, vypnuto"
 TXT_PHP_DIAGNOSTICS = "Diagnostika a export"
 TXT_PHP_USAGE = "Přehled a použití"
 TXT_PHP_SAPIS = "Režimy PHP"
-TXT_PHP_EDIT_PACKAGES = "Správa balíků a rozšíření"
+TXT_PHP_EDIT_PACKAGES = "Správa modulů PHP (APT)"
 TXT_PHP_UPDATES = "Aktualizace"
 TXT_PHP_CHECK_THIS = "Zkontrolovat aktualizace této řady"
 TXT_PHP_SWITCH_AVAILABLE = "Jiný build"
@@ -316,7 +329,7 @@ TXT_PHP_SWITCH_ROLLBACK = "Vrátit uloženou předchozí verzi PHP"
 TXT_PHP_SWITCH_WEB = "Kontrolní web a cesta"
 TXT_PHP_SWITCH_WEB_NOTE = "Volitelná kontrola HTTP na tomto serveru, např. web.test/health.php.\nPoužijte PHP sondu podle návodu. Enter provede kontrolu CLI, FPM a socketů bez HTTP."
 TXT_PHP_SWITCH_REVIEW = "Ověřuji build, konfiguraci, weby a zkušební FPM…"
-TXT_PHP_SWITCH_CHECKED = "Knihovny, rozšíření, konfigurace a zkušební FPM ověřeny"
+TXT_PHP_SWITCH_CHECKED = "Knihovny, moduly PHP, konfigurace a zkušební FPM ověřeny"
 TXT_PHP_SWITCH_SCOPE = "Přepnu build a restartuji FPM. Weby mohou mít krátký výpadek.\nKonfigurace a pooly zůstanou zachované. Při chybě obnovím původní build."
 TXT_PHP_SWITCH_CONFIRM = "Přepnout na uvedený build a restartovat FPM?"
 TXT_PHP_SWITCH_PROGRESS = "Opakuji kontroly, přepínám PHP a ověřuji službu…"
@@ -392,7 +405,7 @@ TXT_PHP_APT_ERRORS = {
     "apt_package_operation": "Kontrola balíků nebo operace dpkg selhala.",
     "apt_repack": "Chybí ověřený nástroj dpkg-repack.",
     "apt_package_set": "Stav balíků či závislostí neodpovídá plánu nebo změna balíků PHP 8.2 není dokončená.",
-    "apt_modules": "Nepodařilo se zachovat rozšíření",
+    "apt_modules": "Nepodařilo se zachovat moduly PHP",
     "apt_runtime": "Nelze ověřit shodu CLI a FPM.",
     "apt_config": "Konfiguraci nelze bezpečně převzít.",
     "apt_override": "Služba má cizí úpravu nebo čeká na opětovné načtení.",

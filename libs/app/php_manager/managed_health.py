@@ -15,6 +15,7 @@ import time
 from libs.JBLibs.systemdService import c_service
 
 from .fpm_service import validate_fpm_config
+from .managed_modules import verify_modules
 from .managed_install import (
     ManagedInstallError, RuntimeProfile, _check_cli, _MASKED_RUNTIME_ENV,
 )
@@ -110,6 +111,7 @@ def check_candidate(plan: RuntimeProfile, runtime: Path) -> None:
             if not re.search(rb"(?im)^\s*zend_extension\s*=[^\n;]*opcache", raw):
                 raw += b'\nzend_extension="' + os.fsencode(runtime / opcache) + b'"\n'
         ini.write_bytes(raw)
+        verify_modules(plan, runtime, config, ini)
         _check_cli(plan, runtime, ini)
         if not validate_fpm_config(binary, config / "php-fpm.conf", ini):
             raise ManagedInstallError("fpm_check")
@@ -159,6 +161,7 @@ def check_running(plan: RuntimeProfile, service: c_service, enabled: bool,
             or service.enabled(status) != enabled
             or not (build.prefix / "sbin/php-fpm").samefile(f"/proc/{status.MainPID}/exe")):
         raise ManagedInstallError("service_start")
+    verify_modules(plan, build.prefix, build.prefix / "etc", build.prefix / "etc/php.ini")
     _check_cli(plan, build.prefix)
     _check_fpm_version(plan, build.prefix / "sbin/php-fpm")
     for path in sockets:

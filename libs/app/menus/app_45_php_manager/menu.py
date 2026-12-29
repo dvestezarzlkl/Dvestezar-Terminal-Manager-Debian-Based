@@ -8,9 +8,10 @@ import subprocess
 import tarfile
 import tempfile
 from contextlib import ExitStack, contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
+from textwrap import wrap
 from collections.abc import Callable, Iterable
 from typing import Any, Iterator, Optional
 
@@ -31,7 +32,7 @@ from libs.app.php_manager.apt_transition import (
     CLI, FPM, UNIT, Transfer, apply_transfer, review_transfer, transition_plan, transition_present,
 )
 from libs.app.php_manager.apt_review import (
-    AptSeries, AptTransaction, apply_reviewed_transaction, cached_upgrade_pins,
+    AptModuleError, AptSeries, AptTransaction, apply_reviewed_transaction, cached_upgrade_pins,
     read_apt_series, read_apt_series_batch, review_module_changes, review_upgrade,
 )
 from libs.app.php_manager.catalog import collect_observed_versions, detect_platform
@@ -61,6 +62,7 @@ from libs.app.php_manager.ispconfig_form import RegistrationForm, registration_f
 from libs.app.php_manager.ispconfig_inventory import ISPConfigInventory, read_ispconfig_inventory
 from libs.app.php_manager.ispconfig_api import ISPConfigApiError, review_api
 from libs.app.php_manager.ini_editor import observed_ini, verify_loaded_ini
+from libs.app.php_manager.module_packages import ModulePlan, download_modules, resolve_modules
 from libs.app.php_manager.planning import DependencyPlanError, build_dependency_plan
 from libs.app.php_manager.template import (
     TemplateValidationError,
@@ -173,6 +175,9 @@ def _apply_apt_plan(
             backup = apply_reviewed_transaction(transaction, rebuild)
         on_applied()
         return onSelReturn(ok=f"{TXT_PHP_APT_OK} {backup}", endMenu=True)
+    except AptModuleError as error:
+        on_applied()
+        return onSelReturn(err=f"{TXT_PHP_APT_MODULE_ERROR}  {error}", endMenu=True)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return onSelReturn(err=f"{TXT_PHP_APT_ERROR}: {error}")
 
@@ -1041,7 +1046,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.16.1"
+    _VERSION_: str = "0.17.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -1162,6 +1167,7 @@ class menu(c_menu):
                 return onSelReturn()
             plan = selected.item.data
             catalog = load_catalog()
+            selection: ModulePlan | None = None
             policy = f"{TXT_PHP_TEMPLATE_POLICY}  {TXT_PHP_TEMPLATE_DEFAULT}"
             if catalog.templates:
                 header = _deployment_header(plan, TXT_PHP_RELEASE_PROFILE.format(version=plan.build.version))
@@ -1173,19 +1179,30 @@ class menu(c_menu):
                 if profile is None or profile.item is None:
                     return onSelReturn()
                 if isinstance(profile.item.data, ExtensionTemplate):
+                    template = profile.item.data
+                    print_processing_status(TXT_PHP_MODULE_RESOLVE)
+                    with runtime_operation("php_module_plan"):
+                        selection = resolve_modules(plan, template.extensions)
                     preview = review_template_choice(
-                        profile.item.data, set(plan.profile.extensions), plan.profile.unavailable,
-                        package=f"PHP {plan.build.version} · {plan.artifact.target}",
+                        template, set(plan.profile.extensions),
+                        {name: TemplateAvailability.NO_REPOSITORY_CANDIDATE for name in selection.missing},
+                        package=f"PHP {plan.build.version} · {plan.artifact.target}", selection=selection,
                     )
                     if preview is None:
                         return onSelReturn()
-                    if preview.unavailable or preview.added:
+                    if selection.missing or preview.unavailable:
                         return onSelReturn(err=TXT_PHP_RELEASE_PROFILE_UNAVAILABLE)
-                    policy = f"{TXT_PHP_TEMPLATE_CHECKED}  {profile.item.data.name}"
-            with _managed_archive(plan, policy) as package:
+                    policy = TXT_PHP_TEMPLATE_PREVIEW.format(name=template.name)
+                    if selection.packages:
+                        policy += f" · {TXT_PHP_MODULE_EXTRA} +{len(preview.added)}"
+            with _managed_archive(plan, policy) as package, ExitStack() as stack:
                 if package is None:
                     return onSelReturn()
                 artifact = package.path
+                if selection and selection.packages:
+                    print_processing_status(TXT_PHP_MODULE_FETCH)
+                    with runtime_operation("php_module_download"):
+                        plan = replace(plan, supplements=stack.enter_context(download_modules(selection)))
                 print_processing_status(TXT_PHP_INSTALL_REVIEW)
                 with runtime_operation("php_review_managed"):
                     review_managed_artifact(plan, artifact)
@@ -1195,6 +1212,14 @@ class menu(c_menu):
                 header.append((TXT_PHP_SOURCE_DISK, str(artifact)) if package.local
                               else (TXT_PHP_SOURCE_REMOTE, plan.release_tag))
                 header.append((TXT_PHP_INSTALL_PREFIX, str(build.prefix)))
+                if selection and selection.packages:
+                    header.append(text_color(TXT_PHP_MODULE_TESTED, en_color.BRIGHT_GREEN))
+                    for line in wrap(", ".join(selection.modules), width=72):
+                        header.append(line)
+                    for row in selection.packages:
+                        if row.modules[0] in ("imagick", "xdebug"):
+                            header.append((row.name, row.version))
+                    header.append(TXT_PHP_MODULE_SCOPE)
                 header.append(("FPM", build.unit))
                 header.append(("Socket", str(build.socket)))
                 printBlock(header, c_menu_block_items([

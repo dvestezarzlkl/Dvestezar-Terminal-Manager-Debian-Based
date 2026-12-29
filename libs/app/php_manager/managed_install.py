@@ -1,7 +1,7 @@
 """Install a parallel managed PHP CLI/FPM pair from an exact CI artifact."""
 
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -13,7 +13,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
-from typing import BinaryIO, Iterator, Protocol
+from typing import TYPE_CHECKING, BinaryIO, Iterator, Protocol
 import zipfile
 
 from libs.JBLibs.helper import haveSystemd
@@ -28,6 +28,10 @@ from .catalog import PlatformMismatchError, detect_platform
 from .fpm_service import _execution_config, validate_fpm_config
 from .managed_inventory import ManagedPhp, _digest, _protected, managed_php, read_managed_builds
 from .source_builds import SourceBuildProfile, source_build_profiles
+
+
+if TYPE_CHECKING:
+    from .module_packages import ModuleBundle
 
 
 # The migrated APT 8.2 workflow retains its established module ABI.
@@ -119,6 +123,11 @@ class ManagedInstallPlan:
     workflow_run: int
     source_commit: str
     release_tag: str
+    supplements: "ModuleBundle | None" = None
+
+    @property
+    def base(self) -> "ManagedInstallPlan":
+        return replace(self, supplements=None)
 
 
 def _check_destination(build: ManagedPhp) -> None:
@@ -266,7 +275,7 @@ def _unpack_php(archive: BinaryIO, destination: Path, build_prefix: PurePosixPat
                 raise ManagedInstallError("artifact_layout")
 
 
-def _write_php_configuration(plan: ManagedInstallPlan) -> None:
+def _write_php_configuration(plan: ManagedInstallPlan, extra_ini: bytes = b"") -> None:
     build = plan.build
     ini = build.prefix / "etc/php.ini"
     php_ini = ini.read_bytes()
@@ -286,17 +295,18 @@ def _write_php_configuration(plan: ManagedInstallPlan) -> None:
         "pm = ondemand\npm.max_children = 4\n"
     )
     for path, data in (
-        (ini, php_ini),
+        (ini, php_ini + extra_ini),
         (build.prefix / "etc/php-fpm.conf", fpm_conf.encode("ascii")),
         (build.prefix / "etc/php-fpm.d/www.conf", pool.encode("ascii")),
     ):
         ensure_managed_file(path, data, mode=0o644, uid=0, gid=0)
 
 
-def _check_runtime_libraries(prefix: Path, opcache: Path | None = _OPCACHE) -> None:
+def _check_runtime_libraries(prefix: Path, opcache: Path | None = _OPCACHE, *,
+                             modules: tuple[str, ...] = ()) -> None:
     # Only inspect staged binaries after verifying the exact upstream archive.
     missing: set[str] = set()
-    paths = (Path("bin/php"), Path("sbin/php-fpm"))
+    paths = tuple(Path(f"{name}.so") for name in modules) if modules else (Path("bin/php"), Path("sbin/php-fpm"))
     for relative in paths if opcache is None else (*paths, opcache):
         binary = prefix / relative
         if not binary.is_file():
@@ -314,14 +324,23 @@ def _check_runtime_libraries(prefix: Path, opcache: Path | None = _OPCACHE) -> N
         raise ManagedInstallError("runtime_libraries", ", ".join(sorted(missing)))
 
 
-def _check_cli(plan: RuntimeProfile, prefix: Path, ini: Path | None = None) -> None:
+def _required_modules(plan: RuntimeProfile, *, configured: bool = True) -> tuple[str, ...]:
+    return module_names(plan.profile.extensions, configured=configured or plan.build.opcache_module is None)
+
+
+def module_names(extensions: tuple[str, ...], *, configured: bool = True) -> tuple[str, ...]:
     # mysql's display entry represents the compiled mysqlnd/mysqli/PDO feature set.
     modules = {
         "mysql": ("mysqli", "pdo_mysql", "mysqlnd"),
-        "opcache": ("Zend OPcache",) if ini is not None or plan.build.opcache_module is None else (),
+        "opcache": ("Zend OPcache",) if configured else (),
+        "pgsql": ("pgsql", "pdo_pgsql"),
         "xml": ("dom", "xml", "xmlreader", "xmlwriter"),
     }
-    expected = tuple(module for name in plan.profile.extensions for module in modules.get(name, (name,)))
+    return tuple(module for name in extensions for module in modules.get(name, (name,)))
+
+
+def _check_cli(plan: RuntimeProfile, prefix: Path, ini: Path | None = None) -> None:
+    expected = _required_modules(plan, configured=ini is not None)
     probe = (
         'if (PHP_SAPI !== "cli" || PHP_VERSION !== $argv[1] || phpversion("apcu") !== $argv[2]) exit(1);'
         'foreach (array_slice($argv, 3) as $module) if (!extension_loaded($module)) exit(2);'
@@ -408,8 +427,11 @@ def _staged_php(plan: ManagedInstallPlan, path: Path) -> Iterator[Path]:
 
 def review_managed_artifact(plan: ManagedInstallPlan, path: Path) -> None:
     """Check the target runtime before prompting, leaving no installed files."""
+    from .managed_modules import stage_modules
+
     with _staged_php(plan, path) as candidate:
         _check_cli(plan, candidate)
+        stage_modules(plan, candidate)
 
 
 @contextmanager
@@ -430,16 +452,19 @@ def managed_slot_lock(build: ManagedPhp) -> Iterator[None]:
 
 def install_managed_php(plan: ManagedInstallPlan, path: Path) -> ManagedPhp:
     """Revalidate the plan and archive, then install and verify an independent runtime."""
-    if plan_managed_php(plan.build.series) != plan:
+    from .managed_modules import stage_modules, verify_modules
+
+    if plan_managed_php(plan.build.series) != plan.base:
         raise ManagedInstallError("plan_changed")
     build = plan.build
     for directory in (build.prefix.parent, build.receipt.parent):
         if not os.path.lexists(directory):
             ensure_managed_directory(directory, mode=0o755, uid=0, gid=0)
     with managed_slot_lock(build), _staged_php(plan, path) as candidate:
-        if plan_managed_php(build.series) != plan:
+        if plan_managed_php(build.series) != plan.base:
             raise ManagedInstallError("plan_changed")
         _check_cli(plan, candidate)
+        extra_ini = stage_modules(plan, candidate)
         touch_runtime_operation()
         unit_before = snapshot_managed_path(build.unit_file)
         receipt_before = snapshot_managed_path(build.receipt)
@@ -452,8 +477,10 @@ def install_managed_php(plan: ManagedInstallPlan, path: Path) -> ManagedPhp:
         receipt_written = False
         try:
             candidate.replace(build.prefix)
-            _write_php_configuration(plan)
+            _write_php_configuration(plan, extra_ini)
             ini = build.prefix / "etc/php.ini"
+            if plan.supplements and verify_modules(plan, build.prefix, ini.parent, ini) != plan.supplements.plan.modules:
+                raise ManagedInstallError("module_changed")
             _check_cli(plan, build.prefix, ini)
             if not validate_fpm_config(build.prefix / "sbin/php-fpm", build.prefix / "etc/php-fpm.conf", ini):
                 raise ManagedInstallError("fpm_check")

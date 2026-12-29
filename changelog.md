@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.20-rc.7
+
+- PHP Manager 0.17.0 umí při přidání vlastního PHP doplnit z šablony moduly dostupné pro stejné PHP API v APT. Ověří původní archiv, kontrolní součty doplňků, knihovny a načtení v CLI i FPM včetně funkčního testu Imagicku a Xdebugu. Systémové PHP se nemění. Ověření se opakuje před aktualizací i návratem (#3554, #3556).
+- Volba t otevírá správu šablon modulů PHP. Samostatná instalace přes APT ověřuje nově přidané moduly v instalovaných CLI, FPM a CGI (#3554).
+
 ## v2.26.20-rc.6
 
 - OpenVPN Manager 0.4.0 přidává odvolání a odebrání podle přesně opsaného CN, ověření CRL a cílené odpojení přes místní management. Zachovává historii CA a rezervaci IP. Při přidání ukazuje dosavadní volby a zvýrazní první volnou IP i výchozí platnost (#3853).

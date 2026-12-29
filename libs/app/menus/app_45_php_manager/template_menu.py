@@ -1,6 +1,7 @@
 """PHP template catalog and a shared review before adding to a draft."""
 
 from collections.abc import Mapping, Set
+from textwrap import wrap
 
 from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, onSelReturn
 from libs.JBLibs.helper import loadLng
@@ -11,6 +12,7 @@ from libs.app.php_manager.extension_templates import (
     EXTENSIONS, ExtensionCatalog, ExtensionTemplate, TemplateAvailability,
     TemplatePreview, load_catalog, preview_template,
 )
+from libs.app.php_manager.module_packages import ModulePlan
 from libs.app.runtime_lock import runtime_operation
 from .lng.default import *
 
@@ -29,7 +31,7 @@ def choose_template(catalog: ExtensionCatalog, prompt: str) -> ExtensionTemplate
 
 def review_template_choice(
     template: ExtensionTemplate, selected: Set[str],
-    unavailable: Mapping[str, TemplateAvailability], *, package: str = "",
+    unavailable: Mapping[str, TemplateAvailability], *, package: str = "", selection: ModulePlan | None = None,
 ) -> TemplatePreview | None:
     """Display the effect and return it only when the operator accepts."""
     preview = preview_template(template, selected, unavailable)
@@ -39,17 +41,33 @@ def review_template_choice(
     }
     blocked = [f"  {name} ({reasons[reason]})" for name, reason in preview.unavailable]
     if package:
-        missing = [*blocked, *preview.added]
+        missing = [*blocked]
+        if selection is None:
+            missing.extend(preview.added)
+        else:
+            missing.extend(f"  {name} ({TXT_PHP_TEMPLATE_NO_REPO})"
+                           for name in selection.missing if name not in template.extensions)
         summary = "\n".join((
             text_color(package, en_color.BRIGHT_CYAN),
             TXT_PHP_TEMPLATE_PREVIEW.format(name=template.name),
             f"{TXT_PHP_PROFILE_PRESENT}  {', '.join(preview.selected) or TXT_PHP_NONE}",
         ))
+        if selection and selection.packages:
+            extra = sorted(set(selection.modules) - set(template.extensions))
+            libraries = sorted({dep for row in selection.packages for dep in row.dependencies})
+            summary += "\n" + text_color(TXT_PHP_MODULE_EXTRA, en_color.BRIGHT_YELLOW)
+            summary += "\n" + "\n".join(wrap(", ".join(name for name in preview.added if name in selection.modules), 76))
+            if extra:
+                summary += f"\n{TXT_PHP_MODULE_REQUIRED}  {', '.join(extra)}"
+            if libraries:
+                summary += "\n" + "\n".join(wrap(f"{TXT_PHP_MODULE_LIBS}  {', '.join(libraries)}", 76))
+            summary += "\n" + TXT_PHP_MODULE_SCOPE
         if missing:
             print(summary, text_color(TXT_PHP_PROFILE_MISSING, en_color.BRIGHT_RED), *missing, sep="\n")
             anyKey()
             return preview
-        return preview if confirm(f"{summary}\n\n{TXT_PHP_PROFILE_MATCH}", make_cls=True) else None
+        question = TXT_PHP_MODULE_CONFIRM if preview.added else TXT_PHP_PROFILE_MATCH
+        return preview if confirm(f"{summary}\n\n{question}", make_cls=True) else None
     lines = (
         TXT_PHP_TEMPLATE_PREVIEW.format(name=template.name),
         TXT_PHP_TEMPLATE_ADD.format(names=", ".join(preview.added) or TXT_PHP_NONE),

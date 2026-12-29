@@ -12,6 +12,7 @@ from libs.JBLibs.managed_fs import snapshot_managed_path
 
 from .discovery import _installed_dpkg_package
 from .managed_health import smoke_pool
+from .module_probe import _modules, _php
 from .managed_install import (
     ManagedArtifact, ManagedInstallError, ManagedInstallPlan, _MASKED_RUNTIME_ENV,
     _OPCACHE, target_php82,
@@ -77,29 +78,6 @@ class Runtime:
                    for name in sorted(set(getattr(source, sapi)) - set(getattr(self, sapi)))]
         if missing:
             raise ManagedInstallError("apt_modules", ", ".join(missing))
-
-
-def _php(binary: Path, *args: str) -> str:
-    completed = subprocess.run(
-        [str(binary), *args], env=_MASKED_RUNTIME_ENV, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=15,
-    )
-    output = completed.stdout.decode("utf-8", errors="replace")
-    if (completed.returncode or completed.stderr
-            or re.search(r"(?im)^(?:PHP )?(?:warning|fatal error|notice|parse error):", output)):
-        raise ManagedInstallError("apt_runtime", binary.name)
-    return output
-
-
-def _modules(binary: Path, args: tuple[str, ...]) -> tuple[str, ...]:
-    text = _php(binary, *args, "-m")
-    first, separator, _ = text.partition("[Zend Modules]")
-    if not separator or not first.startswith("[PHP Modules]"):
-        raise ManagedInstallError("apt_runtime", binary.name)
-    names = tuple(sorted(line.strip().lower() for line in first.splitlines()[1:] if line.strip()))
-    if "core" not in names or len(set(names)) != len(names):
-        raise ManagedInstallError("apt_runtime", binary.name)
-    return names
 
 
 def inspect_runtime(
