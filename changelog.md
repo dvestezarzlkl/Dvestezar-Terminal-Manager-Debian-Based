@@ -2,6 +2,8 @@
 
 ## v2.26.20-rc.9
 
+- Sestavení přidaných modulů používá jeden postup pro všechny cíle. Přesná verze PHP určuje ABI, načtení OPcache, původ IMAP a ověřené verze zdrojů. PHP 8.6 používá testovací Xdebug a igbinary. CI kontroluje skutečné verze načtených modulů (#3554).
+
 - Sestavení CLI a FPM pro Ubuntu 22.04 bere všechny podporované řady ze společného katalogu vydaných sestav (#3554, #3556).
 
 ## v2.26.20-rc.8

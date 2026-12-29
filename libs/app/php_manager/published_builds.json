@@ -55,6 +55,18 @@
           "cli_sha256": "7dd8a6f4b97734cf1d4f6a2e7786fbe309b047a984e7336254d6924b8fe2800a"
         },
         {
+          "ubuntu": "22.04",
+          "artifact_id": 18134946704,
+          "size": 40437456,
+          "sha256": "315513a8b003226fe264d0fc9eded88141789475af1d45209dd8ad5cf2b58990",
+          "zip_size": 40129840,
+          "zip_sha256": "f8f967ff29a7984d24aeb56ef9eb95111be4fb45c375a4c7833f6d85e616f736",
+          "cli_sha256": "3ecba4d438ae22e5540c49ae33e4be68d9b900134345d7e7c116360764ed7674",
+          "release_tag": "sys-apps-v2.26.20-rc.9",
+          "workflow_run": 52497629835,
+          "source_commit": "117cc55264a16c86fcfbb4ae29ecd738cb1a9cfa"
+        },
+        {
           "ubuntu": "24.04",
           "artifact_id": 17989595885,
           "size": 40337813,
@@ -79,6 +91,18 @@
           "zip_size": 54978506,
           "zip_sha256": "fe18a54318f9163d62d5787542492900f9e87d534bd050ff04446403f317ec51",
           "cli_sha256": "4ac8c61327a5e2fbba56fcedb687e664b1fca82d30360f063bb37b27f031c0bd"
+        },
+        {
+          "ubuntu": "22.04",
+          "artifact_id": 18134437827,
+          "size": 47764731,
+          "sha256": "05367bd7841bee3592055bd84eb8c54b654b1e11e63d3a93a5e7ced9a5382166",
+          "zip_size": 47358735,
+          "zip_sha256": "7cc2dc9cb3d0d272afeca8a8f88ec5ad058e5ea37e2105715ed475fcf387f961",
+          "cli_sha256": "4f53361eb76f4d3438ece3857e7e704076d0ebffc7ed47de1bcbb942378c610d",
+          "release_tag": "sys-apps-v2.26.20-rc.9",
+          "workflow_run": 52497629835,
+          "source_commit": "117cc55264a16c86fcfbb4ae29ecd738cb1a9cfa"
         },
         {
           "ubuntu": "24.04",
@@ -107,6 +131,18 @@
           "cli_sha256": "a2cecb026be1ef1d7a00c8d24eb9f6c2f1e7cb62b7d6ba6b953b7c086a45faaa"
         },
         {
+          "ubuntu": "22.04",
+          "artifact_id": 18133914703,
+          "size": 50996850,
+          "sha256": "401f310f0e332f8512475ddb2b667c305d2fabf01d0fe8fd6fe26f38d468e913",
+          "zip_size": 50546727,
+          "zip_sha256": "77739ef3d5d71d49d8f1cfd7db0e374f8c9f2f5cb5b0d54d3ef675b6cbfff4d2",
+          "cli_sha256": "d00bc910b8ea72ca36100898291cea90e23bd633fca5b5dcda12c30eb20a9e4e",
+          "release_tag": "sys-apps-v2.26.20-rc.9",
+          "workflow_run": 52497629835,
+          "source_commit": "117cc55264a16c86fcfbb4ae29ecd738cb1a9cfa"
+        },
+        {
           "ubuntu": "24.04",
           "artifact_id": 17989426215,
           "size": 50985929,
@@ -131,6 +167,18 @@
           "zip_size": 60012787,
           "zip_sha256": "9ca833281a93b0f129773ca2338f3f9294b4742e039c7d362aef53add6c021e6",
           "cli_sha256": "c6f68fca0b4dad797f7051c8744ee48fed20ef8ed840a59180d7c05fb34440c6"
+        },
+        {
+          "ubuntu": "22.04",
+          "artifact_id": 18135645201,
+          "size": 53239990,
+          "sha256": "caddad7b8774a2aed634fe7974c8122204436346d9718ce0547dbfd44756333d",
+          "zip_size": 52808540,
+          "zip_sha256": "3b1525cb87e3024f5306e4afef1cf492c9900f2a681c5648bf96d3b756d453c6",
+          "cli_sha256": "2e70d05b1006a1140dbda57a517f4602bf89c12ec9ae1e5e97a5610df7181234",
+          "release_tag": "sys-apps-v2.26.20-rc.9",
+          "workflow_run": 52497629835,
+          "source_commit": "117cc55264a16c86fcfbb4ae29ecd738cb1a9cfa"
         },
         {
           "ubuntu": "24.04",

@@ -15,6 +15,7 @@ from .apt_review import _repository_candidates, _run
 from .extension_templates import EXTENSIONS
 from .managed_install import ManagedInstallError, ManagedInstallPlan, _check_provenance, _MASKED_RUNTIME_ENV
 from .managed_download import download_verified_asset
+from .module_sources import module_sources
 from .source_builds import module_release
 from .managed_inventory import _digest, _protected
 
@@ -103,8 +104,7 @@ def _source_kit(plan: ManagedInstallPlan) -> SourceKit | None:
 
 
 def _source_plan(kit: SourceKit, requested: tuple[str, ...], extra: list[str]) -> ModulePlan:
-    versions = {row[0]: row[1] for row in (line.split("\t") for line in
-                Path(__file__).with_name("module_sources.tsv").read_text(encoding="ascii").splitlines())}
+    versions = {row.name: row.version for row in module_sources(kit.version)}
     packages: list[ModulePackage] = []
     missing: list[str] = []
     for name in extra:

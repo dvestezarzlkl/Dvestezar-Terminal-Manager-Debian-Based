@@ -2,8 +2,8 @@
 # Build shared modules from upstream sources for a specific verified managed CLI/FPM pair.
 set -euo pipefail
 umask 077
-if [[ $EUID == 0 || $# != 2 || ! -d "$1" || ! -f "$2" ]]; then
-    echo "Usage (unprivileged): bash build_modules.sh OUTPUT_DIRECTORY VERIFIED_PHP_TAR_GZ" >&2
+if [[ $EUID == 0 || $# != 3 || ! -d "$1" || ! -f "$2" ]]; then
+    echo "Usage (unprivileged): bash build_modules.sh OUTPUT_DIRECTORY VERIFIED_PHP_TAR_GZ PHP_VERSION" >&2
     exit 2
 fi
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,17 +11,19 @@ dest="$(realpath "$1")"
 archive="$(realpath "$2")"
 work="$(mktemp -d "$dest/php-modules.XXXXXXXX")"
 cd "$work"
-read -r version php_hash _ < <(awk -F '\t' '$1 ~ /^8[.]2[.]/ {print $1, $2; exit}' "$project/build_profiles.tsv")
-[[ $version =~ ^8\.2\.[0-9]+$ && $php_hash =~ ^[0-9a-f]{64}$ ]]
+version="$3"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+read -r php_hash prefix opcache < <(awk -F '\t' -v v="$version" '$1==v {print $2,$6,$7}' "$project/build_profiles.tsv")
+[[ $php_hash =~ ^[0-9a-f]{64}$ && $prefix =~ ^php-[0-9.]+$ ]]
 ubuntu="$(. /etc/os-release && printf '%s' "$VERSION_ID")"
 [[ "$(uname -m)" == x86_64 && "$ubuntu" =~ ^(20|22|24)\.04$ ]]
 tar -xzf "$archive" --no-same-owner
-runtime="$work/opt/phpsys/$(awk -F '\t' -v v="$version" '$1==v { print $6 }' "$project/build_profiles.tsv")"
+runtime="$work/opt/phpsys/$prefix"
 php="$runtime/bin/php"
 [[ "$("$php" -n -r 'echo PHP_VERSION;')" == "$version" ]]
-api="$("$runtime/bin/php-config" --extension-dir)"
-api="${api##*-}"
-[[ "$api" = 20220829 ]]
+api="$("$php" -n -i | awk '$1=="PHP" && $2=="API" && $3=="=>" {print $4}')"
+[[ "$api" =~ ^[0-9]{8}$ ]]
+[[ "$("$runtime/bin/php-config" --extension-dir)" == */no-debug-non-zts-"$api" ]]
 # Relocate the two build tools in the disposable SDK, leaving the published runtime intact.
 for tool in phpize php-config; do
     sed -i "s|^prefix=.*|prefix='$runtime'|" "$runtime/bin/$tool"
@@ -34,13 +36,14 @@ fetch() {
 }
 fetch "https://www.php.net/distributions/php-$version.tar.xz" php.tar.xz "$php_hash"
 tar -xf php.tar.xz --no-same-owner
-while read -r name module_version digest; do
-    [[ "$name" =~ ^[a-z]+$ && "$module_version" =~ ^[0-9A-Za-z.]+$ && "$digest" =~ ^[0-9a-f]{64}$ ]]
+python3 "$project/module_sources.py" "$version" > sources
+while read -r name module_version digest url folder; do
     package="$name-$module_version"
-    fetch "https://pecl.php.net/get/$package.tgz" "$package.tgz" "$digest"
-    tar -xzf "$package.tgz" --no-same-owner "$package"
-    mv "$package" "php-$version/ext/$name"
-done < "$project/module_sources.tsv"
+    fetch "$url" "$package.tgz" "$digest"
+    tar -xzf "$package.tgz" --no-same-owner "$folder"
+    test ! -e "php-$version/ext/$name"
+    mv "$folder" "php-$version/ext/$name"
+done < sources
 failures=()
 compile_one() (
     name="$1"
@@ -71,14 +74,24 @@ build igbinary --enable-igbinary
 build imagick --with-imagick
 build memcache --enable-memcache
 build redis --enable-redis --disable-redis-igbinary
-build xmlrpc --with-xmlrpc
+# PHP 8.6 retired the XtOffsetOf alias. XMLRPC uses it to address its zend_object.
+if ! grep -Eq 'define[[:space:]]+XtOffsetOf' "$runtime/include/php/Zend/zend_portability.h" &&
+        ! grep -RqE 'define[[:space:]]+XtOffsetOf' "$runtime/include/php"; then
+    CFLAGS="-O2 -DXtOffsetOf=offsetof" build xmlrpc --with-xmlrpc
+else
+    build xmlrpc --with-xmlrpc
+fi
 build xdebug --enable-xdebug
 if (( ${#failures[@]} )); then
     echo "Failed modules: ${failures[*]}" >&2
     exit 1
 fi
 
-args=(-n -d "zend_extension=$runtime/lib/php/extensions/no-debug-non-zts-$api/opcache.so")
+args=(-n)
+if [[ "$opcache" != - ]]; then
+    [[ "$opcache" == "lib/php/extensions/no-debug-non-zts-$api/opcache.so" ]]
+    args+=(-d "zend_extension=$runtime/$opcache")
+fi
 names=()
 for mod in modules/*.so; do
     flag=extension
@@ -90,9 +103,17 @@ test "${#names[@]}" -eq 17
 for bin in "$php" "$runtime/sbin/php-fpm"; do
     "$bin" "${args[@]}" -m > output 2> error || { cat output error; exit 1; }
     if [[ -s error ]]; then cat error; exit 1; fi
+    grep -ixq 'Zend OPcache' output
     for name in "${names[@]}"; do grep -ixq "$name" output || { cat output; exit 1; }; done
 done
 "$php" "${args[@]}" -r '
+  foreach (file("sources", FILE_IGNORE_NEW_LINES) as $line) {
+    [$name, $expected] = explode("\t", $line);
+    if (phpversion($name) !== $expected) {
+      fwrite(STDERR, "$name expected $expected got ".phpversion($name).PHP_EOL);
+      exit(1);
+    }
+  }
   $i = new Imagick(); $i->newImage(1,1,"white");
   if (!$i->getImageWidth() || !in_array("Xdebug",get_loaded_extensions(true),true)) exit(1);
   echo PHP_VERSION, " Imagick ",phpversion("imagick")," Xdebug ",phpversion("xdebug"),PHP_EOL;'

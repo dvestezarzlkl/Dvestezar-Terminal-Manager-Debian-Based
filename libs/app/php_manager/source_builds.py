@@ -57,7 +57,7 @@ class SourceBuildProfile:
 
     @property
     def targets(self) -> tuple[str, ...]:
-        versions = ("20.04", "22.04", "24.04") if self.version == "8.2.37" else ("20.04", "24.04")
+        versions = ("20.04", "22.04", "24.04")
         return tuple(f"Ubuntu {version} x86_64" for version in versions)
 
     @property
