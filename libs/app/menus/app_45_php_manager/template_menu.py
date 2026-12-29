@@ -4,7 +4,8 @@ from collections.abc import Mapping, Set
 
 from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, onSelReturn
 from libs.JBLibs.helper import loadLng
-from libs.JBLibs.input import confirm, get_input, select, select_check, select_item
+from libs.JBLibs.term import en_color, text_color
+from libs.JBLibs.input import anyKey, confirm, get_input, select, select_check, select_item
 from libs.app.hub.runtime import PhpCatalogCacheError, hub_runtime
 from libs.app.php_manager.extension_templates import (
     EXTENSIONS, ExtensionCatalog, ExtensionTemplate, TemplateAvailability,
@@ -28,7 +29,7 @@ def choose_template(catalog: ExtensionCatalog, prompt: str) -> ExtensionTemplate
 
 def review_template_choice(
     template: ExtensionTemplate, selected: Set[str],
-    unavailable: Mapping[str, TemplateAvailability],
+    unavailable: Mapping[str, TemplateAvailability], *, package: str = "",
 ) -> TemplatePreview | None:
     """Display the effect and return it only when the operator accepts."""
     preview = preview_template(template, selected, unavailable)
@@ -37,6 +38,18 @@ def review_template_choice(
         TemplateAvailability.NOT_IN_BUILD_PROFILE: TXT_PHP_TEMPLATE_NO_BUILD,
     }
     blocked = [f"  {name} ({reasons[reason]})" for name, reason in preview.unavailable]
+    if package:
+        missing = [*blocked, *preview.added]
+        summary = "\n".join((
+            text_color(package, en_color.BRIGHT_CYAN),
+            TXT_PHP_TEMPLATE_PREVIEW.format(name=template.name),
+            f"{TXT_PHP_PROFILE_PRESENT}  {', '.join(preview.selected) or TXT_PHP_NONE}",
+        ))
+        if missing:
+            print(summary, text_color(TXT_PHP_PROFILE_MISSING, en_color.BRIGHT_RED), *missing, sep="\n")
+            anyKey()
+            return preview
+        return preview if confirm(f"{summary}\n\n{TXT_PHP_PROFILE_MATCH}", make_cls=True) else None
     lines = (
         TXT_PHP_TEMPLATE_PREVIEW.format(name=template.name),
         TXT_PHP_TEMPLATE_ADD.format(names=", ".join(preview.added) or TXT_PHP_NONE),

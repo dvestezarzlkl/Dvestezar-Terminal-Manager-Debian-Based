@@ -5,6 +5,38 @@ a všech osmi podúkolů. Navazuje na [revizi 12449](https://plan.zlkl.tech/issu
 a pozdější přejímky RC.17–RC.28. Aktuální workflow řídí Redmine.
 Vývojové RC samo neznamená schválení stabilního vydání.
 
+## Jak vybrat moduly při přidání vlastního PHP
+
+V **PHP Manager → a Přidat vlastní PHP vedle stávajících** vyberte řadu.
+Pokud máte uložené šablony, průvodce zobrazí verzi a seznam modulů jejího
+připraveného balíku CLI/FPM. Pro PHP 8.2.37 profil obsahuje APCu, cURL,
+Intl, Mbstring, MySQL, OPcache, SQLite3, XML a ZIP.
+
+- **d** pokračuje s výchozími moduly uvedenými na obrazovce.
+- **Číslo šablony** zkontroluje, zda tento balík splní všechny její požadavky.
+  Uvidíte dostupné i chybějící moduly. Pokud něco chybí, instalace se zastaví.
+  Výběr šablony sám moduly nedoinstaluje a neodebere ostatní součásti balíku.
+
+## Kde vzít balík a jak ověřit výběr
+
+V kroku **Odkud získat balík PHP?** zůstává nahoře verze, platforma, seznam
+modulů a výsledek výběru šablony. Zelená zvýrazní výchozí postup. Uvedená
+verze pochází z katalogu nainstalovaných SysApps. Výběr zdroje ji nezmění.
+
+- **d** stáhne přesný balík z uvedeného vydání SysApps na GitHubu.
+  Po ukončení operace se dočasná kopie odstraní. Další spuštění ji nepoužije.
+- **f** je pro ručně uloženou kopii stejného balíku. Cestu zadávejte na
+  spravovaném serveru. Enter otevře prohlížeč souborů v `/var/tmp`.
+  Lze vybrat originální ZIP z GitHub Actions nebo odpovídající tar.gz.
+
+Obě cesty kontrolují očekávaný SHA-256. Pokud selže samotné stažení,
+průvodce nabídne přechod na soubor. Při neshodě kontrolního součtu
+se zastaví. Krok **b** v hlavním menu slouží pouze k naplánování kompilace.
+
+Průvodce před instalací znovu ukáže zdroj, moduly, cílový adresář, službu a socket
+FPM a vyžádá si potvrzení. Esc ukončí výběr. Profil každé verze je v
+[build_profiles.tsv](../libs/app/php_manager/build_profiles.tsv).
+
 ## Doložený rozsah a otevřené body
 
 | Úkol | Doložený výsledek | Co ještě uzavřít před main |

@@ -44,7 +44,7 @@ class PHPManagerMenuTests(unittest.TestCase):
         from libs.app.menus.app_45_php_manager import menu as php_menu
 
         self.assertEqual(php_menu._MENU_NAME_, "PHP Manager")
-        self.assertEqual(php_menu.menu._VERSION_, "0.16.0")
+        self.assertEqual(php_menu.menu._VERSION_, "0.16.1")
         with patch.object(php_menu, "discover_php", return_value={
             "installations": [{"version": "8.2.31", "sapi": "cli", "binary": "/usr/bin/php8.2"}],
             "services": [{"php_version": "8.2", "unit": "php8.2-fpm.service", "state": "active"}],
@@ -157,6 +157,86 @@ class PHPManagerMenuTests(unittest.TestCase):
             verify.assert_called_with(plan, Path("/var/tmp/build.zip"))
             install.assert_called_once_with(plan, Path("/var/tmp/build.zip"))
             self.assertTrue(instance._refresh_requested)
+
+    @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
+    def test_build_module_selection_displays_actual_profile_before_download(self) -> None:
+        from libs.app.menus.app_45_php_manager import menu as pm
+
+        plan = pm.compatible_managed(dict(os_id="ubuntu", version_id="24.04", arch="x86_64"), "8.2")
+        choices = [SimpleNamespace(item=SimpleNamespace(data=plan)), None]
+        catalog = SimpleNamespace(templates=(SimpleNamespace(name="demo"),))
+        with patch.object(pm, "plan_managed_php", return_value=plan), \
+                patch.object(pm, "select", side_effect=choices) as select, \
+                patch.object(pm, "load_catalog", return_value=catalog), \
+                patch.object(pm, "_managed_archive") as download:
+            pm.menu()._add_managed_php(None)
+            options = select.call_args.args[1]
+            self.assertEqual([(i.choice, i.label) for i in options],
+                             [("d", pm.text_color(pm.TXT_PHP_RELEASE_DEFAULT_PROFILE, pm.en_color.BRIGHT_GREEN)),
+                              ("1", "demo")])
+            title = select.call_args.kwargs["title"]
+            self.assertIn(plan.build.version, str(title))
+            self.assertIn(", ".join(plan.profile.extensions), str(title))
+            download.assert_not_called()
+
+    @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
+    def test_package_source_keeps_template_and_reports_actual_fallback(self) -> None:
+        from contextlib import nullcontext
+        from libs.app.menus.app_45_php_manager import menu as pm, template_menu
+
+        plan = pm.compatible_managed(dict(os_id="ubuntu", version_id="24.04", arch="x86_64"), "8.2")
+        template = pm.ExtensionTemplate("demo", ("apcu",))
+        stored = Path("/var/tmp/operator.zip")
+        picks = [SimpleNamespace(item=SimpleNamespace(data=data)) for data in (plan, template, "download")]
+        with patch.object(pm, "plan_managed_php", return_value=plan), \
+                patch.object(pm, "select", side_effect=picks) as select, \
+                patch.object(pm, "load_catalog", return_value=SimpleNamespace(templates=(template,))), \
+                patch.object(template_menu, "confirm", return_value=True) as matches, \
+                patch.object(pm, "download_managed_release", side_effect=pm.ManagedInstallError("artifact_download")), \
+                patch.object(pm, "_choose_archive", return_value=stored), \
+                patch.object(pm, "review_managed_artifact") as verify, \
+                patch.object(pm, "confirm", side_effect=[True, False]), \
+                patch.object(pm, "cls"), patch.object(pm, "printBlock") as block, \
+                patch.object(pm, "install_managed_php") as install:
+            self.assertFalse(pm.menu()._add_managed_php(None).hasError)
+            self.assertIn(pm.TXT_PHP_PROFILE_MATCH, matches.call_args.args[0])
+            self.assertNotIn(pm.TXT_PHP_TEMPLATE_ACCEPT, matches.call_args.args[0])
+            title = str(select.call_args.kwargs["title"])
+            for part in (plan.build.version, plan.artifact.target, plan.release_tag, "demo", "apcu"):
+                self.assertIn(part, title)
+            d, f = select.call_args.args[1]
+            self.assertEqual(d.label, pm.text_color(pm.TXT_PHP_RELEASE_DOWNLOAD.format(version=plan.build.version),
+                                                     pm.en_color.BRIGHT_GREEN))
+            self.assertEqual((d.choice, f.choice), ("d", "f"))
+            verify.assert_called_once_with(plan, stored)
+            final = str(block.call_args.args[0])
+            for part in (plan.build.version, "demo", pm.TXT_PHP_SOURCE_DISK, str(stored), plan.build.unit):
+                self.assertIn(part, final)
+            self.assertNotIn(pm.TXT_PHP_SOURCE_REMOTE, final)
+            install.assert_not_called()
+        with patch.object(pm, "select", return_value=picks[-1]), \
+                patch.object(pm, "download_managed_release", return_value=nullcontext(stored)) as download:
+            with pm._managed_archive(plan) as package:
+                self.assertEqual(package.source, pm.TXT_PHP_SOURCE_REMOTE)
+                download.assert_called_once_with(plan)
+
+    @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
+    def test_incomplete_managed_profile_never_offers_to_add_missing_modules(self) -> None:
+        from libs.app.menus.app_45_php_manager import menu as pm, template_menu
+
+        plan = pm.compatible_managed(dict(os_id="ubuntu", version_id="24.04", arch="x86_64"), "8.2")
+        template = pm.ExtensionTemplate("required", ("apcu", "xdebug"))
+        picks = [SimpleNamespace(item=SimpleNamespace(data=data)) for data in (plan, template)]
+        with patch.object(pm, "plan_managed_php", return_value=plan), \
+                patch.object(pm, "select", side_effect=picks), \
+                patch.object(pm, "load_catalog", return_value=SimpleNamespace(templates=(template,))), \
+                patch.object(template_menu, "anyKey"), patch.object(template_menu, "confirm") as confirm, \
+                patch("builtins.print") as show, patch.object(pm, "_managed_archive") as download:
+            self.assertTrue(pm.menu()._add_managed_php(None).hasError)
+            self.assertIn("xdebug", str(show.call_args))
+            self.assertIn("apcu", str(show.call_args))
+            confirm.assert_not_called()
+            download.assert_not_called()
 
     @unittest.skipIf(os.name == "nt", "c_menu runtime is POSIX-only")
     def test_managed_patch_labels_and_saved_rollback_are_independent(self) -> None:

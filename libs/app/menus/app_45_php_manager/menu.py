@@ -20,6 +20,7 @@ from libs.JBLibs.c_menu import (
     c_menu_item,
     c_menu_title_label,
     onSelReturn,
+    printBlock,
 )
 from libs.JBLibs.managed_fs import ManagedFsError
 from libs.JBLibs.input import anyKey, confirm, get_input, select, select_check, select_item, selectFile
@@ -42,7 +43,7 @@ from libs.app.php_manager.managed_install import (
     MANAGED_SERIES, ManagedInstallError, ManagedInstallPlan, compatible_managed, install_managed_php,
     plan_managed_php, review_managed_artifact, target_managed,
 )
-from libs.app.php_manager.managed_download import download_managed_release
+from libs.app.php_manager.managed_download import download_managed_release, release_asset_name
 from libs.app.php_manager.managed_health import WebProbe
 from libs.app.php_manager.managed_revisions import BuildIdentity
 from libs.app.php_manager.managed_remove import Removal, apply_removal, review_removal
@@ -355,6 +356,7 @@ class _SourceBuildMenu(_ExtensionDraftMenu):
             result = select(
                 TXT_PHP_SELECT_VERSION,
                 [select_item(f"PHP {p.version}", data=p) for p in profiles],
+                title=TXT_PHP_BUILD_DRAFT,
                 processingText="",
             )
             if result is None or result.item is None:
@@ -543,37 +545,67 @@ class _FpmMenu(_SapiMenu):
         self.menu.extend(c_menu_item(row["config"]) for row in view.pools)
 
 
-def _choose_archive(plan: ManagedInstallPlan) -> Path | None:
+@dataclass(frozen=True)
+class _Package:
+    path: Path
+    local: bool
+
+    @property
+    def source(self) -> str:
+        return TXT_PHP_SOURCE_DISK if self.local else TXT_PHP_SOURCE_REMOTE
+
+
+def _deployment_header(
+    plan: ManagedInstallPlan, step: str, *, policy: str = "", source: str = "",
+) -> c_menu_block_items:
+    """Keep the selected version and prior decisions visible through the whole wizard."""
+    title = c_menu_block_items([
+        (text_color(step, en_color.BRIGHT_CYAN), "c"),
+        (f"PHP {plan.build.version} · CLI / FPM", plan.artifact.target),
+        (TXT_PHP_RELEASE_MODULES, ", ".join(plan.profile.extensions)),
+    ])
+    if policy:
+        title.append(policy)
+    if source:
+        title.append((TXT_PHP_SOURCE_NAME, source))
+    return title
+
+
+def _choose_archive(plan: ManagedInstallPlan, policy: str = "") -> Path | None:
     path = get_input(
         TXT_PHP_INSTALL_ARTIFACT_PATH, accept_empty=True, clearScreen=True,
         titleNote=TXT_PHP_INSTALL_ARTIFACT_NOTE.format(
             version=plan.build.version, target=plan.artifact.target,
-            artifact_id=plan.artifact.artifact_id,
-        ),
+            artifact_id=plan.artifact.artifact_id, filename=release_asset_name(plan),
+        ) + (f"\n{policy}" if policy else ""),
     )
     if path is None:
         return None
     return Path(path) if path else selectFile(
-        "/var/tmp", message=[TXT_PHP_INSTALL_ARTIFACT_PATH],
+        "/var/tmp", message=[f"PHP {plan.build.version} · {plan.artifact.target}", policy, TXT_PHP_INSTALL_ARTIFACT_PATH],
         filterList=r"(?i).*\.(zip|tar\.gz)$",
     )
 
 
 @contextmanager
-def _managed_archive(plan: ManagedInstallPlan) -> Iterator[Path | None]:
-    chosen = select(
-        TXT_PHP_RELEASE_SOURCE, [
-            select_item(TXT_PHP_RELEASE_DOWNLOAD, "d", "download"),
-            select_item(TXT_PHP_LOCAL_ARCHIVE, "f", "file"),
-        ],
-    )
+def _managed_archive(plan: ManagedInstallPlan, policy: str = "") -> Iterator[_Package | None]:
+    version = plan.build.version
+    header = _deployment_header(plan, TXT_PHP_RELEASE_SOURCE, policy=policy)
+    header.append((TXT_PHP_SOURCE_REMOTE, plan.release_tag))
+    header.append(TXT_PHP_SOURCE_CHECK)
+    chosen = select(None, [
+        select_item(text_color(TXT_PHP_RELEASE_DOWNLOAD.format(version=version), en_color.BRIGHT_GREEN),
+                    "d", "download"),
+        select_item(TXT_PHP_LOCAL_ARCHIVE, "f", "file"),
+    ], title=header, processingText="")
     if chosen is None or chosen.item is None:
         yield None
         return
     if chosen.item.data == "file":
-        yield _choose_archive(plan)
+        path = _choose_archive(plan, policy)
+        yield _Package(path, local=True) if path is not None else None
         return
-    print_processing_status(TXT_PHP_RELEASE_DOWNLOADING)
+    print_processing_status(TXT_PHP_RELEASE_DOWNLOADING.format(version=version))
     with ExitStack() as stack:
         try:
             with runtime_operation("php_download_published"):
@@ -581,21 +613,24 @@ def _managed_archive(plan: ManagedInstallPlan) -> Iterator[Path | None]:
         except ManagedInstallError as error:
             if str(error) != "artifact_download":
                 raise
-            if not confirm(TXT_PHP_RELEASE_FALLBACK):
+            if not confirm(TXT_PHP_RELEASE_FALLBACK.format(version=version)):
                 yield None
                 return
-            artifact = _choose_archive(plan)
-        yield artifact
+            path = _choose_archive(plan, policy)
+            yield _Package(path, local=True) if path is not None else None
+            return
+        yield _Package(artifact, local=False)
 
 
-def _change_preview(change: Change) -> None:
+def _change_preview(change: Change, source: str) -> None:
     build = change.plan.build
     sites = TXT_PHP_NOT_VERIFIED if change.websites is None else ", ".join(change.websites) or "0"
     apache = TXT_PHP_NOT_VERIFIED if change.apache is None else str(change.apache)
     cls()
     print("\n".join((
         TXT_PHP_SWITCH_ROLLBACK if change.archive is None else TXT_PHP_SWITCH_UPDATE,
-        f"PHP {change.origin.label}  →  {change.target.label}",
+        text_color(f"PHP {change.origin.label}  →  {change.target.label}", en_color.BRIGHT_CYAN),
+        f"{TXT_PHP_SOURCE_NAME}  {source}",
         f"{change.plan.artifact.target}  |  {TXT_PHP_SWITCH_CHECKED}",
         f"{TXT_PHP_EXTENSIONS}  {', '.join(change.target.profile.extensions)}",
         f"APCu  {change.origin.profile.apcu_version} → {change.target.profile.apcu_version}",
@@ -743,11 +778,15 @@ class _UpdatesMenu(c_menu):
             plan = target_managed(view.series)
             if self.current is None or view.builds != (self.current.build.version,):
                 raise ManagedInstallError("plan_changed")
-            with (nullcontext(None) if rollback else _managed_archive(plan)) as archive:
-                if not rollback and archive is None:
+            operation = TXT_PHP_SWITCH_ROLLBACK if rollback else TXT_PHP_SWITCH_UPDATE
+            transition = f"PHP {self.current.label} → {item.data.label}"
+            with (nullcontext(None) if rollback else _managed_archive(plan, transition)) as package:
+                if not rollback and package is None:
                     return onSelReturn()
+                archive = package.path if package else None
+                source = package.source if package else TXT_PHP_SWITCH_ROLLBACK
                 endpoint = get_input(TXT_PHP_SWITCH_WEB, accept_empty=True, clearScreen=True,
-                                     titleNote=TXT_PHP_SWITCH_WEB_NOTE)
+                                     titleNote=f"{operation}\n{transition}\n{source}\n{TXT_PHP_SWITCH_WEB_NOTE}")
                 if endpoint is None:
                     return onSelReturn()
                 probe = WebProbe.parse(endpoint.strip())
@@ -756,7 +795,7 @@ class _UpdatesMenu(c_menu):
                     change = review_change(archive, probe, series=view.series)
                 if self.current != change.origin.reference or item.data != change.target.reference:
                     raise ManagedInstallError("plan_changed")
-                _change_preview(change)
+                _change_preview(change, source)
                 if not confirm(TXT_PHP_SWITCH_CONFIRM, processingText=TXT_PHP_SWITCH_PROGRESS):
                     return onSelReturn()
                 with runtime_operation("php_apply_switch"):
@@ -961,7 +1000,7 @@ class _ISPConfigMenu(c_menu):
     def _placement(self, item: c_menu_item) -> onSelReturn:
         if not self.form.clients:
             return onSelReturn(err=TXT_PHP_NOT_VERIFIED)
-        clients = select("Client", [
+        clients = select(TXT_PHP_ISP_PLACEMENT, [
             select_item(client.name or TXT_PHP_ISP_ALL_CLIENTS, str(client.id), client.id)
             for client in self.form.clients
         ])
@@ -1002,7 +1041,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.16.0"
+    _VERSION_: str = "0.16.1"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -1112,46 +1151,60 @@ class menu(c_menu):
                 plans.append(plan)
             if not plans:
                 return onSelReturn(err=TXT_PHP_NO_PARALLEL_SLOT)
-            selected = select(TXT_PHP_INSTALL_SERIES, [
+            selected = select(None, [
                 select_item(f"PHP {plan.build.version} CLI/FPM · {plan.artifact.target}",
                             plan.build.series, plan) for plan in plans
-            ])
+            ], title=c_menu_block_items([
+                (text_color(TXT_PHP_INSTALL_PARALLEL, en_color.BRIGHT_CYAN), "c"),
+                TXT_PHP_INSTALL_SERIES, TXT_PHP_INSTALL_OPTIONS,
+            ]), processingText="")
             if selected is None or selected.item is None:
                 return onSelReturn()
             plan = selected.item.data
             catalog = load_catalog()
+            policy = f"{TXT_PHP_TEMPLATE_POLICY}  {TXT_PHP_TEMPLATE_DEFAULT}"
             if catalog.templates:
-                profile = select(TXT_PHP_RELEASE_PROFILE, [
-                    select_item(TXT_PHP_RELEASE_DEFAULT_PROFILE, "d"),
+                header = _deployment_header(plan, TXT_PHP_RELEASE_PROFILE.format(version=plan.build.version))
+                header.append(TXT_PHP_RELEASE_TEMPLATE_CHECK)
+                profile = select(None, [
+                    select_item(text_color(TXT_PHP_RELEASE_DEFAULT_PROFILE, en_color.BRIGHT_GREEN), "d"),
                     *(select_item(template.name, str(i), template) for i, template in enumerate(catalog.templates, 1)),
-                ])
+                ], title=header, processingText="")
                 if profile is None or profile.item is None:
                     return onSelReturn()
                 if isinstance(profile.item.data, ExtensionTemplate):
-                    preview = review_template_choice(profile.item.data, set(plan.profile.extensions), plan.profile.unavailable)
+                    preview = review_template_choice(
+                        profile.item.data, set(plan.profile.extensions), plan.profile.unavailable,
+                        package=f"PHP {plan.build.version} · {plan.artifact.target}",
+                    )
                     if preview is None:
                         return onSelReturn()
-                    if preview.unavailable:
+                    if preview.unavailable or preview.added:
                         return onSelReturn(err=TXT_PHP_RELEASE_PROFILE_UNAVAILABLE)
-            with _managed_archive(plan) as artifact:
-                if artifact is None:
+                    policy = f"{TXT_PHP_TEMPLATE_CHECKED}  {profile.item.data.name}"
+            with _managed_archive(plan, policy) as package:
+                if package is None:
                     return onSelReturn()
+                artifact = package.path
                 print_processing_status(TXT_PHP_INSTALL_REVIEW)
                 with runtime_operation("php_review_managed"):
                     review_managed_artifact(plan, artifact)
                 build = plan.build
                 cls()
-                print("\n".join((
-                    f"PHP {build.version} CLI / FPM  |  {plan.artifact.target}",
-                    TXT_PHP_INSTALL_VERIFIED,
+                header = _deployment_header(plan, TXT_PHP_INSTALL_VERIFY, policy=policy, source=package.source)
+                header.append((TXT_PHP_SOURCE_DISK, str(artifact)) if package.local
+                              else (TXT_PHP_SOURCE_REMOTE, plan.release_tag))
+                header.append((TXT_PHP_INSTALL_PREFIX, str(build.prefix)))
+                header.append(("FPM", build.unit))
+                header.append(("Socket", str(build.socket)))
+                printBlock(header, c_menu_block_items([
                     f"CI #{plan.workflow_run} / #{plan.artifact.artifact_id}",
-                    f"SHA-256 (tar.gz)  {plan.artifact.sha256}",
-                    f"{TXT_PHP_EXTENSIONS}  {', '.join(plan.profile.extensions)}",
-                    f"{TXT_PHP_INSTALL_PREFIX}  {build.prefix}",
-                    f"FPM  {build.unit}  →  {build.socket}",
+                    f"SHA-256  {plan.artifact.sha256}",
+                    text_color(TXT_PHP_INSTALL_VERIFIED, en_color.BRIGHT_GREEN),
                     TXT_PHP_INSTALL_SCOPE,
-                )), flush=True)
-                if not confirm(TXT_PHP_INSTALL_CONFIRM, processingText=TXT_PHP_INSTALL_PROGRESS):
+                ]), charObal="|")
+                if not confirm(TXT_PHP_INSTALL_CONFIRM.format(version=build.version),
+                               processingText=TXT_PHP_INSTALL_PROGRESS):
                     return onSelReturn()
                 with runtime_operation("php_install_managed"):
                     installed = install_managed_php(plan, artifact)
