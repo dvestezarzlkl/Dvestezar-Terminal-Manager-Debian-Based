@@ -23,10 +23,11 @@ class PHPTemplateDraftTests(unittest.TestCase):
         self.assertEqual(selected, {"curl", "zip"})
 
         build = next(profile for profile in source_build_profiles() if profile.version == "8.6.1")
+        template = ExtensionTemplate("JBCore", (*template.extensions, "pspell"))
         preview = preview_template(template, selected, build.unavailable)
-        self.assertEqual(preview.added, ("apcu",))
+        self.assertEqual(preview.added, ("apcu", "imagick"))
         self.assertEqual(preview.selected, ("curl",))
-        self.assertEqual(preview.unavailable, (("imagick", TemplateAvailability.NOT_IN_BUILD_PROFILE),))
+        self.assertEqual(preview.unavailable, (("pspell", TemplateAvailability.NOT_IN_BUILD_PROFILE),))
 
     def test_rename_replaces_one_item_and_rejects_collisions(self):
         old = ExtensionTemplate("Old", ("apcu",))

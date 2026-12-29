@@ -393,9 +393,9 @@ an incomplete restore. No package removal or repository changes are made.
 
 1. Open **PHP Manager → a · Add managed PHP**. Select the compatible
    CLI/FPM build for PHP 8.2.37, 8.3.38, 8.4.29, 8.5.14 or 8.6.1. The published
-   builds cover Ubuntu 20.04 and 24.04 x86-64. PHP 8.2.37 also covers 22.04.
+   builds cover Ubuntu 20.04, 22.04 and 24.04 x86-64 for all five series.
 2. Keep the bundled modules or select a PHP module template. Check the
-   required additions and libraries. For PHP 8.2.37, SysApps prefers its
+   required additions and libraries. For each series SysApps prefers its
    own verified PHP and PECL builds when they cover the selection.
    Other combinations can download the exact matching
    series from configured APT repositories without installing a package or
@@ -418,7 +418,8 @@ Xdebug where needed. No remote debugging settings are added.
 
 ### Update private modules
 
-Use **PHP Manager → m8.2 → m**. Select **t** to add a template, **u** to
+Choose the managed slot **m8.2** through **m8.6** in PHP Manager,
+then **m**. Select **t** to add a template, **u** to
 refresh the installed additional modules or **r** for an offline rollback.
 The PHP runtime and its built-in modules, including APCu, have their own
 update path. A distribution upgrade does not refresh these private copies.
@@ -433,13 +434,24 @@ and the digest-named directories for recovery. No system APT packages change.
 
 ### Build and release without Surý
 
-The PHP 8.2.37 SDK and module kit are separate, per-Ubuntu x86-64 artifacts.
-`build-php82-jammy.yml` builds the missing 22.04 SDK. The module matrix
-`build-php-modules.yml` runs `build_modules.sh OUTPUT_DIRECTORY VERIFIED_PHP_TAR_GZ`
+For each PHP patch the SDK and the module archive are separate per-Ubuntu
+x86-64 artifacts. `build-php82-jammy.yml` builds the 22.04 SDKs from the shared
+profiles. The matrix in `build-php-modules.yml` runs
+`build_modules.sh OUTPUT_DIRECTORY VERIFIED_PHP_TAR_GZ PHP_VERSION`
 as an unprivileged user on 20.04, 22.04 and 24.04 with Ubuntu build dependencies.
 It verifies the exact PHP core archive, PHP sources from `build_profiles.tsv`
-and PECL sources from `module_sources.tsv`. Each SDK uses its own phpize and
-php-config. Release the original tarballs and record their run, commit, OS,
+and the upstream sources in `module_sources.tsv`. PHP Manager and CI use
+`module_sources.py` to resolve the same inclusive minor ranges. IMAP comes
+from PHP through 8.3 and from PECL starting at 8.4. The preview calls out
+pre-release modules before confirmation. In particular, PHP 8.6 uses Xdebug
+3.6.0alpha1 and igbinary 3.2.18-dev. PHP 8.5 uses igbinary 3.2.17RC1.
+XMLRPC 1.0.0RC3 is common to all five
+series. Evaluate these versions on a test site first.
+
+Each SDK uses its own phpize and php-config. CI checks the module versions
+in the running PHP interpreter. Record `recipe_digest(module_sources(version))`
+as `recipe_sha256` for the module set. It binds the displayed versions and
+source revisions to the release. Publish the original tarballs and record their run, commit, OS,
 size and SHA-256 in `published_builds.json` and `published_modules.json`.
 When changing a PECL pin, rebuild and verify all targets before publishing
 the corresponding catalog. The host downloads the precompiled files and

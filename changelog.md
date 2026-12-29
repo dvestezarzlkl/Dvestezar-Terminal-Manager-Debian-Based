@@ -2,13 +2,9 @@
 
 ## v2.26.20-rc.9
 
-- PHP 8.5 používá igbinary 3.2.17RC1 s podporou změněných hlaviček PHP (#3554).
-
-- Při sestavení externího IMAP se původní adresář s testy PHP 8.4 a vyšších uchová mimo zdroj modulu (#3554).
-
-- Sestavení přidaných modulů používá jeden postup pro všechny cíle. Přesná verze PHP určuje ABI, načtení OPcache, původ IMAP a ověřené verze zdrojů. PHP 8.6 používá testovací Xdebug a igbinary. CI kontroluje skutečné verze načtených modulů (#3554).
-
-- Sestavení CLI a FPM pro Ubuntu 22.04 bere všechny podporované řady ze společného katalogu vydaných sestav (#3554, #3556).
+- PHP Manager 0.19.0 nabízí pro vlastní PHP 8.3.38, 8.4.29, 8.5.14 a 8.6.1 stejný postup jako pro 8.2.37. Všechny řady na Ubuntu 20.04, 22.04 i 24.04 x86-64 umí doplnit šablonu is_zlkl_tech bez repozitáře Surý, aktualizovat moduly a obnovit předchozí sadu (#3554, #3556).
+- Náhled instalace i změny sady upozorní na testovací verze modulů. PHP 8.6 používá Xdebug 3.6.0alpha1 a igbinary 3.2.18-dev, PHP 8.5 igbinary 3.2.17RC1. XMLRPC 1.0.0RC3 je společný všem řadám.
+- CI sestavuje CLI/FPM pro Ubuntu 22.04 podle společného katalogu. Pro doplňkové moduly vybírá zdroje podle řady, odděluje zbylé testy IMAP od implementace PECL od PHP 8.4 a ověřuje ABI, OPcache, verze modulů a načtení v CLI i FPM. Katalog ověřuje shodu se zdroji podle SHA-256.
 
 ## v2.26.20-rc.8
 

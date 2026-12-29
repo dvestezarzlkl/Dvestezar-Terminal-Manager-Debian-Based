@@ -12,7 +12,8 @@ from unittest.mock import Mock, patch
 from libs.JBLibs.managed_fs import ManagedPathSnapshot, snapshot_managed_path
 from libs.app.php_manager import managed_modules as runtime, module_packages as packages, module_update as update
 from libs.app.php_manager.extension_templates import EXTENSIONS
-from libs.app.php_manager.managed_install import ManagedInstallError, ManagedInstallPlan, compatible_php82
+from libs.app.php_manager.managed_install import ManagedInstallError, ManagedInstallPlan, compatible_managed, compatible_php82
+from libs.app.php_manager.source_builds import module_release
 
 
 PROFILE = tuple(name for name in EXTENSIONS if name not in ("memcached", "pspell"))
@@ -47,6 +48,39 @@ class SourceModuleTests(unittest.TestCase):
             self.assertEqual(len(digests), 3)
             with self.assertRaisesRegex(ManagedInstallError, "platform"):
                 platform_plan("18.04")
+
+    def test_all_series_share_the_same_complete_profile_without_apt(self) -> None:
+        from libs.app.menus.app_45_php_manager.template_menu import module_warnings
+
+        self.assertEqual(module_warnings((("xdebug", "3.5.3"),)), [])
+        hashes: set[str] = set()
+        with patch.object(packages, "_index", side_effect=AssertionError("unexpected APT")):
+            for ubuntu in ("20.04", "22.04", "24.04"):
+                for series in ("8.2", "8.3", "8.4", "8.5", "8.6"):
+                    with self.subTest(ubuntu=ubuntu, series=series):
+                        plan = compatible_managed(dict(os_id="ubuntu", version_id=ubuntu, arch="x86_64"), series)
+                        selected = packages.resolve_modules(plan, PROFILE)
+                        self.assertEqual(selected.source.ubuntu, ubuntu)
+                        self.assertEqual(selected.source.version, plan.build.version)
+                        self.assertEqual(plan.profile.source_extensions, PROFILE)
+                        self.assertEqual(len(selected.packages), 16)
+                        self.assertEqual(len(set(selected.modules)), 17)
+                        self.assertEqual(selected.missing, ())
+                        versions = {row.name: row.version for row in selected.packages}
+                        self.assertEqual(versions["imap"], "1.0.3" if series >= "8.4" else plan.build.version)
+                        self.assertEqual(versions["xdebug"], "3.6.0alpha1" if series == "8.6" else "3.5.3")
+                        warning = "\n".join(module_warnings(tuple(versions.items())))
+                        self.assertIn("xmlrpc 1.0.0RC3", warning)
+                        self.assertEqual("igbinary 3.2.17RC1" in warning, series == "8.5")
+                        self.assertEqual("igbinary 3.2.18-dev" in warning, series == "8.6")
+                        self.assertEqual("xdebug 3.6.0alpha1" in warning, series == "8.6")
+                        hashes.add(selected.source.sha256)
+        self.assertEqual(len(hashes), 15)
+
+    def test_source_pins_must_match_the_released_kit(self) -> None:
+        with patch("libs.app.php_manager.source_builds.recipe_digest", return_value="0" * 64):
+            with self.assertRaisesRegex(ValueError, "pinned sources"):
+                module_release("8.3.38")
 
     def test_no_silent_partial_install_or_unverified_fallback(self) -> None:
         plan = platform_plan()

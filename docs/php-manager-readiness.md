@@ -20,10 +20,11 @@ Intl, Mbstring, MySQL, OPcache, SQLite3, XML a ZIP.
   Xdebug se musí načíst jako Zend modul, Imagick musí vytvořit obrázek.
   Závěrečné potvrzení instalace je samostatné. Esc návrh zahodí.
 
-### PHP 8.2 bez repozitáře Surý
+### PHP 8.2 až 8.6 bez repozitáře Surý
 
-Pro **8.2.37 na Ubuntu 20.04, 22.04 i 24.04 x86-64** se běhové prostředí
-a doplňkové moduly sestavují v CI z ověřených zdrojů PHP a PECL. Volba
+Na **Ubuntu 20.04, 22.04 i 24.04 x86-64** lze použít PHP **8.2.37,
+8.3.38, 8.4.29, 8.5.14 a 8.6.1**. Běhové prostředí a doplňkové moduly
+se sestavují v CI z ověřených zdrojů PHP a jednotlivých projektů. Volba
 **d → Stáhnout ověřený build** stáhne přesnou verzi pro daný systém.
 Šablona `is_zlkl_tech` využije 9 základních a 16 přidaných modulů.
 PostgreSQL přidává také PDO ovladač. Na serveru není potřeba kompilátor
@@ -35,9 +36,17 @@ U sestavy bez odpovídajícího archivu modulů může správce použít přesn�
 balíky z dostupného APT pro stejnou řadu. Zdroj uvidíte v náhledu.
 Pokud chybí povinný modul nebo jeho knihovna, instalace se zastaví.
 
+Před potvrzením zkontrolujte žlutě označené testovací verze modulů.
+PHP 8.6 používá Xdebug 3.6.0alpha1 a igbinary 3.2.18-dev. Pro PHP 8.2 až
+8.5 se používá Xdebug 3.5.3. PHP 8.5 vyžaduje novější igbinary 3.2.17RC1.
+Šablona se zapnutým XMLRPC používá na všech
+řadách 1.0.0RC3. Testovací verze nejprve vyzkoušejte na samostatném webu.
+Pro každou kombinaci se ověřuje přesná verze PHP i Ubuntu, kontrolní součet
+archivu a shoda se zdroji modulů. Soubory mezi řadami nekopírujte.
+
 ### Aktualizace přidaných modulů bez výměny PHP
 
-V **PHP Manager → m8.2 → m Správa modulů vlastního PHP** máte tyto volby.
+V **PHP Manager → vlastní PHP (m8.2 až m8.6) → m Správa modulů vlastního PHP** máte tyto volby.
 
 - **t** přidá požadavky další šablony ke stávajícím. Žádné dříve požadované moduly neodebírá.
 - **u** zkontroluje dostupný ověřený balík pro už přidané moduly.

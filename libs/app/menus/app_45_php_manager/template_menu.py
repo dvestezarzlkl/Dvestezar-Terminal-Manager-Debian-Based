@@ -1,6 +1,7 @@
 """PHP template catalog and a shared review before adding to a draft."""
 
 from collections.abc import Mapping, Set
+import re
 from textwrap import wrap
 
 from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, onSelReturn
@@ -31,6 +32,16 @@ def choose_template(catalog: ExtensionCatalog, prompt: str) -> ExtensionTemplate
 
 def module_source(selection: ModulePlan) -> str:
     return TXT_PHP_MODULE_KIT if selection.source else TXT_PHP_MODULE_EXTRA
+
+
+def module_warnings(versions: tuple[tuple[str, str], ...]) -> list[str]:
+    """Expose any test releases before accepting a new kit or restoring the previous one."""
+    names = [f"{name} {version}" for name, version in versions
+             if re.search(r"alpha|beta|[.-]dev|rc[0-9]", version, re.IGNORECASE)]
+    if not names:
+        return []
+    lines = [TXT_PHP_MODULE_PREVIEW_VERSIONS, *wrap(", ".join(names), 76, break_on_hyphens=False)]
+    return [text_color(line, en_color.BRIGHT_YELLOW) for line in lines]
 
 
 def review_template_choice(
@@ -65,6 +76,8 @@ def review_template_choice(
                 summary += f"\n{TXT_PHP_MODULE_REQUIRED}  {', '.join(extra)}"
             if libraries:
                 summary += "\n" + "\n".join(wrap(f"{TXT_PHP_MODULE_LIBS}  {', '.join(libraries)}", 76))
+            if warnings := module_warnings(tuple((p.modules[0], p.version) for p in selection.packages)):
+                summary += "\n" + "\n".join(warnings)
             summary += "\n" + TXT_PHP_MODULE_SCOPE
         if missing:
             print(summary, text_color(TXT_PHP_PROFILE_MISSING, en_color.BRIGHT_RED), *missing, sep="\n")

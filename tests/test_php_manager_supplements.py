@@ -32,7 +32,7 @@ class TestSupplements(unittest.TestCase):
 
     def selection(self, *names: str) -> packages.ModulePlan:
         with patch.object(packages, "_index", side_effect=package_index):
-            return packages.resolve_modules(self.plan, tuple(sorted(names)))
+            return packages.resolve_modules(self.plan, tuple(sorted(names)), from_source=False)
 
     def test_exact_template_and_aliases(self) -> None:
         extra = "bcmath bz2 gd igbinary imagick imap ldap memcache pgsql readline redis soap tidy xdebug xmlrpc xsl"
@@ -51,7 +51,7 @@ class TestSupplements(unittest.TestCase):
 
     def test_missing_dependency_and_untrusted_module_name(self) -> None:
         with patch.object(packages, "_index", return_value=package_index(("php8.4-redis",))):
-            selection = packages.resolve_modules(self.plan, ("redis",))
+            selection = packages.resolve_modules(self.plan, ("redis",), from_source=False)
         self.assertEqual(selection.missing, ("igbinary",))
         with self.assertRaisesRegex(ManagedInstallError, "module_index"), packages.download_modules(selection):
             self.fail("partial download")

@@ -8,6 +8,7 @@ import json
 import re
 
 from .extension_templates import EXTENSIONS, TemplateAvailability
+from .module_sources import module_sources, recipe_digest
 
 
 class ModuleArchive(TypedDict):
@@ -22,6 +23,7 @@ class ModuleRelease(TypedDict):
     release_tag: str
     run: int
     commit: str
+    recipe_sha256: str
     artifacts: list[ModuleArchive]
 
 
@@ -36,6 +38,8 @@ def module_release(version: str) -> ModuleRelease | None:
     artifacts = matches[0]["artifacts"]
     if len(matches) != 1 or not artifacts or len({a["ubuntu"] for a in artifacts}) != len(artifacts):
         raise ValueError("Ambiguous PHP module catalog")
+    if matches[0].get("recipe_sha256") != recipe_digest(module_sources(version)):
+        raise ValueError("PHP module catalog does not match the pinned sources")
     return matches[0]
 
 

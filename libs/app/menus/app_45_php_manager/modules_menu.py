@@ -17,7 +17,7 @@ from libs.app.php_manager.managed_install import ManagedInstallError, target_man
 from libs.app.php_manager.module_packages import ModulePlan, download_modules, resolve_modules
 from libs.app.php_manager.module_update import ModuleChange, apply_modules, current_modules, review_modules
 from libs.app.runtime_lock import runtime_operation
-from .template_menu import choose_template, review_template_choice
+from .template_menu import choose_template, module_warnings, review_template_choice
 from .lng.default import *
 
 loadLng()
@@ -49,6 +49,7 @@ def _confirm_change(change: ModuleChange) -> bool:
     ])
     printBlock(title, c_menu_block_items([
         *_changes(change),
+        *module_warnings(change.target.versions),
         text_color(TXT_PHP_MODULE_TESTED, en_color.BRIGHT_GREEN),
         *wrap(f"{TXT_PHP_MODULE_SITES}  {sites}", width=76),
         TXT_PHP_MODULE_RESTART,

@@ -14,11 +14,12 @@ from libs.app.php_manager.managed_install import ManagedInstallError, compatible
 class ParallelPHPTests(TestCase):
     def test_published_assets_are_distinct_and_focal_is_compatible(self) -> None:
         focal = {"os_id": "ubuntu", "version_id": "20.04", "arch": "x86_64"}
+        jammy = {**focal, "version_id": "22.04"}
         noble = {**focal, "version_id": "24.04"}
         plans = [compatible_managed(platform, series)
-                 for platform in (focal, noble) for series in ("8.2", "8.3", "8.4", "8.5", "8.6")]
-        self.assertEqual(len({managed_download.release_asset_name(plan) for plan in plans}), 10)
-        self.assertEqual(len({plan.artifact.sha256 for plan in plans}), 10)
+                 for platform in (focal, jammy, noble) for series in ("8.2", "8.3", "8.4", "8.5", "8.6")]
+        self.assertEqual(len({managed_download.release_asset_name(plan) for plan in plans}), 15)
+        self.assertEqual(len({plan.artifact.sha256 for plan in plans}), 15)
         self.assertEqual({plan.build.version for plan in plans}, {"8.2.37", "8.3.38", "8.4.29", "8.5.14", "8.6.1"})
         self.assertEqual(len({plan.build.prefix for plan in plans}), 5)
         with self.assertRaisesRegex(ManagedInstallError, "platform"):
