@@ -3,7 +3,7 @@
 ## v2.26.20-rc.8
 
 - Pro vlastní PHP 8.2.37 vznikají oddělené balíky modulů ze zdrojů PHP a PECL na Ubuntu 20.04, 22.04 a 24.04 bez závislosti na repozitáři PHP. Modul readline používá libedit. Každý cíl ověřuje načtení v CLI a FPM (#3554).
-- PHP Manager sestavuje PHP 8.2 CLI a FPM také pro Ubuntu 22.04 x86_64 ze stejných ověřených zdrojů jako ostatní cíle. Sestavení modulů ověřuje přesný archiv CLI a FPM podle SHA-256 i při odlišném názvu v CI (#3554).
+- PHP Manager sestavuje PHP 8.2 CLI a FPM také pro Ubuntu 22.04 x86_64 ze stejných ověřených zdrojů jako ostatní cíle. Sestavení modulů ověřuje přesný archiv CLI a FPM podle SHA-256 i v dočasném podadresáři CI (#3554).
 
 ## v2.26.20-rc.7
 

@@ -52,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$PLATFORM" == 22.04 && ! -f libs/app/php_manager/published_modules.json ]]; then
-            cp .jammy-sdk/*.tar.gz /home/phpbuild/php.tar.gz
+            cp .jammy-sdk/phpsys-8.2.37.*/php-8.2.37-cli-fpm.tar.gz /home/phpbuild/php.tar.gz
             echo "34eb380ec5352764dec57bcc9ec5f7b0eddd5d03846ecd79afad3fd2411ecedd  /home/phpbuild/php.tar.gz" | sha256sum --check
           else
             python3 - <<'PY'
