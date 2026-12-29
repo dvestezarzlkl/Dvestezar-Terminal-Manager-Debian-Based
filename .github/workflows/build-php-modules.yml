@@ -40,19 +40,19 @@ jobs:
         with:
           persist-credentials: false
       - name: Get the Jammy CLI and FPM from this project's pinned CI build
-        if: matrix.ubuntu == '22.04'
+        if: matrix.ubuntu == '22.04' && !hashFiles('libs/app/php_manager/published_modules.json')
         uses: actions/download-artifact@v6
         with:
           github-token: ${{ github.token }}
           run-id: 52482837291
           name: php-8.2.37-ubuntu22.04-x86_64-cli-fpm
-          path: /home/phpbuild/jammy
+          path: .jammy-sdk
       - name: Select the original verified core
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$PLATFORM" == 22.04 ]]; then
-            cp /home/phpbuild/jammy/php-8.2.37-cli-fpm.tar.gz /home/phpbuild/php.tar.gz
+          if [[ "$PLATFORM" == 22.04 && ! -f libs/app/php_manager/published_modules.json ]]; then
+            cp .jammy-sdk/*.tar.gz /home/phpbuild/php.tar.gz
             echo "34eb380ec5352764dec57bcc9ec5f7b0eddd5d03846ecd79afad3fd2411ecedd  /home/phpbuild/php.tar.gz" | sha256sum --check
           else
             python3 - <<'PY'
@@ -61,7 +61,7 @@ jobs:
           release = next(r for r in json.loads(Path("libs/app/php_manager/published_builds.json").read_text())["builds"] if r["version"] == "8.2.37")
           target = next(r for r in release["artifacts"] if r["ubuntu"] == os.environ["PLATFORM"])
           suffix = f"php-{release['version']}-ubuntu{target['ubuntu']}-x86_64-cli-fpm.tar.gz"
-          url = f"https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/releases/download/{release['release_tag']}/{suffix}"
+          url = f"https://github.com/dvestezarzlkl/Dvestezar-Terminal-Manager-Debian-Based/releases/download/{target.get('release_tag', release['release_tag'])}/{suffix}"
           path = Path("/home/phpbuild/php.tar.gz")
           subprocess.run(["curl","-fsSL","--retry","3","--proto","=https","--proto-redir","=https",url,"-o",str(path)],check=True)
           if hashlib.sha256(path.read_bytes()).hexdigest() != target["sha256"]:
