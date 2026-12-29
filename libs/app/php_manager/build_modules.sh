@@ -41,6 +41,11 @@ while read -r name module_version digest url folder; do
     package="$name-$module_version"
     fetch "$url" "$package.tgz" "$digest"
     tar -xzf "$package.tgz" --no-same-owner "$folder"
+    # PHP 8.4+ still ships IMAP tests after moving its implementation to PECL.
+    if [[ "$name" == imap && -d "php-$version/ext/imap/tests" ]]; then
+        test "$(ls -A "php-$version/ext/imap")" = tests
+        mv "php-$version/ext/imap" "$work/upstream-imap-tests"
+    fi
     test ! -e "php-$version/ext/$name"
     mv "$folder" "php-$version/ext/$name"
 done < sources
