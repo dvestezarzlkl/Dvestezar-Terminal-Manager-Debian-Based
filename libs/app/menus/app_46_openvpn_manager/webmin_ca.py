@@ -40,6 +40,8 @@ class WebminCA:
     policy: tuple[tuple[str, str], ...]
     digest: str
     unique_subject: bool
+    crl_number: Path | None
+    crl_days: int
 
 
 @dataclass(frozen=True)
@@ -154,8 +156,10 @@ def _read_profile(profile: Path, instance: Instance, roots: Roots) -> WebminCA |
         raise CAError("CA private key is not protected")
     read_ca_file(index)
     read_ca_file(serial, 128)
+    number = option("crlnumber") if parser.has_option(section, "crlnumber") else None
+    days = parser.getint(section, "default_crl_days", fallback=30)
     return WebminCA(profile, certificate, private, index, serial, issued, policy,
-                    "sha256" if digest == "default" else digest, subject_option == "yes")
+                    "sha256" if digest == "default" else digest, subject_option == "yes", number, days)
 
 
 def find_webmin_ca(instance: Instance, roots: Roots = Roots()) -> WebminCA:
@@ -206,6 +210,8 @@ new_certs_dir = issued
 certificate = issuer.crt
 default_md = {ca.digest}
 default_days = 365
+default_crl_days = {ca.crl_days}
+{"crlnumber = crlnumber" if ca.crl_number else ""}
 policy = webmin_subject
 unique_subject = {subject}
 copy_extensions = none
@@ -221,6 +227,35 @@ extendedKeyUsage = clientAuth
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid,issuer
 """
+
+
+def run_staged_ca(ca: WebminCA, stage: Path, passphrase: str, *arguments: str) -> None:
+    """Run one OpenSSL CA command in the private workspace using the verified key descriptor."""
+    if "\n" in passphrase or "\r" in passphrase:
+        raise CAError("invalid CA passphrase")
+    executable = shutil.which("openssl", path=os.defpath)
+    if executable is None:
+        raise CAError("OpenSSL command is unavailable")
+
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    fd = os.open(ca.private_key, flags)
+    try:
+        meta = os.fstat(fd)
+        if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_mode & 0o077:
+            raise CAError("CA private key is not protected")
+        # Pass the certificate authority key by descriptor. Its value and any
+        # passphrase never go into the config, arguments, or application log.
+        options = [executable, "ca", "-batch", "-notext", "-config", "issuer.cnf",
+                   "-keyfile", f"/proc/self/fd/{fd}", "-passin", "stdin", *arguments]
+        result = subprocess.run(options, input=(passphrase + "\n").encode("utf-8"),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=stage,
+                                env={"LC_ALL": "C", "PATH": os.defpath}, pass_fds=(fd,), timeout=25, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise CAError("OpenSSL operation timed out") from error
+    finally:
+        os.close(fd)
+    if result.returncode:
+        raise CAError("OpenSSL rejected the CA operation")
 
 
 def issue_staged(
@@ -252,10 +287,6 @@ def issue_staged(
         raise CAError("client common name already has a certificate history")
     if any(int(record.serial, 16) == expected for record in old_records):
         raise CAError("CA serial already exists")
-    executable = shutil.which("openssl", path=os.defpath)
-    if executable is None:
-        raise CAError("OpenSSL command is unavailable")
-
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     key_pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
                                 serialization.NoEncryption())
@@ -269,24 +300,7 @@ def issue_staged(
     (stage / "issuer.cnf").write_text(_staged_config(ca), encoding="utf-8")
     (stage / "issued").mkdir(mode=0o700)
 
-    flags = os.O_RDONLY | os.O_NOFOLLOW
-    fd = os.open(ca.private_key, flags)
-    try:
-        meta = os.fstat(fd)
-        if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_mode & 0o077:
-            raise CAError("CA private key is not protected")
-        # Pass the certificate authority key by descriptor. Its value and any
-        # passphrase never go into the config, arguments, or application log.
-        options = [executable, "ca", "-batch", "-notext", "-config", "issuer.cnf",
-                   "-keyfile", f"/proc/self/fd/{fd}", "-passin", "stdin", "-days", str(validity_days),
-                   "-in", "request.csr", "-out", "client.crt"]
-        result = subprocess.run(options, input=(passphrase + "\n").encode("utf-8"),
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=stage,
-                                env={"LC_ALL": "C", "PATH": os.defpath}, pass_fds=(fd,), timeout=25, check=False)
-    finally:
-        os.close(fd)
-    if result.returncode:
-        raise CAError("OpenSSL could not sign with the selected CA key and policy")
+    run_staged_ca(ca, stage, passphrase, "-days", str(validity_days), "-in", "request.csr", "-out", "client.crt")
 
     created = (stage / "client.crt").read_bytes()
     signed = x509.load_pem_x509_certificate(created)

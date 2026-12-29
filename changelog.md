@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.20-rc.6
+
+- OpenVPN Manager 0.4.0 přidává odvolání a odebrání podle přesně opsaného CN, ověření CRL a cílené odpojení přes místní management. Zachovává historii CA a rezervaci IP. Při přidání ukazuje dosavadní volby a zvýrazní první volnou IP i výchozí platnost (#3853).
+- PHP Manager 0.16.1 ukazuje výchozí moduly vybraného PHP před volbou šablony. Průvodce rozliší stažení stejného vydání z GitHubu a soubor na serveru. Zobrazí verzi, šablonu a skutečný zdroj před potvrzením. U aktualizace i návratu ukáže výchozí a cílovou verzi (#3556).
+
 ## v2.26.20-rc.5
 
 - OpenVPN Manager 0.3.0 přidává klienta přes stávající Webmin CA. Ověří volnou nebo ručně zadanou IP, po potvrzení vytvoří certifikát, profil bez ZIP a CCD a uloží název, pobočku a popis. Přidává přehled základní konfigurace a ochranu ruční obnovy přesným opsáním CN (#3853).

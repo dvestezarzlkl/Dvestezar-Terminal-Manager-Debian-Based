@@ -17,7 +17,9 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from libs.JBLibs.systemdService import c_service_status
 from libs.app.menus.app_46_openvpn_manager import client_provision as provision
-from libs.app.menus.app_46_openvpn_manager import inventory, issuance_files
+from libs.app.menus.app_46_openvpn_manager import client_lifecycle as lifecycle
+from libs.app.menus.app_46_openvpn_manager import inventory, issuance_files, revocation
+from libs.app.menus.app_46_openvpn_manager.management import ManagementError
 
 
 class WebminClientProvisioningTest(unittest.TestCase):
@@ -86,6 +88,7 @@ class WebminClientProvisioningTest(unittest.TestCase):
 
     def refresh(self, name: str, roots: inventory.Roots) -> inventory.Instance:
         status = c_service_status()
+        status.MainPID = 1313
         status.LoadState, status.ActiveState, status.SubState = "loaded", "active", "running"
         status.WorkingDirectory = str(self.root)
         status.ExecStart = "{ path=/usr/sbin/openvpn ; argv[]=/usr/sbin/openvpn --config demo.conf ; ignore_errors=no ; }"
@@ -182,3 +185,130 @@ class WebminClientProvisioningTest(unittest.TestCase):
         provision.recover_client(target, pending, "pobocka-brno")
         self.assertFalse(path.exists())
         self.assertFalse(marker.exists())
+
+    def setup_revoke(self) -> None:
+        key = serialization.load_pem_private_key((self.authority / "ca.key").read_bytes(), password=None)
+        now = datetime.now(timezone.utc)
+        self.crl = self.authority / "crl.pem"
+        self.crl.write_bytes(
+            x509.CertificateRevocationListBuilder().issuer_name(self.issuer.subject)
+            .last_update(now - timedelta(hours=1)).next_update(now + timedelta(days=7))
+            .add_extension(x509.CRLNumber(1024), critical=False)
+            .sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM)
+        )
+        self.crlnumber = self.authority / "crlnumber"
+        self.crlnumber.write_text("0401\n", encoding="ascii")
+        ca_config = self.root / "openvpn-ssl-demo.cnf"
+        ca_config.write_text(ca_config.read_text().replace("serial = $dir/demo-custom-serial",
+                             "serial = $dir/demo-custom-serial\ncrlnumber = $dir/crlnumber\ndefault_crl_days = 7"))
+        (self.authority / "server.crt").write_bytes(
+            x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "server")]))
+            .issuer_name(self.issuer.subject).serial_number(600).public_key(key.public_key())
+            .not_valid_before(now - timedelta(hours=1)).not_valid_after(now + timedelta(days=14))
+            .sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM)
+        )
+        with self.server.open("a") as server:
+            server.write("cert keys/demo/server.crt\nkey keys/demo/server.key\n")
+            server.write("management servers/demo/management.sock unix\ncrl-verify keys/demo/crl.pem\n")
+        self.issued = provision.add_client(self.target(), self.draft, roots=self.roots, refresh=self.refresh)
+        self.cn = self.draft.common_name
+        self.client_key = self.authority / f"{self.cn}.key"
+
+    def review(self, *, remove: bool = False) -> lifecycle.Review:
+        instance = self.refresh(self.unit_name, self.roots)
+        client = next(c for c in instance.clients.rows if c.common_name == self.cn)
+        return lifecycle.review_client(instance, client, remove=remove, roots=self.roots)
+
+    def apply_review(self, review: lifecycle.Review) -> lifecycle.Result:
+        return lifecycle.revoke_client(review, self.cn, roots=self.roots, refresh=self.refresh)
+
+    def test_exact_cn_and_unchanged_review_before_any_mutation(self) -> None:
+        self.setup_revoke()
+        before = self.index.read_bytes(), self.crl.read_bytes(), self.crlnumber.read_bytes()
+        with patch.object(lifecycle, "management_session") as session:
+            for remove in (False, True):
+                review = self.review(remove=remove)
+                with self.assertRaises(lifecycle.ClientChanged):
+                    lifecycle.revoke_client(review, self.cn.upper(), roots=self.roots, refresh=self.refresh)
+            self.issued.profile_path.write_text("foreign change")
+            with self.assertRaises(lifecycle.ClientChanged):
+                self.apply_review(review)
+            session.assert_not_called()
+        self.assertEqual(before, (self.index.read_bytes(), self.crl.read_bytes(), self.crlnumber.read_bytes()))
+
+    def test_revoke_then_remove_and_reserve_ip(self) -> None:
+        self.setup_revoke()
+        with patch.object(lifecycle, "management_session") as session:
+            management = session.return_value.__enter__.return_value
+            management.disconnect.return_value = 1
+            management.sessions.return_value = ()
+            result = self.apply_review(self.review())
+            management.disconnect.assert_called_once_with(self.cn)
+            self.assertEqual(result.disconnected, 1)
+            self.assertTrue(self.issued.profile_path.exists())
+            self.assertTrue(self.client_key.exists())
+            crl = x509.load_pem_x509_crl(self.crl.read_bytes())
+            self.assertTrue(crl.is_signature_valid(self.issuer.public_key()))
+            self.assertEqual([r.serial_number for r in crl], [0x100A])
+            self.assertEqual(self.crlnumber.read_text(), "0402\n")
+            self.assertTrue(self.index.read_bytes().startswith(self.before_index + b"R\t"))
+            self.assertTrue(self.apply_review(self.review(remove=True)).removed)
+        self.assertFalse(self.client_key.exists())
+        self.assertFalse(self.issued.profile_path.parent.exists())
+        self.assertFalse((self.ccd / self.cn).exists())
+        self.assertTrue((self.authority / "issued/100A.pem").exists())
+        self.assertTrue((self.ccd / ".sysapps-removed" / self.cn).is_file())
+        self.assertFalse(provision.available_addresses(self.target(), self.roots).accepts(self.draft.address))
+        self.assertEqual(self.crlnumber.read_text(), "0402\n")
+        self.assertEqual(self.serial.read_bytes(), b"100B\n")
+        self.assertTrue((self.ccd / "existing").exists())
+
+    def test_unsafe_cleanup_and_unverified_management_preserve_client(self) -> None:
+        self.setup_revoke()
+        unknown = self.issued.profile_path.parent / "other-user"
+        unknown.write_text("must remain")
+        with self.assertRaises(lifecycle.RemovalConflict):
+            self.review(remove=True)
+        with self.assertRaises(ManagementError):
+            self.apply_review(self.review())
+        self.assertEqual(unknown.read_text(), "must remain")
+        self.assertEqual(self.crlnumber.read_text(), "0401\n")
+        self.assertTrue(self.client_key.exists())
+
+    def test_disconnect_failure_never_unrevokes_and_retry_finishes_removal(self) -> None:
+        self.setup_revoke()
+        with patch.object(lifecycle, "management_session") as session:
+            management = session.return_value.__enter__.return_value
+            management.sessions.return_value = ()
+            management.disconnect.side_effect = ManagementError
+            with self.assertRaises(lifecycle.IncompleteRevocation):
+                self.apply_review(self.review(remove=True))
+            self.assertTrue(self.client_key.exists())
+            self.assertTrue(self.index.read_bytes().startswith(self.before_index + b"R\t"))
+            before = self.crl.read_bytes()
+            management.disconnect.side_effect = None
+            self.apply_review(self.review(remove=True))
+            self.assertEqual(self.crl.read_bytes(), before)
+            self.assertFalse(self.client_key.exists())
+
+    def test_interruption_after_crl_publish_keeps_ban_and_can_reconcile(self) -> None:
+        self.setup_revoke()
+        original = revocation.ensure_managed_file
+
+        def fail_index(path: Path, data: bytes, **kwargs: int) -> None:
+            if path == self.index:
+                raise OSError("test interruption after publishing CRL")
+            original(path, data, **kwargs)
+
+        with patch.object(lifecycle, "management_session") as session:
+            management = session.return_value.__enter__.return_value
+            management.sessions.return_value = ()
+            with patch.object(revocation, "ensure_managed_file", side_effect=fail_index):
+                with self.assertRaises(lifecycle.IncompleteRevocation):
+                    self.apply_review(self.review(remove=True))
+            management.disconnect.assert_called_once_with(self.cn)
+            self.assertTrue(self.client_key.exists())
+            self.assertEqual([r.serial_number for r in x509.load_pem_x509_crl(self.crl.read_bytes())], [0x100A])
+            self.apply_review(self.review(remove=True))
+            self.assertTrue(self.index.read_bytes().startswith(self.before_index + b"R\t"))
+            self.assertFalse(self.client_key.exists())

@@ -122,6 +122,10 @@ class ServerSettings:
     tls_key: Path | None
     tls_direction: str | None
     manual_review: bool
+    crl: Path | None
+    management: tuple[str, ...]
+    server_certificate: Path | None
+    server_key: Path | None
 
 
 @dataclass(frozen=True)
@@ -143,6 +147,7 @@ class Instance:
     clients: ClientOverview | None = None
     ca_certificate: Path | None = None
     server: ServerSettings | None = None
+    pid: int = 0
 
 
 @dataclass(frozen=True)
@@ -165,7 +170,8 @@ _ARGS = frozenset({
     "auth-user-pass-verify", "plugin", "tls-verify", "verify-client-cert",
     "client-cert-not-required", "auth", "cipher", "data-ciphers", "ncp-ciphers",
     "data-ciphers-fallback", "tls-auth", "tls-crypt", "tls-crypt-v2", "key-direction",
-    "compress", "comp-lzo", "auth-gen-token",
+    "compress", "comp-lzo", "auth-gen-token", "crl-verify", "management", "management-client",
+    "key", "chroot",
 })
 
 
@@ -208,7 +214,7 @@ def _config_options(text: str) -> list[tuple[str, tuple[str, ...]]]:
         tag = re.fullmatch(r"<([a-zA-Z0-9_-]+)>", content)
         if tag:
             inline = tag[1]
-            if inline in {"tls-auth", "tls-crypt", "tls-crypt-v2"}:
+            if inline in {"tls-auth", "tls-crypt", "tls-crypt-v2", "crl-verify"}:
                 options.append((inline, ("[inline]",)))
             continue
         if not content or content[0] in "#;":
@@ -286,13 +292,22 @@ def _ccd_inventory(
     directory: Path, network: IPv4Network | None, topology: str | None,
 ) -> tuple[CCDCounts, tuple[CCDProfile, ...]]:
     files = list(islice(directory.iterdir(), _MAX_ENTRIES + 1))
+    retired = directory / ".sysapps-removed"
+    if retired in files:
+        if retired.is_symlink() or not retired.is_dir():
+            raise ValueError("unverified reserved CCD directory")
+        files.extend(islice(retired.iterdir(), _MAX_ENTRIES + 1))
     if len(files) > _MAX_ENTRIES:
         raise ValueError("CCD listing exceeds the inventory limit")
     profiles: list[CCDProfile] = []
+    names: set[str] = set()
     for file in files:
         if file.name == "DEFAULT" or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.@-]*", file.name):
             continue
-        safe = _under_roots(directory, file.name, (directory,))
+        if file.name in names or file.is_symlink():
+            raise ValueError("duplicate or symbolic CCD entry")
+        names.add(file.name)
+        safe = _under_roots(file.parent, file.name, (file.parent,))
         if safe.suffix.lower() in {".key", ".pem", ".p12", ".ovpn", ".crt"}:
             raise ValueError("unexpected file in CCD")
         text, _ = _read_text(safe, limit=32 * 1024)
@@ -323,11 +338,12 @@ def _ccd_inventory(
                 pushes += 1
             elif option in {"config", "cd"}:
                 raise ValueError("unverified CCD include")
-        profiles.append(CCDProfile(file, static_ip, routes, pushes))
+        profiles.append(CCDProfile(file, static_ip, routes, pushes, file.parent == retired))
     addresses = Counter(row.fixed_ip for row in profiles if row.fixed_ip is not None)
     counts = CCDCounts(
-        len(profiles), sum(addresses.values()), sum(row.routes for row in profiles),
-        sum(row.pushes for row in profiles), sum(count > 1 for count in addresses.values()),
+        sum(not row.removed for row in profiles), sum(addresses.values()),
+        sum(row.routes for row in profiles if not row.removed),
+        sum(row.pushes for row in profiles if not row.removed), sum(count > 1 for count in addresses.values()),
     )
     return counts, tuple(profiles)
 
@@ -380,7 +396,13 @@ def inspect_instance(unit: str, status: c_service_status | None, roots: Roots, n
                 merged.update(declared)
             elif name != "cd":
                 merged[name] = params
-        return _inspect_paths(unit, running, config, cwd, merged, roots, now, status.ActiveState == "failed")
+        # Ambiguous management or CRL directives disable lifecycle actions only.
+        directives = [name for name, _ in (*cli, *declared)]
+        for option in ("management", "crl-verify"):
+            if directives.count(option) > 1:
+                merged.pop(option, None)
+        return _inspect_paths(unit, running, config, cwd, merged, roots, now, status.ActiveState == "failed",
+                              status.MainPID if running else 0)
     except (OSError, RuntimeError, ValueError):
         return Instance(unit, running, config=config, working_directory=cwd, issues=(Issue.CONFIG_UNSUPPORTED,))
 
@@ -439,6 +461,15 @@ def _server_settings(
                 needs_review = True
         elif len(tls_args) != 1:
             needs_review = True
+    def file_option(name: str) -> Path | None:
+        values = merged.get(name, ())
+        if len(values) != 1 or values[0] == "[inline]":
+            return None
+        try:
+            return _under_roots(cwd, values[0], (roots.config,))
+        except (OSError, RuntimeError, ValueError):
+            return None
+
     args = merged.get("server", ())
     return ServerSettings(
         network=network, device=dev, protocol=protocol, port=port, bind_host=_operand(merged, "local"),
@@ -446,12 +477,15 @@ def _server_settings(
         address_pool=pool, pool_persist=pool_persist, auth=_operand(merged, "auth"),
         cipher=_operand(merged, "cipher"), data_ciphers=_operand(merged, "data-ciphers") or _operand(merged, "ncp-ciphers"),
         tls_type=tls_type, tls_key=tls_key, tls_direction=tls_direction, manual_review=needs_review,
+        crl=None if "chroot" in merged else file_option("crl-verify"),
+        management=() if "management-client" in merged else merged.get("management", ()),
+        server_certificate=file_option("cert"), server_key=file_option("key"),
     )
 
 
 def _inspect_paths(
     unit: str, running: bool, config: Path, cwd: Path,
-    merged: dict[str, tuple[str, ...]], roots: Roots, now: datetime, failed: bool,
+    merged: dict[str, tuple[str, ...]], roots: Roots, now: datetime, failed: bool, pid: int = 0,
 ) -> Instance:
     issues: list[Issue] = [Issue.UNIT_FAILED] if failed else []
     server = "server" in merged or "server-bridge" in merged or merged.get("mode") == ("server",)
@@ -548,7 +582,7 @@ def _inspect_paths(
         topology=topology, ccd_directory=ccd_directory, ca_index=ca_index,
         status_file=status_file, log_file=log, ccd=ccd, certificates=certificates,
         sessions=len(connections) if connections is not None else None,
-        issues=tuple(dict.fromkeys(issues)), clients=clients, ca_certificate=ca, server=server,
+        issues=tuple(dict.fromkeys(issues)), clients=clients, ca_certificate=ca, server=server, pid=pid,
     )
 
 

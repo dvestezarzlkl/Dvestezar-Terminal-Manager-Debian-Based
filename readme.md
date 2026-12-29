@@ -1,11 +1,14 @@
 # Dvestezar Terminal Manager - Debian Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.26.20-rc.5
+v2.26.20-rc.6
 
 [ENG](readme_en.md)
 
 [Náhled](preview_v1-3-1.mp4)
+
+- [OpenVPN Manager – klienti, odvolání a odebrání](libs/app/menus/app_46_openvpn_manager/README.md)
+- [PHP Manager – výchozí moduly, šablony a zdroj balíku](docs/php-manager-readiness.md)
 
 ## Návrat po výpadku terminálu
 

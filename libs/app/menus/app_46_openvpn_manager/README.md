@@ -37,8 +37,60 @@ SysApps zajišťuje zámek pro vlastní zápisy a kontrolu změn CA během
 přípravy. Současný zápis z Webminu a SysApps do stejné CA není podporovaný.
 Nedokončený zápis má chráněný záznam pro vrácení. Ruční obnova vyžaduje
 opsání přesného CN. Přidání je ověřitelné novým připojením k běžící
-instanci. Navazující odvolání nebo odebrání musí vyžadovat přesné CN,
-aktualizovat CRL, odpojit zvoleného klienta a ověřit, že se nepřipojí znovu.
+instanci. Zelená zvýrazňuje první volnou IP a výchozí platnost jeden rok.
+Před vystavením zkontrolujte také pobočku, popis a cílovou adresu serveru.
+
+### Odvolání certifikátů a odebrání klienta
+
+Otevřete **OpenVPN Manager → server → l Klienti → číslo klienta**.
+Před potvrzením zkontrolujte službu, CN, pevnou adresu a sériová čísla.
+
+| Volba | Co se stane | Co zůstane |
+| --- | --- | --- |
+| `r` Odvolat certifikáty | Zneplatní certifikáty daného CN a odpojí jeho relace | Profil, klíče, CCD a pevná IP |
+| `d` Odebrat klienta | Provede stejné odvolání a po ověření odpojení odstraní známé klientské soubory | Historie CA a rezervace IP. V tabulce ji označuje `~` |
+
+Obě akce vyžadují přesně opsané CN včetně velikosti písmen. Zadáním `q`
+akci zrušíte. Odvolání je trvalé. Odebraný CCD se přesune pod
+`ccd/.sysapps-removed/<CN>` mimo aktivní profily a zůstane rezervovaný.
+Neznámé soubory, odkazy a nejasná identita zastaví odebrání.
+
+Podporovaný server používá IPv4 tun/subnet, ověřenou Webmin CA, CCD,
+identifikaci podle certifikátového CN a soubor `crl-verify`. Místní
+management musí patřit PID vybrané služby. Lze použít unixový socket nebo
+loopback TCP. Heslo se případně načítá z chráněného souboru. Když ověření
+selže, správce neprovede plošný restart ani změnu CA.
+
+SysApps zkontroluje podpis, platnost nové CRL a všechna předchozí
+odvolání, zveřejní CRL a aktualizuje index. Přes [management OpenVPN](https://openvpn.net/community-docs/management-interface.html)
+ověří relace před a po odpojení. Ostatní klienti musí zůstat připojení.
+Stav v tabulce vychází ze souboru statusu. Po jeho příštím zápisu ho
+obnovíte pomocí F5. [Odvolání certifikátů v OpenVPN](https://openvpn.net/community-docs/revoking-certificates/)
+popisuje roli CRL při dalším připojení.
+
+Pokud po zveřejnění CRL selže aktualizace indexu, odpojení nebo úklid,
+ověřte dostupnost managementu a stav CA. Otevřete aktuální detail a
+zopakujte stejnou akci. Původní CRL se automaticky nevrací.
+Nepoužívejte současně zápis do téže CA z Webminu.
+
+### Navazující návrh záloh a inventury
+
+Tato část popisuje návrh pro #3853. RC.6 ještě nenabízí obnovu ani zápis
+inventury OpenVPN do Hubu.
+
+- Společná správa archivů 7z pro Node-RED a OpenVPN má využít JBLibs
+  `archive_backup`. U VPN je třeba šifrovat i názvy souborů, kontrolovat
+  integritu, původ CA a konzistenci indexu, CRL, čítačů, profilů a CCD.
+  Před obnovou zobrazit rozdíly a vytvořit bezpečnostní kopii. Blokovat
+  obnovení staršího stavu, který by vrátil odvolaný přístup, snížil čítače
+  nebo uvolnil rezervovanou adresu.
+- Hub má přijímat pouze provozní metadata. U instance službu, síť,
+  port, protokol, stav služby, expiraci CA, platnost CRL a čas měření.
+  U klienta CN, pevnou a přidělenou VPN IP, přítomnost CCD, stav spojení,
+  sériové číslo, konec platnosti a odvolání jednotlivých certifikátů.
+  Odlišit zastaralý status od odpojení a rezervovanou IP od používané.
+  Klíče, hesla, profily, obsah CCD, veřejná IP klienta a volné texty
+  zůstávají na serveru.
 
 Testy používají syntetické rozložení legacy `keys/<instance>`, `servers/<instance>/{ccd,logs}`, `clients/<instance>` a oddělené moderní adresáře. OpenSSL CA profily se v přehledu evidují jako soubory. Přesná interpretace libovolných CA skriptů, vzdálené operace a správa volných IP jsou samostatné části navazujícího vývoje.
 

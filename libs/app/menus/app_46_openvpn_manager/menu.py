@@ -10,7 +10,8 @@ from libs.JBLibs.term import en_color, text_color
 
 from .client_inventory import CertificateRecord, CertificateState, Client
 from .client_provision import client_metadata
-from .provision_menu import add_client_dialog, configuration_fields
+from .client_lifecycle import Result
+from .provision_menu import add_client_dialog, client_action_dialog, configuration_fields
 from .inventory import (
     CAHealth, Instance, Inventory, Issue, Role, check_ca, inspect_inventory, inspect_named_instance,
 )
@@ -119,7 +120,8 @@ def _address_label(client: Client) -> str:
 
 def _ccd_label(client: Client, verified: bool) -> str:
     if client.ccd is not None:
-        return str(client.ccd.fixed_ip) if client.ccd.fixed_ip is not None else TXT_VPN_AVAILABLE
+        value = str(client.ccd.fixed_ip) if client.ccd.fixed_ip is not None else TXT_VPN_AVAILABLE
+        return f"~{value}" if client.ccd.removed else value
     return "—" if verified else TXT_VPN_UNKNOWN
 
 
@@ -145,6 +147,8 @@ def _client_items(instance: Instance) -> list[c_menu_item | select_item | None]:
     ]
     for number, (label, client) in enumerate(zip(rows, clients, strict=True), 1):
         items.append(select_item(label, str(number), client))
+    if any(row.ccd and row.ccd.removed for row in clients):
+        items.append(c_menu_item(TXT_VPN_REMOVED_LEGEND, still=True))
     if not clients:
         items.append(c_menu_item(TXT_VPN_NO_CLIENTS, still=True))
     if overview is not None and not overview.links_by_cn:
@@ -182,6 +186,22 @@ def _client_report(client: Client, instance: Instance, ccd_verified: bool) -> _R
     heading, *rows = render_table_rows(records, columns).rows
     report.menu.extend((None, c_menu_item(text_color(heading, en_color.BRIGHT_CYAN))))
     report.menu.extend(c_menu_item(row) for row in rows)
+    if client.ccd and client.ccd.removed:
+        report.menu.append(c_menu_item(TXT_VPN_REMOVED_LEGEND))
+    elif instance.running and instance.clients and instance.clients.links_by_cn:
+        report.menu[0] = c_menu_item(TXT_VPN_GUARDED)
+
+        def action(item: c_menu_item) -> onSelReturn:
+            outcome = client_action_dialog(instance, client, remove=item.choice == "d")
+            if isinstance(outcome.data, Result):
+                outcome.endMenu = True
+            return outcome
+
+        report.menu.extend((
+            None,
+            c_menu_item(text_color(TXT_VPN_REVOKE, en_color.BRIGHT_YELLOW), "r", action),
+            c_menu_item(text_color(TXT_VPN_REMOVE, en_color.BRIGHT_RED), "d", action),
+        ))
     return report
 
 
@@ -225,7 +245,11 @@ class _InstanceReport(_Report):
             if not isinstance(result.item.data, Client):
                 return onSelReturn()
             overview = instance.clients
-            _client_report(result.item.data, instance, overview is not None and overview.ccd_verified).run()
+            report = _client_report(result.item.data, instance, overview is not None and overview.ccd_verified)
+            report.run()
+            if isinstance(report.lastReturn, onSelReturn) and isinstance(report.lastReturn.data, Result):
+                return onSelReturn(ok=report.lastReturn.ok)
+            instance = inspect_named_instance(self.unit)
 
     def _ca_check(self, item: c_menu_item) -> onSelReturn:
         instance = inspect_named_instance(self.unit)
@@ -303,7 +327,7 @@ def _diagnostics_report(inventory: Inventory) -> _Report:
 class menu(c_menu):
     """Read-only OpenVPN instances exposed through the normal SysApps discovery."""
 
-    _VERSION_: str = "0.3.0"
+    _VERSION_: str = "0.4.0"
     inventory: Inventory
 
     def onEnterMenu(self) -> None:

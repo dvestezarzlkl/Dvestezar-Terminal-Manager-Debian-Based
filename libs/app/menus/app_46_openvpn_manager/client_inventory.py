@@ -37,6 +37,7 @@ class CCDProfile:
     fixed_ip: IPv4Address | None
     routes: int
     pushes: int
+    removed: bool = False
 
 
 @dataclass(frozen=True)
