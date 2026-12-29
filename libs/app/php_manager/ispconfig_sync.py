@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import secrets
 import time
+from typing import Literal
 
 from libs.JBLibs.managed_fs import (
     ManagedFsError, ManagedPathSnapshot, ensure_managed_file, restore_managed_path, snapshot_managed_path,
@@ -17,7 +18,7 @@ from .installation_usage import InstallationUsage, read_installation_usage
 from .ispconfig_addon import STATE, extension_installed
 from .ispconfig_api import ApiSettings, ISPConfigApiError, _records, _remote, _settings
 from .ispconfig_form import RegistrationFields, RegistrationForm, registration_form
-from .ispconfig_inventory import read_ispconfig_inventory
+from .ispconfig_inventory import Website, read_ispconfig_inventory
 from .ispconfig_registration import _unit
 from .managed_install import managed_slot_lock
 from .managed_inventory import ManagedPhp, read_managed_builds
@@ -27,11 +28,12 @@ from .managed_jailkit import section_name
 @dataclass(frozen=True)
 class RegistrationChange:
     build: ManagedPhp
-    action: str
+    action: Literal["add", "update", "delete", "adopt"]
     proposal: RegistrationForm
     previous: RegistrationFields | None
     revision: str | None
     settings: ApiSettings = field(repr=False)
+    websites: tuple[Website, ...] = ()
 
     @property
     def changes(self) -> tuple[tuple[str, str, str], ...]:
@@ -100,14 +102,56 @@ def _match(form: RegistrationForm, settings: ApiSettings) -> dict[str, object] |
     return matches[0] if matches else None
 
 
-def _verify_fields(form: RegistrationForm, row: dict[str, object], record_id: int) -> None:
-    if (str(row.get("server_php_id")) != str(record_id)
-            or any(str(row.get(key)) != str(value) for key, value in _fields(form).items())):
+def _verify_fields(
+    form: RegistrationForm, row: dict[str, object], record_id: int, *, local_catalog: bool = False,
+) -> None:
+    """The panel stores unused CGI fields as SQL NULL. A missing key is never evidence."""
+    if str(row.get("server_php_id")) != str(record_id):
         raise ISPConfigApiError("api_conflict")
+    for key, expected in _fields(form).items():
+        if key not in row:
+            raise ISPConfigApiError("api_conflict")
+        value = row[key]
+        if key in ("php_fastcgi_binary", "php_fastcgi_ini_dir") and expected == "":
+            # mariadb --batch emits NULL as text. JSON carries an explicit null.
+            if value == ("NULL" if local_catalog else None):
+                continue
+        if str(value) != str(expected):
+            raise ISPConfigApiError("api_conflict")
 
 
-def review_registration(series: str, desired: RegistrationForm, *, remove: bool = False) -> RegistrationChange:
+def _adoption_sites(form: RegistrationForm) -> tuple[Website, ...]:
+    """Bind the preview to the actual website IDs, names, modes and activity, not just a count."""
+    panel = read_ispconfig_inventory()
+    if (not form.record_id or panel is None or panel.server_id != form.fields.server_id
+            or form.web_count is None):
+        raise ISPConfigApiError("api_target_unverified")
+    sites = panel.websites_for(form.record_id)
+    matches = [r for r in panel.registrations if r.record_id == form.record_id]
+    if len(matches) != 1 or len(sites) != form.web_count:
+        raise ISPConfigApiError("api_conflict")
+    record = matches[0]
+    _verify_fields(form, {
+        **record.values, "server_id": record.server_id, "server_php_id": record.record_id,
+        "name": record.name, "active": "y" if record.active else "n", "client_id": record.client_id,
+        "sortprio": record.sort_priority, "php_jk_section": record.jailkit_section,
+    }, form.record_id, local_catalog=True)
+    return sites
+
+
+def _state_directory() -> ManagedPathSnapshot:
+    folder = snapshot_managed_path(STATE)
+    if folder.kind != "directory" or folder.mode != 0o750 or folder.uid != 0:
+        raise ISPConfigApiError("api_config_permissions")
+    return folder
+
+
+def review_registration(
+    series: str, desired: RegistrationForm, *, remove: bool = False, adopt: bool = False,
+) -> RegistrationChange:
     """Compare local evidence, exact remote row and the root-only receipt before showing the diff."""
+    if adopt and remove:
+        raise ISPConfigApiError("api_conflict")
     if not extension_installed():
         raise ISPConfigApiError("api_extension_missing")
     settings = _settings()
@@ -133,17 +177,24 @@ def review_registration(series: str, desired: RegistrationForm, *, remove: bool 
     owner = snapshot_managed_path(_owner_file(build), max_file_bytes=1024)
     row = _match(desired, settings)
     if actual.record_id is None:
-        if remove or row is not None or owner.kind != "missing" or actual.state != "not_registered":
+        if adopt or remove or row is not None or owner.kind != "missing" or actual.state != "not_registered":
             raise ISPConfigApiError("api_conflict")
         return RegistrationChange(build, "add", desired, None, None, settings)
-    if owner.kind != "file" or owner.mode != 0o600 or owner.uid != 0:
-        raise ISPConfigApiError("api_foreign")
     if not row:
         raise ISPConfigApiError("api_conflict")
     revision = _revision(row)
+    _verify_fields(actual, row, actual.record_id)
+    if adopt:
+        # Never fold edits into adoption, overwrite a stale receipt or adopt a mixed CGI/FPM row.
+        if (desired != actual or actual.state != "registered" or owner.kind != "missing"
+                or f.php_fastcgi_binary or f.php_fastcgi_ini_dir or actual.server.id != f.server_id):
+            raise ISPConfigApiError("api_conflict")
+        _state_directory()
+        return RegistrationChange(build, "adopt", actual, actual.fields, revision, settings, _adoption_sites(actual))
+    if owner.kind != "file" or owner.mode != 0o600 or owner.uid != 0:
+        raise ISPConfigApiError("api_foreign")
     if owner.data != _receipt(actual, actual.record_id, revision):
         raise ISPConfigApiError("api_conflict")
-    _verify_fields(actual, row, actual.record_id)
     if actual.web_count != 0:
         raise ISPConfigApiError("api_in_use")
     return RegistrationChange(build, "delete" if remove else "update", actual if remove else desired,
@@ -152,15 +203,15 @@ def review_registration(series: str, desired: RegistrationForm, *, remove: bool 
 
 def _submit(change: RegistrationChange) -> tuple[int, str | None]:
     """The API receives only a short-lived reference to the locally approved exact change."""
+    if change.action not in ("add", "update", "delete"):
+        raise ISPConfigApiError("api_conflict")
     form = change.proposal
     nonce = secrets.token_hex(24)
     approved = {"host": form.host, "server": form.fields.server_id, "instance": form.instance,
                 "series": change.build.series, "record_id": form.record_id or 0,
                 "action": change.action, "revision": change.revision, "fields": _fields(form),
                 "nonce": nonce, "expires": int(time.time()) + 45}
-    folder = snapshot_managed_path(STATE)
-    if folder.kind != "directory" or folder.mode != 0o750 or folder.uid != 0:
-        raise ISPConfigApiError("api_config_permissions")
+    folder = _state_directory()
     path = STATE / "request.json"
     if snapshot_managed_path(path).kind != "missing":
         raise ISPConfigApiError("api_approval_busy")
@@ -177,14 +228,47 @@ def _submit(change: RegistrationChange) -> tuple[int, str | None]:
     return record_id, None if change.action == "delete" else _revision(result)
 
 
+def _adopt_local(change: RegistrationChange) -> int:
+    """Create only the local receipt under the slot lock. No request or remote write."""
+    form = change.proposal
+    if not form.record_id or not change.revision or change.action != "adopt":
+        raise ISPConfigApiError("api_conflict")
+    path = _owner_file(change.build)
+    before = snapshot_managed_path(path, max_file_bytes=1024)
+    if before.kind != "missing" or snapshot_managed_path(STATE / "request.json").kind != "missing":
+        raise ISPConfigApiError("api_conflict")
+    payload = _receipt(form, form.record_id, change.revision)
+    try:
+        ensure_managed_file(path, payload, mode=0o600, uid=0, gid=0)
+        touch_runtime_operation()
+        row = _match(form, change.settings)
+        saved = snapshot_managed_path(path, max_file_bytes=1024)
+        if (saved.kind != "file" or saved.uid != 0 or saved.gid != 0 or saved.mode != 0o600
+                or saved.data != payload or not row or _revision(row) != change.revision
+                or _adoption_sites(form) != change.websites):
+            raise ISPConfigApiError("api_conflict")
+        _verify_fields(form, row, form.record_id)
+    except (Exception, KeyboardInterrupt):
+        # A concurrent replacement must never be removed as our own.
+        if snapshot_managed_path(path, max_file_bytes=1024).data == payload:
+            restore_managed_path(before)
+        raise
+    return form.record_id
+
+
 def apply_registration(change: RegistrationChange) -> int:
     """Require the same reviewed plan under lock. Never retry a write after an uncertain response."""
     form = change.proposal
     with managed_slot_lock(change.build):
-        fresh = review_registration(change.build.series, form, remove=change.action == "delete")
-        if fresh != change or not fresh.changes:
+        fresh = review_registration(change.build.series, form, remove=change.action == "delete",
+                                    adopt=change.action == "adopt")
+        if fresh != change:
             raise ISPConfigApiError("api_conflict")
         touch_runtime_operation()
+        if fresh.action == "adopt":
+            return _adopt_local(fresh)
+        if not fresh.changes:
+            raise ISPConfigApiError("api_conflict")
         try:
             record_id, revision = _submit(fresh)
             owner = _owner_file(fresh.build)

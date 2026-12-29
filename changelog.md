@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.20-rc.13
+
+- PHP Manager 0.22.0 umí převzít ručně vytvořenou registraci vlastní řady v ISPConfigu (#3555). V detailu řady otevřete i → s. Náhled ukáže službu, cesty CLI/FPM, Jailkit a přiřazené weby.
+- Po opsání ID a potvrzení se znovu ověří registrace a konkrétní weby. Ukládá se pouze místní doklad vlastnictví. ISPConfig, přiřazení webů a běžící PHP se nemění.
+- Hlavička rozlišuje místní správu a registrace bez dokladu. U používané registrace zůstávají změny a odebrání blokované.
+
 ## v2.26.20-rc.12
 
 - PHP Manager 0.21.0 a volitelný modul ISPConfig Remote API umožňují přes HTTPS registrovat vlastní CLI/FPM, změnit název, aktivitu, klienta a prioritu a odebrat samostatnou registraci (#3555). Automaticky sestavený návrh je dostupný i po instalaci.

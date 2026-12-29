@@ -591,10 +591,33 @@ The API accepts a random reference, never arbitrary PHP paths from a caller.
 It checks for collisions and website usage while locking the rows, writes
 through ISPConfig, then verifies before commit. SysApps reads the new state
 again via API and local inventory. Keep the root-only per-series ownership
-receipts on this host. Existing manual registrations are never adopted by
-name. A manual change, missing receipt or uncertain result requires checking
-the panel before retrying. Do not delete the receipt to bypass a conflict.
+receipts on this host. A manual change, lost receipt or uncertain result
+requires checking the panel before retrying. Do not delete an existing
+receipt to bypass a conflict.
 
 The local connection file is /etc/jb_sys_apps/ispconfig-api.json, mode 0600.
 Credentials are stored only in the local settings file and used in HTTPS
 login. Exports, Hub data and command output carry no credentials or sessions.
+
+### Adopting a manual registration
+
+In **PHP Manager → mX.Y → i**, the header shows whether this host has an
+ownership receipt. Use **s** on an existing manual registration of a managed
+CLI/FPM installation. This requires the local Remote API module and account
+described above. APT installations and ambiguous matches are ineligible.
+
+1. Check the host, installation UUID, PHP build, panel server, registration ID,
+   CLI and FPM paths, Jailkit section, client, priority and assigned websites.
+   A name alone never establishes ownership. The proposal must match the
+   current record exactly. Discard unsaved edits before adoption.
+2. Retype the displayed server_php_id and confirm. Esc, a different ID or
+   declining confirmation leaves the registration unmanaged.
+3. SysApps rechecks the installation, remote revision, local catalog and exact
+   website assignments under the installation lock. It writes only the local
+   root-owned receipt (0600) in /etc/jb_sys_apps/ispconfig-php, verifies it
+   and checks the panel again. A failed verification rolls back its own receipt.
+   No API write, reassignment, FPM restart or Jailkit change is involved.
+
+A registration may already serve websites. Adoption leaves them in place.
+Changes and removal still require verified zero website usage. A conflicting
+receipt or panel change must be investigated before trying again.

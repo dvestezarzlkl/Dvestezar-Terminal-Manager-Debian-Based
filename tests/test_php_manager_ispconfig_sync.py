@@ -12,6 +12,8 @@ from unittest.mock import patch
 from libs.JBLibs.managed_fs import ManagedPathSnapshot
 from libs.app.php_manager import ispconfig_api as api, ispconfig_sync as sync
 from libs.app.php_manager.ispconfig_form import RegistrationFields, RegistrationForm, PanelChoice
+from libs.app.php_manager.ispconfig_inventory import ISPConfigInventory, Website
+from libs.app.php_manager.ispconfig_registration import Registration
 from libs.app.php_manager.managed_inventory import managed_php
 
 
@@ -103,7 +105,7 @@ class RegistrationTests(unittest.TestCase):
                 sync.review_registration("8.4", form)
         self.assertFalse(self.actions)
 
-    def test_foreign_manual_record_never_adopted(self) -> None:
+    def test_normal_actions_never_adopt_a_manual_record(self) -> None:
         self.create()
         self.files.clear()
         for remove in (True, False):
@@ -190,3 +192,153 @@ class RegistrationTests(unittest.TestCase):
             instance._sync(SimpleNamespace(choice="r"))
             confirm.assert_not_called()
         self.assertEqual(self.actions, ["add"])
+
+    def manual(self, *, assigned: bool = True) -> ISPConfigInventory:
+        """A matching manual panel entry with no ownership file."""
+        self.form = replace(self.base, record_id=22, state="registered", web_count=int(assigned))
+        fields = sync._fields(self.form)
+        self.row = dict(fields, server_php_id=22, revision="a" * 64)
+        paths = {k: str(v) for k, v in fields.items() if k.startswith("php_") and k != "php_jk_section"}
+        record = Registration(22, True, paths, 1, int(assigned), name=self.form.fields.name,
+                              client_id=0, sort_priority=100, jailkit_section="phpsys_php84")
+        sites = (Website(3, "web.test", "vhost", True, "php-fpm", 22),) if assigned else ()
+        panel = ISPConfigInventory(1, (record,), sites, None)
+        inventory = patch.object(sync, "read_ispconfig_inventory", return_value=panel)
+        inventory.start()
+        self.addCleanup(inventory.stop)
+        return panel
+
+    def test_explicit_adoption_only_records_local_ownership_with_live_web(self) -> None:
+        panel = self.manual()
+        before = dict(self.row)
+        plan = sync.review_registration("8.4", self.form, adopt=True)
+        self.assertEqual((plan.action, plan.websites, plan.changes), ("adopt", panel.websites, ()))
+        self.assertNotIn("never-export", repr(plan))
+        self.assertFalse(self.files)
+        with patch.object(sync, "_submit", side_effect=AssertionError("unexpected submission")):
+            self.assertEqual(sync.apply_registration(plan), 22)
+        self.assertEqual(self.row, before)
+        self.assertEqual(list(self.files), ["8.4.json"])
+        receipt = self.files["8.4.json"]
+        self.assertEqual((receipt.uid, receipt.gid, receipt.mode), (0, 0, 0o600))
+        self.assertEqual(json.loads(receipt.data), {"host": "dev-vm", "instance": self.form.instance,
+                         "server": 1, "id": 22, "revision": "a" * 64})
+        self.assertTrue(sync.locally_owned(self.form, "8.4"))
+        for remove in (False, True):
+            with self.assertRaisesRegex(api.ISPConfigApiError, "api_in_use"):
+                sync.review_registration("8.4", self.form, remove=remove)
+        with self.assertRaisesRegex(api.ISPConfigApiError, "api_conflict"):
+            sync.apply_registration(plan)
+        self.assertFalse(self.actions)
+
+    def test_panel_null_cgi_is_empty_but_missing_fields_and_paths_are_not(self) -> None:
+        panel = self.manual()
+        record = panel.registrations[0]
+        for key in ("php_fastcgi_binary", "php_fastcgi_ini_dir"):
+            record.values[key] = "NULL"
+            self.row[key] = None
+        plan = sync.review_registration("8.4", self.form, adopt=True)
+        for key in ("php_fastcgi_binary", "php_fastcgi_ini_dir"):
+            for invalid in ("NULL", "/usr/bin/php-cgi", " "):
+                self.row[key] = invalid
+                with self.assertRaisesRegex(api.ISPConfigApiError, "api_conflict"):
+                    sync.apply_registration(plan)
+            del self.row[key]
+            with self.assertRaisesRegex(api.ISPConfigApiError, "api_conflict"):
+                sync.apply_registration(plan)
+            self.row[key] = None
+            record.values[key] = "/usr/bin/php-cgi"
+            with self.assertRaisesRegex(api.ISPConfigApiError, "api_conflict"):
+                sync.apply_registration(plan)
+            record.values[key] = "NULL"
+        self.assertFalse(self.files)
+        self.assertEqual(sync.apply_registration(plan), 22)
+        with self.assertRaisesRegex(api.ISPConfigApiError, "api_in_use"):
+            sync.review_registration("8.4", self.form, remove=True)
+        self.assertFalse(self.actions)
+
+    def test_unused_adopted_registration_uses_existing_update_and_removal(self) -> None:
+        self.manual(assigned=False)
+        sync.apply_registration(sync.review_registration("8.4", self.form, adopt=True))
+        updated = self.form.with_choices(0, 101, "phpsys_php84")
+        self.assertEqual(sync.apply_registration(sync.review_registration("8.4", updated)), 22)
+        self.assertEqual(sync.apply_registration(sync.review_registration("8.4", self.form, remove=True)), 22)
+        self.assertEqual(self.actions, ["update", "delete"])
+        self.assertFalse(self.files)
+
+    def test_adoption_rejects_missing_ambiguous_mismatched_and_edited_records(self) -> None:
+        with self.assertRaisesRegex(api.ISPConfigApiError, "api_conflict"):
+            sync.review_registration("8.4", self.base, adopt=True)
+        panel = self.manual()
+        for candidate in (self.form.with_choices(0, 105, "phpsys_php84"), replace(self.form, instance="other"),
+                          replace(self.form, host="other"), replace(self.form, record_id=99)):
+            with self.assertRaises(api.ISPConfigApiError):
+                sync.review_registration("8.4", candidate, adopt=True)
+        with self.assertRaises(api.ISPConfigApiError):
+            sync.review_registration("8.4", self.form, adopt=True, remove=True)
+        for rows in ([], [self.row, self.row], [dict(self.row, php_cli_binary="/usr/bin/php8.4")],
+                     [dict(self.row, php_jk_section="php8_4")], [dict(self.row, server_id=2)],
+                     [dict(self.row, revision="")], [dict(self.row, server_php_id=1)]):
+            with patch.object(sync, "_remote", return_value=rows), self.assertRaises(api.ISPConfigApiError):
+                sync.review_registration("8.4", self.form, adopt=True)
+        for invalid in (None, replace(panel, server_id=2), replace(panel, websites=()),
+                        replace(panel, registrations=(replace(panel.registrations[0], name="edited"),))):
+            with patch.object(sync, "read_ispconfig_inventory", return_value=invalid), self.assertRaises(api.ISPConfigApiError):
+                sync.review_registration("8.4", self.form, adopt=True)
+        self.form = replace(self.form, web_count=None)
+        with self.assertRaises(api.ISPConfigApiError):
+            sync.review_registration("8.4", self.form, adopt=True)
+        self.assertFalse(self.files or self.actions)
+
+    def test_adoption_rechecks_revision_web_identity_and_existing_receipt(self) -> None:
+        panel = self.manual()
+        plan = sync.review_registration("8.4", self.form, adopt=True)
+        changed = replace(panel, websites=(replace(panel.websites[0], id=7, domain="other.test"),))
+        with patch.object(sync, "read_ispconfig_inventory", return_value=changed), self.assertRaises(api.ISPConfigApiError):
+            sync.apply_registration(plan)
+        with patch.object(sync, "_remote", return_value=[dict(self.row, revision="c"*64)]), self.assertRaises(api.ISPConfigApiError):
+            sync.apply_registration(plan)
+        self.assertFalse(self.files)
+        self.save(sync.STATE / "8.4.json", b"existing", 0o600, 0, 0)
+        with self.assertRaisesRegex(api.ISPConfigApiError, "api_conflict"):
+            sync.apply_registration(plan)
+        self.assertEqual(self.files["8.4.json"].data, b"existing")
+        self.assertFalse(self.actions)
+
+    def test_adoption_rolls_back_own_receipt_on_failed_verification(self) -> None:
+        self.manual()
+        plan = sync.review_registration("8.4", self.form, adopt=True)
+        for response in ([], [dict(self.row, revision="b" * 64)], api.ISPConfigApiError("api_readback")):
+            with patch.object(sync, "_remote", side_effect=[[self.row], response]), self.assertRaises(api.ISPConfigApiError):
+                sync.apply_registration(plan)
+            self.assertFalse(self.files or self.actions)
+
+        def fail_after_write(*args: Any, **kwargs: Any) -> None:
+            self.save(*args, **kwargs)
+            raise OSError("write failed")
+        with patch.object(sync, "ensure_managed_file", side_effect=fail_after_write), self.assertRaises(OSError):
+            sync.apply_registration(plan)
+        self.assertFalse(self.files or self.actions)
+
+    def test_adoption_menu_requires_matching_id_and_confirmation(self) -> None:
+        from libs.app.menus.app_45_php_manager import menu as ui
+        self.manual()
+        instance = ui._ISPConfigMenu()
+        instance._original = instance.form = self.form
+        usage = SimpleNamespace(installation=SimpleNamespace(series="8.4", managed=True))
+        instance.usage = usage
+        with patch.object(ui, "printBlock"), patch.object(ui, "extension_installed", return_value=True), \
+                patch.object(ui, "get_input", side_effect=[None, "23", "22", "22"]), \
+                patch.object(ui, "confirm", side_effect=[False, True]) as confirm, \
+                patch.object(ui, "current_usage", return_value=usage), patch.object(ui, "registration_form", return_value=self.form):
+            instance.onShowMenu()
+            self.assertIn("s", [item.choice for item in instance.menu])
+            for prompts in (0, 0, 1):
+                instance._sync(SimpleNamespace(choice="s"))
+                self.assertEqual(confirm.call_count, prompts)
+                self.assertFalse(self.files)
+            instance._sync(SimpleNamespace(choice="s"))
+            self.assertTrue(sync.locally_owned(self.form, "8.4"))
+            instance.onShowMenu()
+            self.assertFalse({"a", "s", "r", "v", "n"} & {item.choice for item in instance.menu})
+            self.assertFalse(self.actions)

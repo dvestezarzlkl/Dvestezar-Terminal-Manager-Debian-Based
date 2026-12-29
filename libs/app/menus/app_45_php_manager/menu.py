@@ -64,7 +64,7 @@ from libs.app.php_manager.ispconfig_inventory import ISPConfigInventory, read_is
 from libs.app.php_manager.ispconfig_addon import extension_installed
 from libs.app.php_manager.ispconfig_api import ISPConfigApiError, review_api
 from libs.app.php_manager.ispconfig_sync import (
-    apply_registration, current_usage, locally_owned, review_registration,
+    RegistrationChange, apply_registration, current_usage, locally_owned, review_registration,
 )
 from libs.app.php_manager.ini_editor import observed_ini, verify_loaded_ini
 from libs.app.php_manager.module_packages import ModulePlan, download_modules, resolve_modules
@@ -970,7 +970,7 @@ def _removal_lines(review: Removal) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def _registration_lines(form: RegistrationForm) -> tuple[str, ...]:
+def _registration_lines(form: RegistrationForm, *, hint: str | None = None) -> tuple[str, ...]:
     fields = form.fields
     empty_cgi = TXT_PHP_ISP_NO_CGI if form.instance and not fields.php_fastcgi_binary else None
     values = (
@@ -993,7 +993,7 @@ def _registration_lines(form: RegistrationForm) -> tuple[str, ...]:
     )
     return (
         "ISPConfig / System / Additional PHP Versions",
-        TXT_PHP_API_HINT if form.instance and extension_installed() else TXT_PHP_ISP_PANEL_APPLY,
+        hint or (TXT_PHP_API_HINT if form.instance and extension_installed() else TXT_PHP_ISP_PANEL_APPLY),
         *(f"{label}  {value if value is not None else TXT_PHP_ISP_NOT_APPLICABLE}" for label, value in values),
         f"{TXT_PHP_ISP_REGISTRATION_STATE}  {form.state}",
         *((f"{TXT_PHP_ISP_DIFF}  {', '.join(form.differences)}",) if form.differences else ())
@@ -1019,6 +1019,7 @@ class _ISPConfigMenu(c_menu):
     def onShowMenu(self) -> None:
         fields = self.form.fields
         series = self.usage.installation.series
+        owned = self.usage.installation.managed and locally_owned(self.form, series)
         self.title = c_menu_block_items([
             (TXT_PHP_ISPCONFIG_FIELDS, "c"), (f"PHP {series}", fields.name),
             ("server_php_id", str(self.form.record_id or "—")),
@@ -1031,9 +1032,16 @@ class _ISPConfigMenu(c_menu):
                      c_menu_item(TXT_PHP_EXPORT, "e", self._export)]
         if not self.usage.installation.managed:
             return
+        if self.form.record_id:
+            label = TXT_PHP_API_OWNED if owned else TXT_PHP_API_MANUAL
+            self.title.append((TXT_PHP_API_OWNER, text_color(label, en_color.GREEN if owned else en_color.BRIGHT_YELLOW)))
+            self.title.append((TXT_PHP_ISPCONFIG_WEB_COUNT, TXT_PHP_NOT_VERIFIED if self.form.web_count is None
+                               else str(self.form.web_count)))
         if not extension_installed():
             self.menu.append(c_menu_item(TXT_PHP_API_MISSING))
-        elif self.form.state == "not_registered" or locally_owned(self.form, series):
+        elif owned and self.form.web_count != 0:
+            self.menu.append(c_menu_item(text_color(TXT_PHP_API_PROTECTED, en_color.BRIGHT_YELLOW)))
+        elif self.form.state == "not_registered" or owned:
             self.menu.extend([
                 c_menu_item(TXT_PHP_API_NAME, "n", self._name),
                 c_menu_item(TXT_PHP_API_ACTIVE, "v", self._active, atRight=fields.active),
@@ -1041,8 +1049,10 @@ class _ISPConfigMenu(c_menu):
             ])
             if self.form.record_id:
                 self.menu.append(c_menu_item(TXT_PHP_API_ACTIONS["delete"], "r", self._sync))
+        elif self.form.state == "registered" and self.form.record_id and not self.form.differences:
+            self.menu.append(c_menu_item(TXT_PHP_API_ACTIONS["adopt"], "s", self._sync))
         else:
-            self.menu.append(c_menu_item(text_color(api_message("api_foreign"), en_color.BRIGHT_YELLOW)))
+            self.menu.append(c_menu_item(text_color(api_message("api_target_unverified"), en_color.BRIGHT_YELLOW)))
 
     def _name(self, item: c_menu_item) -> onSelReturn:
         name = get_input(TXT_PHP_API_NAME, rgx=r"[a-zA-Z0-9 ._()+-]{1,100}\Z", maxLen=100,
@@ -1056,17 +1066,25 @@ class _ISPConfigMenu(c_menu):
         self.form = replace(self.form, fields=replace(self.form.fields, active=value))
         return onSelReturn()
 
-    def _sync(self, item: c_menu_item) -> onSelReturn:
-        series = self.usage.installation.series
-        try:
-            with runtime_operation("php_review_registration"):
-                change = review_registration(series, self.form, remove=item.choice == "r")
-            if not change.changes:
-                return onSelReturn(ok=api_message("api_record_matches"))
-            action = TXT_PHP_API_ACTIONS[change.action]
+    @staticmethod
+    def _confirm_registration(change: RegistrationChange) -> bool:
+        action = TXT_PHP_API_ACTIONS[change.action]
+        if change.action == "adopt":
+            header = c_menu_block_items([(text_color(action, en_color.BRIGHT_CYAN), change.build.version)])
+            lines = list(_registration_lines(change.proposal, hint=TXT_PHP_API_ADOPT_CHECKED))
+            if change.websites:
+                rows = [{"id": site.id, "domain": site.domain, "php": site.php,
+                         "state": TXT_PHP_SITE_ACTIVE if site.active else TXT_PHP_DISABLED}
+                        for site in change.websites]
+                fields = {"id": TableField("ID"), "domain": TableField(TXT_PHP_ASSIGNED_WEBS, max_width=60),
+                          "php": TableField("PHP"), "state": TableField(TXT_PHP_API_WEB_STATE)}
+                lines.extend(render_table_rows(rows, fields)[0])
+            lines.append(text_color(TXT_PHP_API_ADOPT_SCOPE, en_color.BRIGHT_YELLOW))
+            printBlock(header, c_menu_block_items(lines), charObal="|")
+        else:
             header = c_menu_block_items([
                 (text_color(action, en_color.BRIGHT_CYAN), "c"),
-                (f"PHP {series}", change.proposal.host),
+                (f"PHP {change.build.series}", change.proposal.host),
                 ("server_php_id", str(change.proposal.record_id or "—")),
                 ("CLI", str(change.proposal.fields.php_cli_binary)),
             ])
@@ -1077,12 +1095,23 @@ class _ISPConfigMenu(c_menu):
             }
             rows = [{"field": k, "before": old, "after": new} for k, old, new in change.changes]
             printBlock(header, c_menu_block_items([*render_table_rows(rows, fields)[0], TXT_PHP_API_SCOPE]), charObal="|")
-            if change.action == "delete":
-                answer = get_input(TXT_PHP_API_TYPE_ID.format(id=change.proposal.record_id))
-                if answer != str(change.proposal.record_id):
-                    return onSelReturn(ok=TXT_PHP_CANCELLED)
-            if not confirm(TXT_PHP_API_CONFIRM.format(action=action), processingText=TXT_PHP_API_PROGRESS):
-                return onSelReturn()
+        if change.action in ("delete", "adopt"):
+            prompt = TXT_PHP_API_ADOPT_ID if change.action == "adopt" else TXT_PHP_API_TYPE_ID
+            if get_input(prompt.format(id=change.proposal.record_id)) != str(change.proposal.record_id):
+                return False
+        if change.action == "adopt":
+            return confirm(TXT_PHP_API_ADOPT_CONFIRM, processingText=TXT_PHP_API_ADOPT_PROGRESS)
+        return confirm(TXT_PHP_API_CONFIRM.format(action=action), processingText=TXT_PHP_API_PROGRESS)
+
+    def _sync(self, item: c_menu_item) -> onSelReturn:
+        series = self.usage.installation.series
+        try:
+            with runtime_operation("php_review_registration"):
+                change = review_registration(series, self.form, remove=item.choice == "r", adopt=item.choice == "s")
+            if change.action != "adopt" and not change.changes:
+                return onSelReturn(ok=api_message("api_record_matches"))
+            if not self._confirm_registration(change):
+                return onSelReturn(ok=TXT_PHP_CANCELLED)
             with runtime_operation("php_apply_registration"):
                 result = apply_registration(change)
                 self.usage = current_usage(series)
@@ -1092,7 +1121,11 @@ class _ISPConfigMenu(c_menu):
             if ((change.action == "delete" and self.form.state != "not_registered")
                     or (change.action != "delete" and self.form.record_id != result)):
                 return onSelReturn(err=api_message("api_readback"))
-            return onSelReturn(ok=TXT_PHP_API_DONE.format(id=result, action=action))
+            if change.action == "adopt":
+                if not locally_owned(self.form, series):
+                    return onSelReturn(err=api_message("api_conflict"))
+                return onSelReturn(ok=TXT_PHP_API_ADOPT_DONE.format(id=result))
+            return onSelReturn(ok=TXT_PHP_API_DONE.format(id=result, action=TXT_PHP_API_ACTIONS[change.action]))
         except ISPConfigApiError as error:
             return onSelReturn(err=api_message(str(error)))
         except (ManagedInstallError, ManagedFsError, OSError, ValueError, subprocess.SubprocessError) as error:
@@ -1147,7 +1180,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.21.0"
+    _VERSION_: str = "0.22.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
