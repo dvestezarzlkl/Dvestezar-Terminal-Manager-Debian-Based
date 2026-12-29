@@ -32,7 +32,7 @@ jobs:
             ca-certificates curl git python3 build-essential autoconf pkg-config xz-utils re2c bison \
             libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev libfcgi-bin \
             zlib1g-dev libzip-dev libonig-dev libicu-dev libbz2-dev libgd-dev libldap2-dev \
-            libreadline-dev libxslt1-dev libpq-dev libmagickwand-dev libtidy-dev libc-client2007e-dev \
+            libedit-dev libxslt1-dev libpq-dev libmagickwand-dev libtidy-dev libc-client2007e-dev \
             libkrb5-dev libexpat1-dev
           useradd --create-home --shell /bin/bash phpbuild
           install -d -o phpbuild -g phpbuild -m 700 /home/phpbuild/output
@@ -53,6 +53,7 @@ jobs:
           set -euo pipefail
           if [[ "$PLATFORM" == 22.04 ]]; then
             cp /home/phpbuild/jammy/php-8.2.37-cli-fpm.tar.gz /home/phpbuild/php.tar.gz
+            echo "34eb380ec5352764dec57bcc9ec5f7b0eddd5d03846ecd79afad3fd2411ecedd  /home/phpbuild/php.tar.gz" | sha256sum --check
           else
             python3 - <<'PY'
           import json, os, hashlib, subprocess

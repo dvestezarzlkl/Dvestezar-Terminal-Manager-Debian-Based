@@ -41,10 +41,11 @@ while read -r name module_version digest; do
     tar -xzf "$package.tgz" --no-same-owner "$package"
     mv "$package" "php-$version/ext/$name"
 done < "$project/module_sources.tsv"
-build() (
+failures=()
+compile_one() (
     name="$1"
     shift
-    cd "php-$version/ext/$name"
+    cd "php-$version/ext/$name" || exit 1
     echo "Compiling $name for PHP $version API $api on Ubuntu $ubuntu"
     if ! { "$runtime/bin/phpize" && ./configure --with-php-config="$runtime/bin/php-config" "$@" &&
             make -j3 && install -m 0644 "modules/$name.so" "$work/modules/"; } >"$work/$name.log" 2>&1; then
@@ -52,6 +53,9 @@ build() (
         exit 1
     fi
 )
+build() {
+    compile_one "$@" || failures+=("$1")
+}
 build bcmath --enable-bcmath
 build bz2 --with-bz2
 build gd --enable-gd --with-external-gd
@@ -59,7 +63,7 @@ build imap --with-imap=/usr --with-kerberos --with-imap-ssl
 build ldap --with-ldap --with-libdir=lib/x86_64-linux-gnu
 build pgsql --with-pgsql
 build pdo_pgsql --with-pdo-pgsql
-build readline --with-readline
+build readline --with-libedit
 build soap --enable-soap
 build tidy --with-tidy
 build xsl --with-xsl
@@ -69,6 +73,10 @@ build memcache --enable-memcache
 build redis --enable-redis --disable-redis-igbinary
 build xmlrpc --with-xmlrpc
 build xdebug --enable-xdebug
+if (( ${#failures[@]} )); then
+    echo "Failed modules: ${failures[*]}" >&2
+    exit 1
+fi
 
 args=(-n -d "zend_extension=$runtime/lib/php/extensions/no-debug-non-zts-$api/opcache.so")
 names=()
