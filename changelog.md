@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.20-rc.8
+
+- PHP Manager sestavuje PHP 8.2 CLI a FPM také pro Ubuntu 22.04 x86_64 ze stejných ověřených zdrojů jako ostatní cíle (#3554).
+
 ## v2.26.20-rc.7
 
 - PHP Manager 0.17.0 umí při přidání vlastního PHP doplnit z šablony moduly dostupné pro stejné PHP API v APT. Ověří původní archiv, kontrolní součty doplňků, knihovny a načtení v CLI i FPM včetně funkčního testu Imagicku a Xdebugu. Systémové PHP se nemění. Ověření se opakuje před aktualizací i návratem (#3554, #3556).

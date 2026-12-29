@@ -1,0 +1,37 @@
+name: Build PHP 8.2 on Ubuntu 22.04
+
+on:
+  push:
+    branches: [prerelease]
+    paths:
+      - .github/workflows/build-php82-jammy.yml
+      - libs/app/php_manager/build_php82.sh
+      - libs/app/php_manager/build_profiles.tsv
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  jammy:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build and verify the pinned PHP 8.2 CLI and FPM pair
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential autoconf bison re2c pkg-config curl xz-utils \
+            libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev libfcgi-bin \
+            zlib1g-dev libzip-dev libonig-dev libicu-dev
+          version="$(awk -F '\t' '$1 ~ /^8[.]2[.]/ {print $1; exit}' libs/app/php_manager/build_profiles.tsv)"
+          echo "PHP_VERSION=$version" >> "$GITHUB_ENV"
+          bash libs/app/php_manager/build_php82.sh "$RUNNER_TEMP" "$version"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: php-${{ env.PHP_VERSION }}-ubuntu22.04-x86_64-cli-fpm
+          path: ${{ runner.temp }}/phpsys-${{ env.PHP_VERSION }}.*/php-${{ env.PHP_VERSION }}-cli-fpm.tar.gz
+          if-no-files-found: error
