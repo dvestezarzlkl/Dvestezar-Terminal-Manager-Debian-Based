@@ -1055,7 +1055,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.20.0"
+    _VERSION_: str = "0.20.1"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 

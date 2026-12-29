@@ -110,7 +110,9 @@ def _replace(text: str, name: str, desired: str) -> str:
     elif not desired:
         return text
     else:
-        left, right = text + ("\n" if text and not text.endswith("\n") else ""), ""
+        # A foreign last line without a terminator must survive a full add/remove
+        # cycle byte-for-byte. In that case put complete blocks before the original.
+        left, right = (text, "") if text.endswith("\n") else ("", text)
     if any(section.lower() in (name, name + "_links") for section in _parse(left + right).sections()):
         raise conflict
     return left + desired + right

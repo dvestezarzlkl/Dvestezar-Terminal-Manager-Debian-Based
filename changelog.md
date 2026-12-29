@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.20-rc.11
+
+- PHP Manager 0.20.1 zachová původní jk_init.ini po přidání a odebrání vlastních sekcí přesně po bajtech i u souboru bez koncového odřádkování. Ověřeno na kopii konfigurace dev-vm a v regresním testu (#3555).
+
 ## v2.26.20-rc.10
 
 - PHP Manager 0.20.0 spravuje sekce Jailkitu pro vlastní PHP při instalaci, změně buildu i modulů, návratu a odebrání. Volba j zkontroluje všechny existující vlastní instalace a po potvrzení zálohuje jk_init.ini a opraví sekce (#3555).

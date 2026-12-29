@@ -97,6 +97,16 @@ class JailkitTests(unittest.TestCase):
             jk.sync_slot(build, remove=True)
         self.assertEqual(self.config.read_bytes(), self.original)
 
+    def test_unterminated_foreign_file_survives_add_remove_in_arbitrary_order(self) -> None:
+        original = self.original.rstrip(b"\r\n")
+        self.config.write_bytes(original)
+        jk.apply_jailkit(jk.review_jailkit())
+        self.assertTrue(self.config.read_bytes().endswith(original))
+        self.assertFalse(any(row.changed for row in jk.review_jailkit().entries))
+        for index in (2, 1, 4, 0, 3):
+            jk.sync_slot(self.builds[index], remove=True)
+        self.assertEqual(self.config.read_bytes(), original)
+
     def test_symlinked_build_update_and_rollback_keep_stable_cli(self) -> None:
         build = self.builds[0]
         cli = build.prefix / "bin/php"
