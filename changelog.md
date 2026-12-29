@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.20-rc.9
+
+- Sestavení CLI a FPM pro Ubuntu 22.04 bere všechny podporované řady ze společného katalogu vydaných sestav (#3554, #3556).
+
 ## v2.26.20-rc.8
 
 - PHP Manager 0.18.0 nabízí ve vlastní řadě správu přidaných modulů. Zobrazí zdroj, verze před změnou a po ní, dotčené weby a před přepnutím ověří CLI i FPM. Podporuje obnovu z disku a návrat při selhání restartu nebo kontroly. Vlastní úpravy php.ini mimo spravovaný blok zůstanou zachované (#3554, #3556).

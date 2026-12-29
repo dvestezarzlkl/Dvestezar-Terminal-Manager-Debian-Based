@@ -1,4 +1,4 @@
-name: Build PHP 8.2 on Ubuntu 22.04
+name: Build managed PHP on Ubuntu 22.04
 
 on:
   push:
@@ -13,23 +13,46 @@ permissions:
   contents: read
 
 jobs:
+  profiles:
+    runs-on: ubuntu-24.04
+    outputs:
+      php: ${{ steps.versions.outputs.php }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: versions
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          versions = [item["version"] for item in json.loads(
+              Path("libs/app/php_manager/published_builds.json").read_text(encoding="ascii"))["builds"]]
+          print(f"php={json.dumps(versions)}")
+          PY
+
   jammy:
+    needs: profiles
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ${{ fromJSON(needs.profiles.outputs.php) }}
+    env:
+      PHP_VERSION: ${{ matrix.php }}
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Build and verify the pinned PHP 8.2 CLI and FPM pair
+      - name: Build and verify the pinned PHP CLI and FPM pair
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential autoconf bison re2c pkg-config curl xz-utils \
             libxml2-dev libsqlite3-dev libsystemd-dev libssl-dev libcurl4-openssl-dev libfcgi-bin \
             zlib1g-dev libzip-dev libonig-dev libicu-dev
-          version="$(awk -F '\t' '$1 ~ /^8[.]2[.]/ {print $1; exit}' libs/app/php_manager/build_profiles.tsv)"
-          echo "PHP_VERSION=$version" >> "$GITHUB_ENV"
-          bash libs/app/php_manager/build_php82.sh "$RUNNER_TEMP" "$version"
+          bash libs/app/php_manager/build_php82.sh "$RUNNER_TEMP" "$PHP_VERSION"
       - uses: actions/upload-artifact@v6
         with:
           name: php-${{ env.PHP_VERSION }}-ubuntu22.04-x86_64-cli-fpm
