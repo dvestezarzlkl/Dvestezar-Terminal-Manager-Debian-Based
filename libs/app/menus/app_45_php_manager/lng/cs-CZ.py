@@ -216,6 +216,19 @@ TXT_PHP_RELEASE_PROFILE = "Které moduly potřebujete pro PHP {version}?"
 TXT_PHP_RELEASE_DEFAULT_PROFILE = "Použít jen výchozí moduly z archivu PHP"
 TXT_PHP_RELEASE_TEMPLATE_CHECK = "Šablona doplní moduly jen k tomuto PHP. V náhledu uvidíte jejich zdroj."
 TXT_PHP_RELEASE_PROFILE_UNAVAILABLE = "Pro tuto šablonu chybí zdroj některých modulů. Instalace se nespustila."
+TXT_PHP_ISP_NO_CGI = "Ponechte prázdné (vlastní PHP má jen CLI a FPM)."
+TXT_PHP_JK_REVIEW = "Zkontrolovat a opravit Jailkit pro vlastní PHP"
+TXT_PHP_JK_MISSING = "Sekce neověřena. V PHP Manageru zvolte j pro kontrolu Jailkitu."
+TXT_PHP_JK_ABSENT = "Soubor /etc/jailkit/jk_init.ini chybí. Samostatné PHP se obejde bez Jailkitu."
+TXT_PHP_JK_CHANGE = "doplnit / opravit"
+TXT_PHP_JK_PRIVATE = "jen CLI, soukromé php.ini"
+TXT_PHP_JK_BACKUP = "Záloha původního souboru"
+TXT_PHP_JK_SCOPE = "Upraví jen vlastní sekce CLI. Registrace ISPConfigu a existující jaily zůstanou beze změny."
+TXT_PHP_JK_CONFIRM = "Zálohovat jk_init.ini a uložit uvedené změny?"
+TXT_PHP_JK_PROGRESS = "Ověřuji a ukládám sekce Jailkitu…"
+TXT_PHP_JK_CURRENT = "Sekce vlastního PHP jsou v pořádku. Žádné změny."
+TXT_PHP_JK_DONE = "Sekce Jailkitu uloženy a ověřeny."
+TXT_PHP_JK_ERROR = "Sekce Jailkitu se nepodařilo ověřit nebo uložit."
 TXT_PHP_ISP_PANEL_APPLY = "Tyto hodnoty vyplňte v panelu ISPConfig. Remote API registrace PHP pouze čte."
 TXT_PHP_ISP_ALL_CLIENTS = "Všichni klienti (0)"
 TXT_PHP_ISP_NOT_APPLICABLE = "N/A nebo neověřeno"
@@ -298,6 +311,7 @@ TXT_PHP_MODULE_CONFIRM = "Stáhnout moduly a vyzkoušet je v CLI i FPM před ins
 TXT_PHP_MODULE_FETCH = "Stahuji a ověřuji moduly bez instalace systémových balíků…"
 TXT_PHP_MODULE_TESTED = "Moduly ověřené v CLI i FPM"
 TXT_PHP_INSTALL_ERRORS = {
+    "jailkit_conflict": "Konflikt v Jailkitu. Zkontrolujte vlastníka, oprávnění a případné ruční změny sekce.",
     "module_source": "Pro tento systém a PHP chybí ověřený balík modulů ze zdrojů.",
     "module_index": "Seznam balíků APT nelze ověřit.",
     "module_download": "Stažení modulů selhalo. Zkontrolujte dostupnost zdroje a aktuálnost seznamů APT.",

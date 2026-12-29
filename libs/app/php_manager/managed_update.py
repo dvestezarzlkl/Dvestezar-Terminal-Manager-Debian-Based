@@ -16,6 +16,7 @@ from .discovery import discover_php
 from .fpm_service import verify_fpm
 from .installation_usage import read_installation_usage
 from .managed_health import WebProbe, check_candidate, check_running
+from .managed_jailkit import sync_slot
 from .managed_install import (
     ManagedInstallError, ManagedInstallPlan, _check_cli, _check_runtime_libraries,
     _receipt, _staged_php, managed_slot_lock, target_managed,
@@ -179,6 +180,7 @@ def _switch(change: Change, candidate: Path, service: c_service) -> None:
         ensure_managed_file(build.receipt, change.target.activate(change.origin), mode=0o600, uid=0, gid=0)
         if change.target.build not in read_managed_builds():
             raise ManagedInstallError("receipt_check")
+        sync_slot(change.target.build)
     except (Exception, KeyboardInterrupt) as failure:
         try:
             point_current(build, change.origin)

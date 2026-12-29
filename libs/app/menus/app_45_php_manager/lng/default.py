@@ -216,6 +216,19 @@ TXT_PHP_RELEASE_PROFILE = "Which modules do you need for PHP {version}?"
 TXT_PHP_RELEASE_DEFAULT_PROFILE = "Use only the modules bundled with PHP"
 TXT_PHP_RELEASE_TEMPLATE_CHECK = "A template adds modules only to this PHP. The preview shows their source."
 TXT_PHP_RELEASE_PROFILE_UNAVAILABLE = "Some modules have no package source. Installation did not start."
+TXT_PHP_ISP_NO_CGI = "Leave blank (managed PHP has CLI and FPM only)."
+TXT_PHP_JK_REVIEW = "Check and repair Jailkit for managed PHP"
+TXT_PHP_JK_MISSING = "Section unverified. Use j in PHP Manager to check Jailkit."
+TXT_PHP_JK_ABSENT = "Missing /etc/jailkit/jk_init.ini. Standalone PHP works without Jailkit."
+TXT_PHP_JK_CHANGE = "add / repair"
+TXT_PHP_JK_PRIVATE = "CLI only, private php.ini"
+TXT_PHP_JK_BACKUP = "Original file backup"
+TXT_PHP_JK_SCOPE = "Only managed CLI sections change. ISPConfig records and existing jails stay unchanged."
+TXT_PHP_JK_CONFIRM = "Back up jk_init.ini and save the listed changes?"
+TXT_PHP_JK_PROGRESS = "Verifying and saving Jailkit sections…"
+TXT_PHP_JK_CURRENT = "Managed PHP sections are up to date. No changes."
+TXT_PHP_JK_DONE = "Jailkit sections saved and verified."
+TXT_PHP_JK_ERROR = "Could not verify or save Jailkit sections."
 TXT_PHP_ISP_PANEL_APPLY = "Use these checked values in the ISPConfig panel. Remote PHP registration is read-only."
 TXT_PHP_ISP_ALL_CLIENTS = "All clients (0)"
 TXT_PHP_ISP_NOT_APPLICABLE = "N/A / not verified"
@@ -298,6 +311,7 @@ TXT_PHP_MODULE_CONFIRM = "Download and test the modules in both CLI and FPM befo
 TXT_PHP_MODULE_FETCH = "Downloading and verifying modules without installing system packages…"
 TXT_PHP_MODULE_TESTED = "Modules verified in CLI and FPM"
 TXT_PHP_INSTALL_ERRORS = {
+    "jailkit_conflict": "Jailkit conflict. Check ownership, permissions and manual changes to this section.",
     "module_source": "No verified source build for this PHP and operating system.",
     "module_index": "Could not verify the APT package index.",
     "module_download": "Module download failed. Check the repository and local APT index.",

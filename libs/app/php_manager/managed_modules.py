@@ -134,11 +134,11 @@ def stage_modules(plan: ManagedInstallPlan, runtime: Path) -> bytes:
     return _settings(plan.build.prefix, names)
 
 
-def verify_modules(plan: RuntimeProfile, runtime: Path, config: Path, ini: Path) -> tuple[str, ...]:
-    """A missing library, an incompatible update or one SAPI silently skipping a module is fatal."""
+def active_module_files(config: Path, ini: Path) -> tuple[str, dict[str, str], dict[str, object]]:
+    """Read the selected, hash-checked files without running PHP or loading inactive generations."""
     active, _ = selection(ini.read_bytes() if ini.exists() else b"", config)
     if active == "base":
-        return ()
+        return "base", {}, {}
     folder = config / active
     manifest = folder / "manifest.json"
     if not _protected(manifest, stat.S_IFREG) or manifest.stat().st_size > 65536:
@@ -146,15 +146,29 @@ def verify_modules(plan: RuntimeProfile, runtime: Path, config: Path, ini: Path)
     if active != _FOLDER and active != f"{_FOLDER}-{_digest(manifest)}":
         raise ManagedInstallError("module_changed")
     data = json.loads(manifest.read_text(encoding="ascii"))
+    if not isinstance(data, dict):
+        raise ManagedInstallError("module_changed")
     files = data.get("files")
     if (not isinstance(files, dict) or not files or not set(files) <= _NAMES
-            or data.get("api") != _api(plan, runtime)
-            or not set(data["requested"]) <= set(files) | set(plan.profile.extensions)):
+            or not isinstance(data.get("requested"), list)):
         raise ManagedInstallError("module_changed")
     for name, digest in files.items():
         path = folder / f"{name}.so"
         if not _protected(path, stat.S_IFREG) or _digest(path) != digest:
             raise ManagedInstallError("module_changed", name)
+    return active, files, data
+
+
+def verify_modules(plan: RuntimeProfile, runtime: Path, config: Path, ini: Path) -> tuple[str, ...]:
+    """A missing library, an incompatible update or one SAPI silently skipping a module is fatal."""
+    active, files, data = active_module_files(config, ini)
+    if active == "base":
+        return ()
+    folder = config / active
+    requested = data["requested"]
+    if (data.get("api") != _api(plan, runtime) or not isinstance(requested, list)
+            or not set(requested) <= set(files) | set(plan.profile.extensions)):
+        raise ManagedInstallError("module_changed")
     _check_runtime_libraries(folder, None, modules=tuple(files))
     args = ("-c", str(ini))
     for binary in (runtime / "bin/php", runtime / "sbin/php-fpm"):

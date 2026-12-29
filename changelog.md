@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.20-rc.10
+
+- PHP Manager 0.20.0 spravuje sekce Jailkitu pro vlastní PHP při instalaci, změně buildu i modulů, návratu a odebrání. Volba j zkontroluje všechny existující vlastní instalace a po potvrzení zálohuje jk_init.ini a opraví sekce (#3555).
+- Formulář a YAML pro ISPConfig nabízejí ověřenou sekci CLI také pro verze s odkazem na aktivní build. Změny spravovaných bloků mimo SysApps hlásí konflikt. Registrace v ISPConfigu a uživatelské jaily se automaticky nemění.
+
 ## v2.26.20-rc.9
 
 - PHP Manager 0.19.0 nabízí pro vlastní PHP 8.3.38, 8.4.29, 8.5.14 a 8.6.1 stejný postup jako pro 8.2.37. Všechny řady na Ubuntu 20.04, 22.04 i 24.04 x86-64 umí doplnit šablonu is_zlkl_tech bez repozitáře Surý, aktualizovat moduly a obnovit předchozí sadu (#3554, #3556).

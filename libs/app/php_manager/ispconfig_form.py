@@ -11,11 +11,11 @@ from uuid import NAMESPACE_URL, uuid5
 from libs.JBLibs.managed_fs import ManagedFsError, snapshot_managed_path
 
 from .installation_usage import InstallationUsage
+from .managed_jailkit import JAILKIT as _JAILKIT, section_name
 from .ispconfig_registration import _field_matches, _ispconfig_client, _local_server_id, _read_ispconfig
 
 
 _FORM_FILE = Path("/usr/local/ispconfig/interface/web/admin/form/server_php.tform.php")
-_JAILKIT = Path("/etc/jailkit/jk_init.ini")
 _MACHINE_ID = Path("/etc/machine-id")
 
 
@@ -124,13 +124,25 @@ def _jailkit_sections(cli: str | None) -> tuple[str, ...]:
         ini = ConfigParser(interpolation=None)
         ini.read_string(snapshot_managed_path(_JAILKIT, max_file_bytes=256 * 1024).data.decode("utf-8"))
         executable = Path(cli)
-        return tuple(sorted(
-            name for name in ini.sections()
-            if re.fullmatch(r"[a-zA-Z0-9_-]+", name)
-            and any(Path(path.strip()).is_absolute() and executable.is_relative_to(Path(path.strip()))
-                    for path in ini.get(name, "paths", fallback="").split(","))
-        ))
-    except (ManagedFsError, OSError, IniError, UnicodeError):
+        physical = executable.resolve()
+        matches = []
+        for name in ini.sections():
+            if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+                continue
+            paths = {Path(value.strip()) for value in ini.get(name, "paths", fallback="").split(",")}
+            includes = ini.get(name, "includesections", fallback="").split(",")
+            link_section = name + "_links"
+            link_dirs = ini.get(link_section, "emptydirs", fallback="").split(",")
+            linked_cli = (physical != executable and physical in paths and link_section in includes
+                          and str(executable.parent) in {path.strip() for path in link_dirs})
+            if executable in paths or linked_cli:
+                matches.append(name)
+            elif not name.startswith("phpsys_php") and any(
+                path.is_absolute() and executable.is_relative_to(path) for path in paths
+            ):
+                matches.append(name)
+        return tuple(sorted(matches))
+    except (ManagedFsError, OSError, IniError, UnicodeError, RuntimeError):
         return ()
 
 
@@ -161,12 +173,18 @@ def registration_form(usage: InstallationUsage) -> RegistrationForm:
     differences = tuple(key for key, value in paths.items() if row is not None and not _field_matches(row, key, value))
     name = f"sys_app PHP {view.series} {'FPM+CGI' if unit and cgi else 'FPM' if unit else 'CGI' if cgi else 'CLI'}"
     client_id, priority, jailkit = (0 if clients else None), _sort_default(), None
+    preferred = section_name(view.series)
+    if view.managed and preferred in sections:
+        jailkit = preferred
     if observed is not None:
         if observed[0].isprintable():
             name = observed[0]
         client_id = int(observed[1]) if observed[1].isdigit() else None
         priority = int(observed[2]) if observed[2].isdigit() else None
-        jailkit = observed[3] if observed[3] in sections else None
+        if observed[3] in sections:
+            jailkit = observed[3]
+        elif observed[3] or jailkit:
+            differences += ("php_jk_section",)
     fields = RegistrationFields(
         name, "y" if row is None or row.active else "n",
         server.id if server else None, client_id, priority,

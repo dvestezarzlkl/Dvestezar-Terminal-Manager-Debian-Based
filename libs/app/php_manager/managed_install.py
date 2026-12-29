@@ -464,6 +464,7 @@ def managed_slot_lock(build: ManagedPhp) -> Iterator[None]:
 
 def install_managed_php(plan: ManagedInstallPlan, path: Path) -> ManagedPhp:
     """Revalidate the plan and archive, then install and verify an independent runtime."""
+    from .managed_jailkit import sync_slot
     from .managed_modules import stage_modules, verify_modules
 
     if plan_managed_php(plan.build.series) != plan.base:
@@ -507,6 +508,7 @@ def install_managed_php(plan: ManagedInstallPlan, path: Path) -> ManagedPhp:
             ensure_managed_file(build.receipt, _receipt(plan), mode=0o600, uid=0, gid=0)
             if build not in read_managed_builds():
                 raise ManagedInstallError("receipt_check")
+            sync_slot(build)
         except (Exception, KeyboardInterrupt):
             try:
                 if service is not None:

@@ -14,6 +14,7 @@ from libs.JBLibs.table import TableField, render_table_rows
 from libs.JBLibs.term import cls, en_color, print_processing_status, text_color
 from libs.app.php_manager.extension_templates import EXTENSIONS, ExtensionTemplate, load_catalog
 from libs.app.php_manager.managed_install import ManagedInstallError, target_managed
+from libs.app.php_manager.managed_jailkit import JAILKIT, section_name
 from libs.app.php_manager.module_packages import ModulePlan, download_modules, resolve_modules
 from libs.app.php_manager.module_update import ModuleChange, apply_modules, current_modules, review_modules
 from libs.app.runtime_lock import runtime_operation
@@ -44,6 +45,7 @@ def _confirm_change(change: ModuleChange) -> bool:
                     en_color.BRIGHT_CYAN), "c"),
         (f"PHP {build.version}", change.plan.artifact.target),
         ("FPM", build.unit),
+        *((("Jailkit", section_name(build.series)),) if JAILKIT.is_file() else ()),
         (TXT_PHP_MODULE_BEFORE, _source_label(change.original.source)),
         (TXT_PHP_MODULE_AFTER, _source_label(change.target.source)),
     ])

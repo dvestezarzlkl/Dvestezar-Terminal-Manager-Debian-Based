@@ -48,6 +48,7 @@ from libs.app.php_manager.managed_download import download_managed_release, rele
 from libs.app.php_manager.managed_health import WebProbe
 from libs.app.php_manager.managed_revisions import BuildIdentity
 from libs.app.php_manager.managed_remove import Removal, apply_removal, review_removal
+from libs.app.php_manager.managed_jailkit import JAILKIT, apply_jailkit, review_jailkit, section_name
 from libs.app.php_manager.managed_update import Change, apply_change, build_labels, review_change
 from libs.app.php_manager.source_builds import SourceBuildProfile, source_build_profiles
 from libs.app.php_manager.profiles import load_profile, make_profile, render_profile
@@ -648,6 +649,7 @@ def _change_preview(change: Change, source: str) -> None:
         f"HTTP  {change.probe.host + change.probe.path if change.probe else '—'}",
         f"current  {build.current}",
         TXT_PHP_SWITCH_SCOPE,
+        *((f"Jailkit  {section_name(build.series)}",) if JAILKIT.is_file() else ()),
     )), flush=True)
 
 
@@ -945,6 +947,7 @@ def _removal_lines(review: Removal) -> tuple[str, ...]:
         (TXT_PHP_POOLS, ", ".join(str(pool) for pool in review.pools) or "—"),
         ("FPM socket", str(build.socket)),
         (TXT_PHP_REMOVE_RECEIPT, str(build.receipt)),
+        *((("Jailkit", section_name(build.series)),) if JAILKIT.is_file() else ()),
         ("ISPConfig", ", ".join(f"#{id}" for id in review.registrations) or "—"),
         (TXT_PHP_ISPCONFIG_WEB_COUNT, ", ".join(review.websites) or "—"),
         (TXT_PHP_SWITCH_ROLLBACK, f"{review.previous.label} · {build.store}" if review.previous else "—"),
@@ -961,20 +964,21 @@ def _removal_lines(review: Removal) -> tuple[str, ...]:
 
 def _registration_lines(form: RegistrationForm) -> tuple[str, ...]:
     fields = form.fields
+    empty_cgi = TXT_PHP_ISP_NO_CGI if form.instance and not fields.php_fastcgi_binary else None
     values = (
         ("Name", fields.name),
         ("Active", fields.active),
         ("Server", f"{form.server.name} (#{form.server.id})" if form.server else None),
         ("Client", TXT_PHP_ISP_ALL_CLIENTS if fields.client_id == 0 else fields.client_id),
         ("PHP Sort Priority", fields.sortprio),
-        ("FastCGI binary", fields.php_fastcgi_binary),
-        ("FastCGI php.ini directory", fields.php_fastcgi_ini_dir),
+        ("FastCGI binary", fields.php_fastcgi_binary or empty_cgi),
+        ("FastCGI php.ini directory", fields.php_fastcgi_ini_dir or empty_cgi),
         ("FPM service", fields.php_fpm_init_script),
         ("FPM php.ini directory", fields.php_fpm_ini_dir),
         ("FPM pool directory", fields.php_fpm_pool_dir),
         ("FPM socket directory", fields.php_fpm_socket_dir),
         ("PHP CLI binary", fields.php_cli_binary),
-        ("Jailkit section", fields.php_jk_section),
+        ("Jailkit section", fields.php_jk_section or (TXT_PHP_JK_MISSING if form.instance else None)),
         ("Host / UUID", f"{form.host} / {form.instance}" if form.instance else form.host),
         ("server_php_id", form.record_id),
         (TXT_PHP_ISPCONFIG_WEB_COUNT, form.web_count),
@@ -1051,7 +1055,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.19.0"
+    _VERSION_: str = "0.20.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -1138,6 +1142,8 @@ class menu(c_menu):
         if self.inventory and self.inventory.get("ispconfig", {}).get("state") == "confirmed-present":
             self.menu.append(c_menu_item(TXT_PHP_PANEL_INVENTORY, "i", self._ispconfig_menu,
                                          data=self._ispconfig, processingText=""))
+        if any(usage.installation.managed for usage in self._usage):
+            self.menu.append(c_menu_item(TXT_PHP_JK_REVIEW, "j", self._jailkit))
         if transition_present() or retired() or has_source_backup():
             self.menu.append(c_menu_item(TXT_PHP_RETIRE, "k", RetirementMenu(self._request_refresh, _choose_archive)))
         self.menu += [
@@ -1148,6 +1154,39 @@ class menu(c_menu):
             c_menu_item(TXT_PHP_API_SETTINGS, "p", self._ispconfig_api_menu, atRight=api_configuration_status()),
             c_menu_item(TXT_PHP_DIAGNOSTICS, "d", self._diagnostics_menu, data=self),
         ]
+
+    def _jailkit(self, item: c_menu_item) -> onSelReturn:
+        """One reviewed repair for all previously installed managed CLI versions."""
+        try:
+            with runtime_operation("php_jailkit_review"):
+                plan = review_jailkit()
+            if plan is None:
+                return onSelReturn(err=TXT_PHP_JK_ABSENT)
+            changed = any(row.changed for row in plan.entries)
+            header = c_menu_block_items([(TXT_PHP_JK_REVIEW, "c"), ("Jailkit", str(plan.before.path))])
+            for row in plan.entries:
+                status = text_color(TXT_PHP_JK_CHANGE, en_color.BRIGHT_YELLOW) if row.changed else text_color(
+                    "OK", en_color.BRIGHT_GREEN)
+                detail = "php.ini" if row.with_ini else TXT_PHP_JK_PRIVATE
+                header.append((f"PHP {row.build.version}", f"{row.section} · {detail} · {status}"))
+            if changed:
+                header.append((TXT_PHP_JK_BACKUP, str(plan.backup.parent)))
+            printBlock(header, c_menu_block_items([TXT_PHP_JK_SCOPE]), charObal="|")
+            if not changed:
+                return onSelReturn(ok=TXT_PHP_JK_CURRENT)
+            if not confirm(TXT_PHP_JK_CONFIRM, processingText=TXT_PHP_JK_PROGRESS):
+                return onSelReturn()
+            with runtime_operation("php_jailkit_apply"):
+                apply_jailkit(plan)
+            self._request_refresh()
+            return onSelReturn(ok=TXT_PHP_JK_DONE)
+        except ManagedInstallError as error:
+            message = TXT_PHP_INSTALL_ERRORS.get(str(error), TXT_PHP_JK_ERROR)
+            return onSelReturn(err=f"{message} {error.detail}".rstrip())
+        except (ManagedFsError, OSError, ValueError, RuntimeError) as error:
+            return onSelReturn(err=f"{TXT_PHP_JK_ERROR} ({type(error).__name__})")
+        except KeyboardInterrupt:
+            return onSelReturn(ok=TXT_PHP_CANCELLED)
 
     def _add_managed_php(self, item: c_menu_item) -> onSelReturn:
         """Install one available slot from the automatic release or a trusted local copy."""
@@ -1217,6 +1256,8 @@ class menu(c_menu):
                 header.append((TXT_PHP_SOURCE_DISK, str(artifact)) if package.local
                               else (TXT_PHP_SOURCE_REMOTE, plan.release_tag))
                 header.append((TXT_PHP_INSTALL_PREFIX, str(build.prefix)))
+                if JAILKIT.is_file():
+                    header.append(("Jailkit", section_name(build.series)))
                 if selection and selection.packages:
                     header.append(text_color(TXT_PHP_MODULE_TESTED, en_color.BRIGHT_GREEN))
                     for line in wrap(", ".join(selection.modules), width=72):

@@ -518,11 +518,39 @@ Site assignment remains a separate operation in ISPConfig.
 
 Enter the form through **System → Additional PHP Versions**. The report
 includes the local server, Client, Active, Sort Priority, CLI, FPM and any
-supported FastCGI paths. Only verified Jailkit sections are offered. If the
-panel requires one and the report shows none, configure and verify a local
-Jailkit section for that CLI before saving the CLI tab. After saving the
-registration, refresh PHP Manager and check the matching record ID and
-assigned website count.
+supported FastCGI paths. Leave both FastCGI fields empty for a CLI/FPM-only
+build. After saving, refresh PHP Manager and check the matching record ID
+and assigned website count.
+
+### Jailkit for managed PHP
+
+When /etc/jailkit/jk_init.ini exists, a successful managed install creates
+a phpsys_phpXY section for the selected PHP CLI. Build and module changes
+and both rollback paths refresh it under the same PHP lock. Removal deletes
+only the owned block. A clean server without Jailkit requires no setup.
+For existing installations use **PHP Manager → j · Check and repair Jailkit
+for managed PHP**. Review all verified versions and confirm once. The
+original file is backed up by SHA-256 with mode 0600 under
+/etc/jb_sys_apps/php-builds/jailkit-backups. A name collision, changed
+managed block or stale preview stops the operation. Failed verification
+restores the original file. Repeat the check to verify no further changes.
+
+The CLI field and YAML propose the matching section, such as phpsys_php84.
+A valid existing custom selection is preserved. The optional _links
+section prepares the stable command path for an active versioned build.
+Only publicly accessible php.ini, OPcache and active verified modules are
+included alongside the executable. A private php.ini remains private.
+Jailkit resolves shared libraries. ISPConfig supplies a writable temporary
+directory for the jailed account. Check the actual CLI as that account,
+including extensions, after building or refreshing a jail. A successful
+jk_init exit alone cannot demonstrate that the CLI works.
+
+The action changes the section definitions only. ISPConfig owns
+registration, site assignment and rebuilding existing website jails.
+ISPConfig 3.4.1 on dev-vm exposes server_get_php_versions for reading
+global records. It has no matching Remote API write method for
+Additional PHP Versions. Never substitute server_config_set or direct
+database writes.
 
 Open **PHP Manager → p · Configure ISPConfig Remote API**. Under **e** enter
 the HTTPS `/remote/json.php` endpoint, the ISPConfig remote username and

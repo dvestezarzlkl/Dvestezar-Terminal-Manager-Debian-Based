@@ -21,6 +21,7 @@ from .apache_handlers import read_apache_references
 from .discovery import _pool_listen_endpoint, detect_ispconfig
 from .fpm_service import _execution_config
 from .ispconfig_registration import read_assigned_websites, read_registrations
+from .managed_jailkit import sync_slot
 from .managed_install import ManagedInstallError, _check_destination, _unit_content, managed_slot_lock
 from .managed_inventory import ManagedPhp, _protected, read_managed_builds, runtime_root
 from .managed_revisions import BuildIdentity, _sync, fingerprint, previous_revision, revision
@@ -235,6 +236,7 @@ def apply_removal(reviewed: Removal) -> Path:
             restore_managed_path(ManagedPathSnapshot(build.receipt, "missing"))
             service.systemdRestart()
             _check_destination(build)
+            sync_slot(build, remove=True)
         except (Exception, KeyboardInterrupt) as failure:
             try:
                 _restore(reviewed, service, moved)

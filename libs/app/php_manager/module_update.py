@@ -15,6 +15,7 @@ from libs.app.runtime_lock import touch_runtime_operation
 
 from .extension_templates import EXTENSIONS
 from .managed_health import check_candidate, check_running
+from .managed_jailkit import sync_slot
 from .managed_install import ManagedInstallError, ManagedInstallPlan, managed_slot_lock, target_managed
 from .managed_inventory import _digest, _protected
 from .managed_modules import _FOLDER, _NAMES, _settings, prepare_directory, selection
@@ -178,6 +179,7 @@ def _switch(change: ModuleChange, live: ActiveRuntime, candidate: Path | None) -
         _restart(live)
         if current_modules(change.plan)[0] != change.target:
             raise ManagedInstallError("module_changed")
+        sync_slot(live.origin.build)
     except (Exception, KeyboardInterrupt) as failure:
         try:
             restore_managed_path(change.ini)
