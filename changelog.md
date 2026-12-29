@@ -2,6 +2,9 @@
 
 ## v2.26.20-rc.8
 
+- PHP Manager 0.18.0 nabízí ve vlastní řadě správu přidaných modulů. Zobrazí zdroj, verze před změnou a po ní, dotčené weby a před přepnutím ověří CLI i FPM. Podporuje obnovu z disku a návrat při selhání restartu nebo kontroly. Vlastní úpravy php.ini mimo spravovaný blok zůstanou zachované (#3554, #3556).
+- U PHP 8.2.37 lze použít všech 25 požadavků šablony is_zlkl_tech bez zdroje balíků PHP. Základ s APCu doplní ověřený archiv obsahující i Xdebug 3.5.3 a Imagick 3.8.1. Balíky distribuce zůstávají beze změny (#3554).
+
 - Pro vlastní PHP 8.2.37 vznikají oddělené balíky modulů ze zdrojů PHP a PECL na Ubuntu 20.04, 22.04 a 24.04 bez závislosti na repozitáři PHP. Modul readline používá libedit. Každý cíl ověřuje načtení v CLI a FPM (#3554).
 - PHP Manager sestavuje PHP 8.2 CLI a FPM také pro Ubuntu 22.04 x86_64 ze stejných ověřených zdrojů jako ostatní cíle. Sestavení modulů ověřuje přesný archiv CLI a FPM podle SHA-256 i v dočasném podadresáři CI (#3554).
 

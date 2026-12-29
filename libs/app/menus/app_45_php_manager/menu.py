@@ -78,7 +78,8 @@ from .fpm_menu import FpmServiceMenu, fpm_state
 from .ispconfig_api_menu import ISPConfigApiMenu, api_configuration_status, api_message
 from .ispconfig_inventory_menu import ISPConfigInventoryMenu
 from .lng.default import *
-from .template_menu import TemplatesMenu, choose_template, review_template_choice
+from .template_menu import TemplatesMenu, choose_template, module_source, review_template_choice
+from .modules_menu import PrivateModulesMenu
 
 loadLng()
 
@@ -392,7 +393,7 @@ class _SourceBuildMenu(_ExtensionDraftMenu):
 
     def _choose(self, item: c_menu_item) -> onSelReturn:
         result = select_check(
-            TXT_PHP_SELECT_EXT, [select_item(name, data=name) for name in self.profile.extensions],
+            TXT_PHP_SELECT_EXT, [select_item(name, data=name) for name in self.profile.source_extensions],
             tuple(self.selected), title=self.title, save_label=TXT_PHP_KEEP, clear_label=TXT_PHP_CLEAR,
         )
         if result is not None and result.saved:
@@ -401,12 +402,14 @@ class _SourceBuildMenu(_ExtensionDraftMenu):
 
     def _plan(self, item: c_menu_item) -> onSelReturn:
         profile = self.profile
+        extra = sorted(set(profile.source_extensions) - set(profile.extensions))
+        source = (f"{TXT_PHP_MODULE_KIT}  {', '.join(extra)}",) if extra else ()
         return self._show_report((
             TXT_PHP_BUILD_PROFILE.format(version=profile.version),
             f"{TXT_PHP_BUILD_TARGETS}  {', '.join(profile.targets)}",
             f"{TXT_PHP_BUILD_SELECTED}  {', '.join(sorted(self.selected)) or TXT_PHP_NONE}",
             f"{TXT_PHP_BUILD_INCLUDED}  {', '.join(profile.extensions)}",
-            TXT_PHP_BUILD_DEPS, *profile.dependencies, "", TXT_PHP_BUILD_ARTIFACT,
+            *source, TXT_PHP_BUILD_DEPS, *profile.dependencies, "", TXT_PHP_BUILD_ARTIFACT,
         ))
 
 
@@ -831,6 +834,7 @@ class _SeriesMenu(c_menu):
         super().__init__()
         self._sapi_menus = {"cli": _CliMenu(), "cgi": _CgiMenu(), "fpm": _FpmMenu()}
         self._packages_menu = _PackagesMenu(changed)
+        self._private_modules = PrivateModulesMenu(changed)
         self._source_build_menu = _SourceBuildMenu()
         self._ispconfig_menu = _ISPConfigMenu()
         self._changed = changed
@@ -883,6 +887,7 @@ class _SeriesMenu(c_menu):
                 self.menu.append(c_menu_item(sapi.upper(), atRight=TXT_PHP_NOT_OBSERVED))
         self.menu.append(_section(TXT_PHP_PACKAGES_EXT))
         if view.managed:
+            self.menu.append(c_menu_item(TXT_PHP_MODULE_MANAGE, "m", self._private_modules, data=view.series))
             self.menu.append(c_menu_item(TXT_PHP_BUILD_DRAFT, "b", self._source_build_menu, data=view.builds[0]))
         elif version == "8.2" and transition_present():
             self.menu.append(c_menu_item(TXT_PHP_APT_ACTIVE))
@@ -1046,7 +1051,7 @@ class menu(c_menu):
 
     idleExitSafe = True
 
-    _VERSION_: str = "0.17.0"
+    _VERSION_: str = "0.18.0"
     ESC_is_quit: bool = True
     minMenuWidth: int = 88
 
@@ -1194,7 +1199,7 @@ class menu(c_menu):
                         return onSelReturn(err=TXT_PHP_RELEASE_PROFILE_UNAVAILABLE)
                     policy = TXT_PHP_TEMPLATE_PREVIEW.format(name=template.name)
                     if selection.packages:
-                        policy += f" · {TXT_PHP_MODULE_EXTRA} +{len(preview.added)}"
+                        policy += f" · {module_source(selection)} +{len(preview.added)}"
             with _managed_archive(plan, policy) as package, ExitStack() as stack:
                 if package is None:
                     return onSelReturn()

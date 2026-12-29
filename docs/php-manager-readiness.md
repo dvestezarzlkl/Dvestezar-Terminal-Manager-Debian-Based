@@ -13,24 +13,45 @@ připraveného balíku CLI/FPM. Pro PHP 8.2.37 profil obsahuje APCu, cURL,
 Intl, Mbstring, MySQL, OPcache, SQLite3, XML a ZIP.
 
 - **d** použije jen výchozí moduly z archivu.
-- **Číslo šablony** zobrazí moduly v archivu, moduly dostupné z APT pro stejnou
-  řadu PHP a potřebné knihovny. Šablony upravíte v **t → Správa modulů PHP – šablony**.
-  Při výběru Redis může přibýt igbinary, PostgreSQL přidá i PDO a XSL pochází
-  z balíku XML. Výchozí moduly zůstanou zachované.
-- **Potvrzení stažení** dovolí vyzkoušet kombinaci před instalací. Správce
-  stáhne balíky určené místním indexem APT, zkontroluje velikost a SHA-256
-  a načte pouze potřebné soubory pro stejné PHP API. Spustí test CLI i FPM,
-  ověří Xdebug mezi Zend moduly a přes Imagick vytvoří zkušební obrázek.
+- **Číslo šablony** zobrazí už přítomné a požadované moduly, jejich zdroj
+  a případné překážky. Šablony upravíte v **t → Správa modulů PHP – šablony**.
+- **Potvrzení stažení** dovolí vyzkoušet kombinaci před instalací. Kontroluje
+  se verze PHP, Ubuntu, velikost, SHA-256, PHP API, knihovny, CLI a FPM.
+  Xdebug se musí načíst jako Zend modul, Imagick musí vytvořit obrázek.
   Závěrečné potvrzení instalace je samostatné. Esc návrh zahodí.
-- **Bez dostupného balíku v APT** znamená, že pro danou řadu nemá tento server
-  ke stažení ověřitelný balík. U chybějících knihoven doplňte uvedené běhové
-  závislosti a zopakujte kontrolu. Správce neinstaluje systémové balíky,
-  nezapíná repozitáře a nevynechá požadovaný modul.
 
-Doplňky se ukládají do adresáře `etc/sysapps-modules` u vlastního PHP.
-Soubor `manifest.json` obsahuje požadavky, verze zdrojových balíků a kontrolní
-součty. Před přepnutím na jiný build i při návratu se ověřují se stejnou
-konfigurací. Aktualizace balíkového PHP tyto soukromé kopie neaktualizuje.
+### PHP 8.2 bez repozitáře Surý
+
+Pro **8.2.37 na Ubuntu 20.04, 22.04 i 24.04 x86-64** se běhové prostředí
+a doplňkové moduly sestavují v CI z ověřených zdrojů PHP a PECL. Volba
+**d → Stáhnout ověřený build** stáhne přesnou verzi pro daný systém.
+Šablona `is_zlkl_tech` využije 9 základních a 16 přidaných modulů.
+PostgreSQL přidává také PDO ovladač. Na serveru není potřeba kompilátor
+ani repozitář PHP. I místní archiv PHP potřebuje přístup ke stažení doplňků.
+Chybějící systémové knihovny oznámí kontrola před přepnutím. Například
+Imagick vyžaduje knihovny ImageMagick. Správce je automaticky neinstaluje.
+
+U sestavy bez odpovídajícího archivu modulů může správce použít přesné
+balíky z dostupného APT pro stejnou řadu. Zdroj uvidíte v náhledu.
+Pokud chybí povinný modul nebo jeho knihovna, instalace se zastaví.
+
+### Aktualizace přidaných modulů bez výměny PHP
+
+V **PHP Manager → m8.2 → m Správa modulů vlastního PHP** máte tyto volby.
+
+- **t** přidá požadavky další šablony ke stávajícím. Žádné dříve požadované moduly neodebírá.
+- **u** zkontroluje dostupný ověřený balík pro už přidané moduly.
+  U shodné sady služba pokračuje bez restartu. Základní moduly včetně
+  APCu se aktualizují s PHP. Výpis uvádí verze zdrojů nebo balíků.
+- **r** po změně vrátí předchozí sadu přímo z disku, také bez připojení k síti.
+
+Před potvrzením zkontrolujte zdroj, verze a dotčené weby. Po potvrzení
+správce zopakuje kontrolu, přepne svůj blok v `php.ini` a restartuje jen
+FPM zvolené řady. Její weby se mohou krátce přerušit. Při chybě obnoví
+původní konfiguraci a znovu ověří FPM. Neúspěšnou obnovu výslovně ohlásí.
+Soubory v `etc/sysapps-modules*` včetně manifestů patří dané instalaci.
+Jejich ruční úprava může znemožnit přepnutí nebo návrat.
+
 Načtení Xdebugu samo nezapne vzdálené ladění. Pro web bez ladění použijte
 odpovídající šablonu.
 

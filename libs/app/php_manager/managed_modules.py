@@ -18,7 +18,7 @@ from .managed_install import (
     _MASKED_RUNTIME_ENV, _required_modules,
 )
 from .managed_inventory import _digest, _protected
-from .module_packages import ModulePackage, verified_packages
+from .module_packages import ModuleBundle, ModulePackage, verified_packages
 from .module_probe import _modules, _php
 
 _FOLDER = "sysapps-modules"
@@ -49,25 +49,70 @@ def _unpack(deb: Path, row: ModulePackage, api: str, folder: Path) -> None:
     if result.returncode:
         raise ManagedInstallError("module_download", row.name)
     with tarfile.open(fileobj=io.BytesIO(result.stdout), mode="r:") as archive:
-        for name in row.modules:
-            expected = f"usr/lib/php/{api}/{name}.so"
-            matches = [item for item in archive if item.name.removeprefix("./") == expected]
-            if (name not in _NAMES or len(matches) != 1 or not matches[0].isreg()
-                    or not 0 < matches[0].size <= 16 * 1024 * 1024):
-                raise ManagedInstallError("runtime_abi", row.name)
-            content = archive.extractfile(matches[0])
-            if content is None:
-                raise ManagedInstallError("module_download", row.name)
-            with content:
-                ensure_managed_file(folder / f"{name}.so", content.read(), mode=0o644, uid=0, gid=0)
+        _extract(archive, row, f"usr/lib/php/{api}", folder)
 
 
-def _settings(prefix: Path, names: tuple[str, ...]) -> bytes:
+def _extract(archive: tarfile.TarFile, row: ModulePackage, base: str, folder: Path) -> None:
+    for name in row.modules:
+        expected = f"{base}/{name}.so"
+        matches = [item for item in archive if item.name.removeprefix("./") == expected]
+        if (name not in _NAMES or len(matches) != 1 or not matches[0].isreg()
+                or not 0 < matches[0].size <= 16 * 1024 * 1024):
+            raise ManagedInstallError("runtime_abi", row.name)
+        content = archive.extractfile(matches[0])
+        if content is None:
+            raise ManagedInstallError("module_download", row.name)
+        with content:
+            ensure_managed_file(folder / f"{name}.so", content.read(), mode=0o644, uid=0, gid=0)
+
+
+def _settings(prefix: Path, names: tuple[str, ...], directory: str = _FOLDER) -> bytes:
     lines = ["", "; SysApps PHP modules"]
     for name in names:
         key = "zend_extension" if name == "xdebug" else "extension"
-        lines.append(f'{key}="{prefix}/etc/{_FOLDER}/{name}.so"')
+        lines.append(f'{key}="{prefix}/etc/{directory}/{name}.so"')
     return ("\n".join(lines) + "\n").encode("ascii")
+
+
+def prepare_directory(plan: ManagedInstallPlan, bundle: ModuleBundle, runtime: Path, folder: Path) -> None:
+    """Materialize only selected libraries into a new private directory and record exact hashes."""
+    api = _api(plan, runtime)
+    folder.mkdir()
+    folder.chmod(0o755)
+    if bundle.plan.source:
+        records = tuple(verified_packages(plan, bundle))
+        with tarfile.open(records[0][1], "r:gz") as archive:
+            for row, _ in records:
+                _extract(archive, row, "modules", folder)
+    else:
+        for row, deb in verified_packages(plan, bundle):
+            _unpack(deb, row, api, folder)
+            touch_runtime_operation()
+    names = bundle.plan.modules
+    manifest = {
+        "api": api,
+        "source": "php-pecl" if bundle.plan.source else "apt",
+        "requested": bundle.plan.requested,
+        "packages": [asdict(row) for row in bundle.plan.packages],
+        "files": {name: _digest(folder / f"{name}.so") for name in names},
+    }
+    ensure_managed_file(folder / "manifest.json", (json.dumps(manifest, indent=2) + "\n").encode("ascii"),
+                        mode=0o644, uid=0, gid=0)
+
+
+_SET = rb"(?:base|sysapps-modules(?:-[a-f0-9]{64})?)"
+_MARKER = re.compile(rb"(?m)^; SysApps selection (" + _SET + rb") (" + _SET + rb")$")
+
+
+def selection(ini: bytes, config: Path) -> tuple[str, str | None]:
+    """Decode only canonical directory names. An RC.7 install has an unversioned folder."""
+    markers = _MARKER.findall(ini)
+    if not markers and b"; SysApps selection " not in ini:
+        return (_FOLDER if (config / _FOLDER).exists() else "base"), None
+    if len(markers) != 1 or ini.count(b"; SysApps selection ") != 1:
+        raise ManagedInstallError("module_changed")
+    current, previous = markers[0]
+    return current.decode("ascii"), previous.decode("ascii")
 
 
 def stage_modules(plan: ManagedInstallPlan, runtime: Path) -> bytes:
@@ -75,22 +120,9 @@ def stage_modules(plan: ManagedInstallPlan, runtime: Path) -> bytes:
     bundle = plan.supplements
     if bundle is None:
         return b""
-    api = _api(plan, runtime)
     folder = runtime / "etc" / _FOLDER
-    folder.mkdir()
-    folder.chmod(0o755)
-    for row, deb in verified_packages(plan, bundle):
-        _unpack(deb, row, api, folder)
-        touch_runtime_operation()
+    prepare_directory(plan, bundle, runtime, folder)
     names = bundle.plan.modules
-    manifest = {
-        "api": api,
-        "requested": bundle.plan.requested,
-        "packages": [asdict(row) for row in bundle.plan.packages],
-        "files": {name: _digest(folder / f"{name}.so") for name in names},
-    }
-    ensure_managed_file(folder / "manifest.json", (json.dumps(manifest, indent=2) + "\n").encode("ascii"),
-                        mode=0o644, uid=0, gid=0)
     config = (runtime / "etc/php.ini").read_bytes()
     if (relative := plan.build.opcache_module) is not None:
         config += f'\nzend_extension="{runtime / relative}"\n'.encode("ascii")
@@ -104,11 +136,14 @@ def stage_modules(plan: ManagedInstallPlan, runtime: Path) -> bytes:
 
 def verify_modules(plan: RuntimeProfile, runtime: Path, config: Path, ini: Path) -> tuple[str, ...]:
     """A missing library, an incompatible update or one SAPI silently skipping a module is fatal."""
-    folder = config / _FOLDER
-    if not folder.exists():
+    active, _ = selection(ini.read_bytes() if ini.exists() else b"", config)
+    if active == "base":
         return ()
+    folder = config / active
     manifest = folder / "manifest.json"
     if not _protected(manifest, stat.S_IFREG) or manifest.stat().st_size > 65536:
+        raise ManagedInstallError("module_changed")
+    if active != _FOLDER and active != f"{_FOLDER}-{_digest(manifest)}":
         raise ManagedInstallError("module_changed")
     data = json.loads(manifest.read_text(encoding="ascii"))
     files = data.get("files")

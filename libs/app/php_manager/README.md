@@ -393,9 +393,11 @@ an incomplete restore. No package removal or repository changes are made.
 
 1. Open **PHP Manager → a · Add managed PHP**. Select the compatible
    CLI/FPM build for PHP 8.2.37, 8.3.38, 8.4.29, 8.5.14 or 8.6.1. The published
-   builds cover Ubuntu 20.04 and 24.04 x86-64.
+   builds cover Ubuntu 20.04 and 24.04 x86-64. PHP 8.2.37 also covers 22.04.
 2. Keep the bundled modules or select a PHP module template. Check the
-   required additions and libraries. SysApps can download the exact matching
+   required additions and libraries. For PHP 8.2.37, SysApps prefers its
+   own verified PHP and PECL builds when they cover the selection.
+   Other combinations can download the exact matching
    series from configured APT repositories without installing a package or
    running its maintainer scripts. If a candidate or library is missing,
    resolve it before retrying. The source build planner is a separate preview.
@@ -414,10 +416,38 @@ SHA-256, native NTS API, library links and actual CLI and FPM module lists.
 Imagick must create an image. Xdebug must load as a Zend module. Only select
 Xdebug where needed. No remote debugging settings are added.
 
-Each series keeps private libraries and the package and file hashes in
-`etc/sysapps-modules/` under its own prefix. These are snapshots. APT upgrades
-of the distribution's PHP do not refresh them. The update and rollback checks
-validate them with the candidate runtime and preserved configuration.
+### Update private modules
+
+Use **PHP Manager → m8.2 → m**. Select **t** to add a template, **u** to
+refresh the installed additional modules or **r** for an offline rollback.
+The PHP runtime and its built-in modules, including APCu, have their own
+update path. A distribution upgrade does not refresh these private copies.
+
+The module preview checks the current service, affected sites where known,
+API, library links, CLI, FPM and an isolated pool. Confirm the source and
+before/after package versions. Apply rebuilds the preview under the slot lock,
+switches only the managed block in php.ini, restarts that FPM and verifies its
+PID, executable, sockets and module set. On failure it restores the original
+ini and restarts the previous set. Keep the original `etc/sysapps-modules`
+and the digest-named directories for recovery. No system APT packages change.
+
+### Build and release without Surý
+
+The PHP 8.2.37 SDK and module kit are separate, per-Ubuntu x86-64 artifacts.
+`build-php82-jammy.yml` builds the missing 22.04 SDK. The module matrix
+`build-php-modules.yml` runs `build_modules.sh OUTPUT_DIRECTORY VERIFIED_PHP_TAR_GZ`
+as an unprivileged user on 20.04, 22.04 and 24.04 with Ubuntu build dependencies.
+It verifies the exact PHP core archive, PHP sources from `build_profiles.tsv`
+and PECL sources from `module_sources.tsv`. Each SDK uses its own phpize and
+php-config. Release the original tarballs and record their run, commit, OS,
+size and SHA-256 in `published_builds.json` and `published_modules.json`.
+When changing a PECL pin, rebuild and verify all targets before publishing
+the corresponding catalog. The host downloads the precompiled files and
+checks the target and actual loadability. Missing runtime libraries must be
+provided separately. Keep the source pins and module archives in sync.
+
+### Distribution packages
+
 A separate APT module installation checks newly added modules in each
 installed CLI, CGI and FPM binary after dpkg completes. If PHP does not load
 a requested module, check the reported SAPI and the saved package list.

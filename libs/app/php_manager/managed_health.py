@@ -96,7 +96,8 @@ def _check_fpm_version(plan: RuntimeProfile, binary: Path) -> None:
         raise ManagedInstallError("fpm_version")
 
 
-def check_candidate(plan: RuntimeProfile, runtime: Path) -> None:
+def check_candidate(plan: RuntimeProfile, runtime: Path, *, ini_bytes: bytes | None = None,
+                    module_root: Path | None = None) -> None:
     """Check the real pool config, then start a disposable FPM with a private listener."""
     config = plan.build.prefix / "etc"
     binary = runtime / "sbin/php-fpm"
@@ -105,13 +106,13 @@ def check_candidate(plan: RuntimeProfile, runtime: Path) -> None:
         root = Path(tmp)
         ini = root / "php.ini"
         # Test OPcache even when the administrator has disabled it in the active ini.
-        raw = (config / "php.ini").read_bytes()
+        raw = (config / "php.ini").read_bytes() if ini_bytes is None else ini_bytes
         if (opcache := plan.build.opcache_module) is not None:
             raw = raw.replace(os.fsencode(plan.build.prefix / opcache), os.fsencode(runtime / opcache))
             if not re.search(rb"(?im)^\s*zend_extension\s*=[^\n;]*opcache", raw):
                 raw += b'\nzend_extension="' + os.fsencode(runtime / opcache) + b'"\n'
         ini.write_bytes(raw)
-        verify_modules(plan, runtime, config, ini)
+        verify_modules(plan, runtime, module_root or config, ini)
         _check_cli(plan, runtime, ini)
         if not validate_fpm_config(binary, config / "php-fpm.conf", ini):
             raise ManagedInstallError("fpm_check")

@@ -1,0 +1,94 @@
+{
+  "format": 1,
+  "builds": [
+    {
+      "version": "8.2.37",
+      "release_tag": "sys-apps-v2.26.20-rc.8",
+      "run": 52485264957,
+      "commit": "f1769bd0910f1f9248b7c93102ceefe874f5a4e4",
+      "artifacts": [
+        {
+          "ubuntu": "20.04",
+          "artifact_id": 18129986170,
+          "size": 6479684,
+          "sha256": "6c4f65754901127a29f49f984650bf296bd1d5cd7a6e4a8020fa23b2cb3a2c43",
+          "zip_size": 6402307,
+          "zip_sha256": "62be9add64078b08cb2879b208bef93568e7c3529ba452bad38ab1996050eda8",
+          "modules": [
+            "bcmath",
+            "bz2",
+            "gd",
+            "igbinary",
+            "imagick",
+            "imap",
+            "ldap",
+            "memcache",
+            "pdo_pgsql",
+            "pgsql",
+            "readline",
+            "redis",
+            "soap",
+            "tidy",
+            "xdebug",
+            "xmlrpc",
+            "xsl"
+          ]
+        },
+        {
+          "ubuntu": "22.04",
+          "artifact_id": 18129787193,
+          "size": 5217851,
+          "sha256": "66b1cdc0776f5477959c8f2773710331cc1fc3e70dcf22ce9a637044b066ad27",
+          "zip_size": 5186465,
+          "zip_sha256": "21de366ce529c22d671c25332eb7eb8c4c51b3647ca366de2ab21995aec26c3d",
+          "modules": [
+            "bcmath",
+            "bz2",
+            "gd",
+            "igbinary",
+            "imagick",
+            "imap",
+            "ldap",
+            "memcache",
+            "pdo_pgsql",
+            "pgsql",
+            "readline",
+            "redis",
+            "soap",
+            "tidy",
+            "xdebug",
+            "xmlrpc",
+            "xsl"
+          ]
+        },
+        {
+          "ubuntu": "24.04",
+          "artifact_id": 18130315442,
+          "size": 5187509,
+          "sha256": "a7c71b5692193d6319f32f64a1b08546d626d120d9f13f71e30d5f03a80720d7",
+          "zip_size": 5157191,
+          "zip_sha256": "2f3d71384e5495e005b3e7685fab5f521201fd22c7465484eb5a9122d5c85f6b",
+          "modules": [
+            "bcmath",
+            "bz2",
+            "gd",
+            "igbinary",
+            "imagick",
+            "imap",
+            "ldap",
+            "memcache",
+            "pdo_pgsql",
+            "pgsql",
+            "readline",
+            "redis",
+            "soap",
+            "tidy",
+            "xdebug",
+            "xmlrpc",
+            "xsl"
+          ]
+        }
+      ]
+    }
+  ]
+}

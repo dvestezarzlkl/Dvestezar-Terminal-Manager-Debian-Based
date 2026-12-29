@@ -3,10 +3,40 @@
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, TypedDict
+import json
 import re
 
 from .extension_templates import EXTENSIONS, TemplateAvailability
+
+
+class ModuleArchive(TypedDict):
+    ubuntu: str
+    sha256: str
+    size: int
+    modules: list[str]
+
+
+class ModuleRelease(TypedDict):
+    version: str
+    release_tag: str
+    run: int
+    commit: str
+    artifacts: list[ModuleArchive]
+
+
+def module_release(version: str) -> ModuleRelease | None:
+    """One exact catalog entry for the source draft, CLI, installer and updates."""
+    catalog = json.loads(Path(__file__).with_name("published_modules.json").read_text(encoding="ascii"))
+    if catalog["format"] != 1:
+        raise ValueError("Invalid PHP module catalog")
+    matches: list[ModuleRelease] = [row for row in catalog["builds"] if row["version"] == version]
+    if not matches:
+        return None
+    artifacts = matches[0]["artifacts"]
+    if len(matches) != 1 or not artifacts or len({a["ubuntu"] for a in artifacts}) != len(artifacts):
+        raise ValueError("Ambiguous PHP module catalog")
+    return matches[0]
 
 
 @dataclass(frozen=True)
@@ -19,7 +49,6 @@ class SourceBuildProfile:
     prefix_name: str
     opcache_module: str | None
 
-    targets: ClassVar[tuple[str, ...]] = ("Ubuntu 20.04 x86_64", "Ubuntu 24.04 x86_64")
     dependencies: ClassVar[tuple[str, ...]] = (
         "build-essential", "autoconf", "bison", "re2c", "pkg-config", "curl", "xz-utils",
         "libxml2-dev", "libsqlite3-dev", "libsystemd-dev", "libssl-dev",
@@ -27,12 +56,26 @@ class SourceBuildProfile:
     )
 
     @property
+    def targets(self) -> tuple[str, ...]:
+        versions = ("20.04", "22.04", "24.04") if self.version == "8.2.37" else ("20.04", "24.04")
+        return tuple(f"Ubuntu {version} x86_64" for version in versions)
+
+    @property
     def series(self) -> str:
         return self.version.rsplit(".", 1)[0]
 
     @property
+    def source_extensions(self) -> tuple[str, ...]:
+        """Only offer supplementary modules built for every target in this portable draft."""
+        item = module_release(self.version)
+        if not item or {f"Ubuntu {a['ubuntu']} x86_64" for a in item["artifacts"]} != set(self.targets):
+            return self.extensions
+        names = set.intersection(*(set(a["modules"]) for a in item["artifacts"]))
+        return tuple(sorted(set(self.extensions) | (names & set(EXTENSIONS))))
+
+    @property
     def unavailable(self) -> dict[str, TemplateAvailability]:
-        return {name: TemplateAvailability.NOT_IN_BUILD_PROFILE for name in EXTENSIONS if name not in self.extensions}
+        return {name: TemplateAvailability.NOT_IN_BUILD_PROFILE for name in set(EXTENSIONS).difference(self.source_extensions)}
 
 
 @cache

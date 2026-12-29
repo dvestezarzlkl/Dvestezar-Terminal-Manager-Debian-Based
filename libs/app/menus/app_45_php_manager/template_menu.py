@@ -29,6 +29,10 @@ def choose_template(catalog: ExtensionCatalog, prompt: str) -> ExtensionTemplate
     return result.item.data if result and result.item else None
 
 
+def module_source(selection: ModulePlan) -> str:
+    return TXT_PHP_MODULE_KIT if selection.source else TXT_PHP_MODULE_EXTRA
+
+
 def review_template_choice(
     template: ExtensionTemplate, selected: Set[str],
     unavailable: Mapping[str, TemplateAvailability], *, package: str = "", selection: ModulePlan | None = None,
@@ -55,7 +59,7 @@ def review_template_choice(
         if selection and selection.packages:
             extra = sorted(set(selection.modules) - set(template.extensions))
             libraries = sorted({dep for row in selection.packages for dep in row.dependencies})
-            summary += "\n" + text_color(TXT_PHP_MODULE_EXTRA, en_color.BRIGHT_YELLOW)
+            summary += "\n" + text_color(module_source(selection), en_color.BRIGHT_YELLOW)
             summary += "\n" + "\n".join(wrap(", ".join(name for name in preview.added if name in selection.modules), 76))
             if extra:
                 summary += f"\n{TXT_PHP_MODULE_REQUIRED}  {', '.join(extra)}"

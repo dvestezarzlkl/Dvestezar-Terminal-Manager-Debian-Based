@@ -57,6 +57,9 @@ class ManagedArtifact:
     zip_size: int
     zip_sha256: str
     cli_sha256: str
+    release_tag: str | None = None
+    workflow_run: int | None = None
+    source_commit: str | None = None
 
     @property
     def target(self) -> str:
@@ -72,6 +75,12 @@ class PublishedBuild:
     artifacts: dict[str, ManagedArtifact]
 
 
+def _check_provenance(tag: object, run: object, commit: object) -> None:
+    if (not isinstance(tag, str) or not re.fullmatch(r"sys-apps-v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?", tag)
+            or type(run) is not int or run < 1 or not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit)):
+        raise ValueError("Invalid managed PHP release")
+
+
 def _load_published_builds() -> dict[str, PublishedBuild]:
     """Read immutable asset pins from the same catalog used by download and selection."""
     raw = json.loads(Path(__file__).with_name("published_builds.json").read_text(encoding="ascii"))
@@ -82,12 +91,14 @@ def _load_published_builds() -> dict[str, PublishedBuild]:
     for entry in raw["builds"]:
         profile = profiles[entry["version"]]
         tag, run, commit = entry["release_tag"], entry["run"], entry["commit"]
-        if (profile.series in releases or not re.fullmatch(r"sys-apps-v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?", tag)
-                or type(run) is not int or run < 1 or not re.fullmatch(r"[a-f0-9]{40}", commit)):
-            raise ValueError("Invalid managed PHP release")
+        if profile.series in releases:
+            raise ValueError("Duplicate managed PHP series")
+        _check_provenance(tag, run, commit)
         artifacts: dict[str, ManagedArtifact] = {}
         for pins in entry["artifacts"]:
             artifact = ManagedArtifact(**pins)
+            if any(key in pins for key in ("release_tag", "workflow_run", "source_commit")):
+                _check_provenance(artifact.release_tag, artifact.workflow_run, artifact.source_commit)
             if (artifact.ubuntu in artifacts or artifact.target not in profile.targets
                     or any(type(value) is not int or value < 1
                            for value in (artifact.artifact_id, artifact.size, artifact.zip_size))
@@ -148,7 +159,8 @@ def compatible_managed(host: dict[str, str], series: str) -> ManagedInstallPlan:
     if host["os_id"] != "ubuntu" or host["arch"] != "x86_64" or release is None or artifact is None:
         raise ManagedInstallError("platform")
     build = managed_php(release.profile.version)
-    return ManagedInstallPlan(build, artifact, release.profile, release.run, release.commit, release.release_tag)
+    return ManagedInstallPlan(build, artifact, release.profile, artifact.workflow_run or release.run,
+                              artifact.source_commit or release.commit, artifact.release_tag or release.release_tag)
 
 
 def compatible_php82(host: dict[str, str]) -> ManagedInstallPlan:

@@ -17,6 +17,18 @@
           "cli_sha256": "d857afbeea7ae26e650abfbd59e7083e69592fcf24da1a6d806400ad402340ad"
         },
         {
+          "ubuntu": "22.04",
+          "artifact_id": 18128711692,
+          "size": 39560841,
+          "sha256": "34eb380ec5352764dec57bcc9ec5f7b0eddd5d03846ecd79afad3fd2411ecedd",
+          "zip_size": 39260009,
+          "zip_sha256": "e94ddce91d0402cc47be3f812c3a9b6257614052c660201e04a5df0a2642cf12",
+          "cli_sha256": "f4504f7b1ba3a9c21fd6a831b9257aec0763b150419d42b778163f31ec6366e9",
+          "release_tag": "sys-apps-v2.26.20-rc.8",
+          "workflow_run": 52482837291,
+          "source_commit": "f8a262156e2397933c0aa3f3b4273713cb265b58"
+        },
+        {
           "ubuntu": "24.04",
           "artifact_id": 17985822254,
           "size": 39414735,
