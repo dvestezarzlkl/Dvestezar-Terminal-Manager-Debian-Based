@@ -62,6 +62,9 @@ jobs:
           print(f"tag=sys-apps-v{version}")
           PY
 
+      - name: Prepare disposable runner log directory
+        run: sudo install -d -m 0750 -o "$(id -u)" -g "$(id -g)" /var/log/jb_sys_apps
+
       - name: Run focused updater and routing tests
         shell: bash
         run: python -m unittest -v tests.test_self_updater tests.test_scheduler tests.test_scheduler_outcome tests.test_post_update_sync tests.test_update_progress tests.test_hub_db_routing tests.test_startup_diagnostics
