@@ -22,6 +22,7 @@ on:
       - "tests/test_user_access_policy_restore.py"
       - "tests/test_ssh_login_history_menu.py"
       - "docs/desired-state.md"
+      - ".github/scripts/check_release_contract.py"
       - ".github/workflows/test-identity-user-template.yml"
   push:
     branches:
@@ -43,6 +44,7 @@ on:
       - "tests/test_user_access_policy_restore.py"
       - "tests/test_ssh_login_history_menu.py"
       - "docs/desired-state.md"
+      - ".github/scripts/check_release_contract.py"
       - ".github/workflows/test-identity-user-template.yml"
 
 permissions:
@@ -92,14 +94,5 @@ jobs:
       - name: Run Identity/User tests
         run: PYTHONPATH=. python -m unittest -v tests.test_identity_user_template tests.test_identity_user_handler tests.test_managed_user_profile_control tests.test_identity_user_template_menu tests.test_user_access_policy_restore tests.test_ssh_login_history_menu
 
-      - name: Verify development/release boundary
-        run: |
-          python - <<'PY'
-          import json
-          import re
-          from pathlib import Path
-          release = json.loads(Path("release.json").read_text(encoding="utf-8"))
-          assert release == {"format": 1, "version": "2.26.9"}
-          jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert re.search(r'^__version__ = "1\.2\.69"$', jblibs, re.M)
-          PY
+      - name: Verify release metadata and JBLibs checkout
+        run: python .github/scripts/check_release_contract.py

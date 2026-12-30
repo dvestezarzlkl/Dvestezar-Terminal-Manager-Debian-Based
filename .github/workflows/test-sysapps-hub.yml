@@ -41,6 +41,7 @@ on:
       - "changelog.md"
       - "docs/sysapps-hub.md"
       - "docs/central-settings.md"
+      - ".github/scripts/check_release_contract.py"
       - ".github/workflows/test-sysapps-hub.yml"
   push:
     branches:
@@ -83,6 +84,7 @@ on:
       - "changelog.md"
       - "docs/sysapps-hub.md"
       - "docs/central-settings.md"
+      - ".github/scripts/check_release_contract.py"
       - ".github/workflows/test-sysapps-hub.yml"
 
 permissions:
@@ -267,15 +269,15 @@ jobs:
             tests.test_ssh_admin_security \
             tests.test_ssh_security_hub
 
-      - name: Verify version and provider contracts
+      - name: Verify release metadata and JBLibs checkout
+        run: python .github/scripts/check_release_contract.py
+
+      - name: Verify provider contracts
         run: |
           python - <<'PY'
           from pathlib import Path
-          import re
 
           cfg = Path("libs/app/cfg.py").read_text(encoding="utf-8")
-          readme = Path("readme.md").read_text(encoding="utf-8")
-          changelog = Path("changelog.md").read_text(encoding="utf-8")
           settings_package = Path("libs/app/settings_package.py").read_text(encoding="utf-8")
           settings_menu = Path("libs/app/settings_menu.py").read_text(encoding="utf-8")
           runtime_flags = Path("libs/app/runtime_flags.py").read_text(encoding="utf-8")
@@ -289,14 +291,6 @@ jobs:
           main_menu = Path("libs/app/menus/menuBoss.py").read_text(encoding="utf-8")
           requirements = Path("requirements.txt").read_text(encoding="utf-8")
 
-          version = re.search(r'^VERSION = "([^"]+)"', cfg, re.MULTILINE).group(1)
-          disk_version = re.search(r'_VERSION_:str="([^"]+)"', disk_menu).group(1)
-          swap_version = re.search(r'_VERSION_:str="([^"]+)"', swap_menu).group(1)
-          assert re.fullmatch(r"\d+\.\d+\.\d+", version)
-          assert disk_version == "3.6.8"
-          assert swap_version == "2.5.2"
-          assert f"v{version}" in readme
-          assert f"## v{version}" in changelog
           assert "SETTINGS_AUTH_USER" in cfg
           assert "SETTINGS_AUTH_PASSWORD" in cfg
           assert "SETTINGS_IMPORT_POLICY" in cfg
@@ -330,7 +324,7 @@ jobs:
           assert "verify_partuuids" in ptuuid_repair
           assert "NERESTARTUJTE zařízení" in ptuuid_repair
           assert "getListOfActiveSwaps(False)" in swap_menu
-          assert 'if s.type == "file"' in swap_menu
+          # File-only swap editing is exercised by test_swap_menu_lists_all_swaps_but_edits_only_files above.
           assert '_HUB_PROVIDER_KEY_:str = "node_red"' in node_menu
           assert '_HUB_PROVIDER_KEY_:str = "disks"' in disk_menu
           assert "def hub_collect(context):" in disk_menu

@@ -23,6 +23,7 @@ on:
       - "tests/test_node_red_desired_state_handler.py"
       - "venv_run.py"
       - "docs/desired-state.md"
+      - ".github/scripts/check_release_contract.py"
       - ".github/workflows/test-desired-state-executor.yml"
   push:
     branches:
@@ -47,6 +48,7 @@ on:
       - "tests/test_node_red_desired_state_handler.py"
       - "venv_run.py"
       - "docs/desired-state.md"
+      - ".github/scripts/check_release_contract.py"
       - ".github/workflows/test-desired-state-executor.yml"
 
 permissions:
@@ -98,13 +100,5 @@ jobs:
       - name: Run executor tests
         run: PYTHONPATH=. python -m unittest -v tests.test_desired_state_executor tests.test_desired_state_headless tests.test_filesystem_desired_state_handler tests.test_systemd_desired_state_handler tests.test_firewall_desired_state_handler tests.test_node_red_desired_state_handler
 
-      - name: Verify development/release boundary
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          release = json.loads(Path("release.json").read_text(encoding="utf-8"))
-          assert release == {"format": 1, "version": "2.26.9"}
-          jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert '__version__ = "1.2.69"' in jblibs
-          PY
+      - name: Verify release metadata and JBLibs checkout
+        run: python .github/scripts/check_release_contract.py

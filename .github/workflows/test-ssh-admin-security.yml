@@ -25,6 +25,7 @@ on:
       - "tests/test_ssh_user_groups_menu.py"
       - "tests/test_ssh_login_history_menu.py"
       - "tests/test_hub_firewall_ack.py"
+      - ".github/scripts/check_release_contract.py"
       - ".github/workflows/test-ssh-admin-security.yml"
   push:
     branches:
@@ -50,6 +51,7 @@ on:
       - "tests/test_ssh_user_groups_menu.py"
       - "tests/test_hub_firewall_ack.py"
       - "venv_run.py"
+      - ".github/scripts/check_release_contract.py"
       - ".github/workflows/test-ssh-admin-security.yml"
 
 permissions:
@@ -133,18 +135,8 @@ jobs:
             tests.test_hub_firewall_ack \
             tests.test_runtime_lock \
             tests.test_user_access_policy
-      - name: Verify versions
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          import re
-          cfg = Path("libs/app/cfg.py").read_text(encoding="utf-8")
-          menu = Path("libs/app/menus/app_30_ssh/menu.py").read_text(encoding="utf-8")
-          jblibs = Path("libs/JBLibs/__init__.py").read_text(encoding="utf-8")
-          assert re.search(r'^VERSION = "2\.26\.9"$', cfg, re.M)
-          assert re.search(r'_VERSION_: str = "1\.5\.8"', menu)
-          assert re.search(r'^__version__ = "1\.2\.69"$', jblibs, re.M)
-          PY
+      - name: Verify release metadata and JBLibs checkout
+        run: python .github/scripts/check_release_contract.py
 
   real-smb-only-sshd-parser:
     runs-on: ubuntu-latest
