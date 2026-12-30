@@ -1,4 +1,4 @@
-"""Prepare a pinned dependency change before touching the installed runtime."""
+"""Prepare the exact release and its mandatory library before activation."""
 
 from __future__ import annotations
 
@@ -114,6 +114,7 @@ class ScheduledRuntime:
         self.venv = self.area / "venv"
         self.python = self.venv / "bin/python"
         self.previous = self.area / "previous"
+        self.replace_venv = False
         self.checkout = self.area / "checkout"
         self.env = {
             **os.environ,
@@ -142,7 +143,7 @@ class ScheduledRuntime:
         if not self._run(*args, cwd=cwd, timeout=timeout):
             raise ScheduledRuntimeError("Candidate runtime preparation failed.")
 
-    def prepare(self, sha: str, version: str, requirements: str) -> None:
+    def _prepare_venv(self, requirements: str) -> None:
         current = self.live.resolve(strict=True)
         if current != self.live:
             # Only reuse a staged venv already published by this updater.
@@ -155,8 +156,6 @@ class ScheduledRuntime:
         meta = current.stat()
         if not stat.S_ISDIR(meta.st_mode) or meta.st_uid != 0 or meta.st_mode & 0o022:
             raise ScheduledRuntimeError("Unsafe installed Python environment ownership.")
-        # The regular setup must have no reason to provision OS packages. Its
-        # managed unit/bootstrap source and all gitlinks were checked unchanged.
         if not shutil.which("7z") or not shutil.which("mount.cifs") or not self._run("node", "-v"):
             raise ScheduledRuntimeError("Existing setup prerequisites are unavailable.")
         binary = _stable_interpreter(self.root)
@@ -177,15 +176,24 @@ class ScheduledRuntime:
         if not self.verify_dependencies():
             raise ScheduledRuntimeError("Candidate dependency validation failed.")
 
+    def prepare(self, sha: str, version: str, library_sha: str, requirements: str | None) -> None:
+        """Exercise target code offline against its own checkout and exact gitlink."""
+        self.replace_venv = requirements is not None
+        if requirements is not None:
+            self._prepare_venv(requirements)
+        else:
+            self.python = self.live / "bin/python"
         self._require("git", "clone", "--shared", "--no-checkout", "--no-tags", str(self.root), str(self.checkout))
         self._require("git", "checkout", "--detach", sha, cwd=self.checkout)
         library = self.checkout / "libs/JBLibs"
         self._require(
-            "git", "clone", "--shared", "--no-tags", str(self.root / "libs/JBLibs"), str(library),
+            "git", "clone", "--shared", "--no-checkout", "--no-tags", str(self.root / "libs/JBLibs"), str(library),
             cwd=self.checkout,
         )
+        self._require("git", "checkout", "--detach", library_sha, cwd=library)
+        self._require("bash", "-n", "setup.sh", cwd=self.checkout)
         self._require(
-            str(self.python), str(self.checkout / "venv_run.py"), "--scheduler-verify", sha, version,
+            str(self.python), str(self.checkout / "venv_run.py"), "--scheduler-verify", sha, version, "--offline",
             cwd=self.checkout,
         )
 
@@ -194,6 +202,8 @@ class ScheduledRuntime:
 
     def activate(self) -> None:
         """Switch venv under the scheduler's runtime and Hub locks."""
+        if not self.replace_venv:
+            return
         link = self.area / "activation"
         link.symlink_to(self.venv, target_is_directory=True)
         self.live.rename(self.previous)
@@ -215,4 +225,7 @@ class ScheduledRuntime:
 
     def retain_runtime(self) -> None:
         """The launcher uses the staged venv in place after successful setup."""
-        shutil.rmtree(self.checkout, ignore_errors=True)
+        if self.replace_venv:
+            shutil.rmtree(self.checkout, ignore_errors=True)
+        else:
+            self.discard()

@@ -52,7 +52,8 @@ class SelfUpdaterTests(unittest.TestCase):
             yield
             events.append("unlocked")
 
-        def sync(root: Path, request: Request) -> int:
+        def sync(root: Path, request: Request, *, interactive: bool) -> int:
+            self.assertTrue(interactive)
             events.append("sync")
             self.assertEqual(root, self.root)
             self.assertEqual(request, receipt)
@@ -924,16 +925,19 @@ class SelfUpdaterTests(unittest.TestCase):
                     "libs.app.hub.release_compatibility.verify_target_hub_compatibility", side_effect=verify
                 ), patch(
                     "libs.app.scheduled_release.verify_scheduled_target", return_value=None
-                ) as gate, patch("libs.app.scheduler_state.begin_install") as marker:
+                ) as gate, patch.object(
+                    self.updater, "_install_scheduled_runtime",
+                    side_effect=lambda *args: events.append("transaction") or True,
+                ) as install:
                     self.assertEqual(self.updater._update_main_repository(), allowed)
                     if allowed:
                         gate.assert_called_once_with(self.root, before=before, target=target.sha)
-                        marker.assert_called_once_with(before, target.sha, target.version)
+                        install.assert_called_once_with(before, "2.24.0", target, None)
                     else:
                         gate.assert_not_called()
-                        marker.assert_not_called()
-                self.assertEqual(events, ["verify", "merge"] if allowed else ["verify"])
-                self.assertEqual(self.updater.report.core_changed, allowed)
+                        install.assert_not_called()
+                self.assertEqual(events, ["verify", "transaction"] if allowed else ["verify"])
+                self.assertFalse(self.updater.report.core_changed)
                 if not allowed:
                     self.assertEqual(self.updater.report.error, "Incompatible Hub schema")
 

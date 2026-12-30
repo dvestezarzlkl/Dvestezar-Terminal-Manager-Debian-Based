@@ -19,7 +19,8 @@ _REASONS = frozenset({
     "verified", "changed-base", "release-verification", "hub-compatibility", "invalid-sha",
     "unsupported-os", "invalid-runtime", "protected-runtime-change", "verification-failed",
     "dependency-stage-failed", "requirements-format", "requirements-manifest", "requirements-duplicates",
-    "dependency-gitlink-change", "source-activation", "runtime-activation", "setup",
+    "dependency-gitlink-change", "submodule-source", "submodule-stage", "submodule-activation",
+    "candidate-verification", "source-activation", "runtime-activation", "setup",
     "dependency-check", "installed-verification", "pending-marker", "runtime-or-state",
     "unexpected-error", "unknown",
 })

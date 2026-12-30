@@ -64,7 +64,7 @@ jobs:
 
       - name: Run focused updater and routing tests
         shell: bash
-        run: python -m unittest -v tests.test_self_updater tests.test_hub_db_routing tests.test_startup_diagnostics
+        run: python -m unittest -v tests.test_self_updater tests.test_scheduler tests.test_scheduler_outcome tests.test_post_update_sync tests.test_update_progress tests.test_hub_db_routing tests.test_startup_diagnostics
 
       - name: Verify the legacy development mirror, when present
         shell: bash

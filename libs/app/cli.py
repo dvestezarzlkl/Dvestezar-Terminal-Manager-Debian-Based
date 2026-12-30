@@ -87,8 +87,10 @@ def _run_direct_update(root: Path) -> int:
     try:
         from libs.app import cfg
         from libs.app.self_updater import update_application
+        from libs.JBLibs.helper import setLng
 
         cfg.load()
+        setLng(cfg.LANGUAGE)
         report = update_application(root)
         report.print_summary()
         return report.exit_code

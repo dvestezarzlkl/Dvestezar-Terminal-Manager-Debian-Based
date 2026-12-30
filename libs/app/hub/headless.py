@@ -102,7 +102,15 @@ def _main_locked() -> int:
         log.exception("SysApps Hub collector discovery failed.")
         return 1
 
-    report = hub_runtime.sync_all()
+    progress = None
+    raw_fd = os.environ.pop("SYSAPPS_HUB_PROGRESS_FD", "")
+    if post_update and re.fullmatch(r"[0-9]{1,9}", raw_fd):
+        fd = int(raw_fd)
+        if fd > 2 and os.isatty(fd):
+            from libs.app.update_progress import hub_steps
+            os.set_inheritable(fd, False)
+            progress = hub_steps(fd)
+    report = hub_runtime.sync_all(progress) if progress is not None else hub_runtime.sync_all()
     if report.error:
         log.error("SysApps Hub scheduled collection failed: %s", report.error)
         return 1

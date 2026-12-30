@@ -501,7 +501,16 @@ class CandidatePolicyTests(unittest.TestCase):
             (root / "requirements.txt").write_text("--extra-index-url https://example.invalid\nPyYAML==6.0.2\n")
             unsafe_dependencies = commit()
             (root / "setup.sh").write_text("changed\n")
+            (root / "requirements.txt").write_text("PyYAML==6.0.2\n")
+            (root / "venv_run.py").write_text("# launcher\n")
+            git("update-index", "--add", "--cacheinfo", f"160000,{allowed},libs/JBLibs")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "pin")
+            (root / "libs/JBLibs").mkdir(parents=True)
             changed = commit()
+            (root / "requirements.txt").write_text("# comment\nPyYAML==6.0.2\n")
+            comment = commit()
+            (root / ".gitmodules").write_text('[submodule "libs/JBLibs"]\n url = https://example.invalid/x\n')
+            redirect = commit()
             with patch.object(gate.platform, "freedesktop_os_release", return_value={"ID":"ubuntu", "VERSION_ID":"24.04"}), patch.object(
                 gate.sys, "prefix", "/venv",
             ), patch.object(gate.sys, "base_prefix", "/usr"):
@@ -512,7 +521,10 @@ class CandidatePolicyTests(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(gate.ScheduledCompatibilityError, "exact package pins"):
                     gate.verify_scheduled_target(root, before=allowed, target=unsafe_dependencies)
-                with self.assertRaisesRegex(gate.ScheduledCompatibilityError, "dependency changes require manual Update"):
-                    gate.verify_scheduled_target(root, before=allowed, target=changed)
+                self.assertEqual(gate.verify_scheduled_target(root, before=allowed, target=changed),
+                                 "PyYAML==6.0.2\n")
+                self.assertIsNone(gate.verify_scheduled_target(root, before=changed, target=comment))
+                with self.assertRaises(gate.ScheduledCompatibilityError):
+                    gate.verify_scheduled_target(root, before=comment, target=redirect)
                 with self.assertRaisesRegex(gate.ScheduledCompatibilityError, "Invalid release SHA"):
                     gate.verify_scheduled_target(root, before=before, target="main")

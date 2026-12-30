@@ -927,18 +927,11 @@ class ApplicationUpdater:
                 return False
             self.report.steps.append("Verified scheduled release Hub schema compatibility")
             from libs.app.scheduled_release import ScheduledCompatibilityError, verify_scheduled_target
-            from libs.app.scheduler_state import SchedulerStateError, begin_install
             try:
                 requirements = verify_scheduled_target(self.root, before=before, target=target.sha)
-                if requirements is not None:
-                    return self._install_scheduled_runtime(before, local_version, target, requirements)
-                begin_install(before, target.sha, target.version)
+                return self._install_scheduled_runtime(before, local_version, target, requirements)
             except ScheduledCompatibilityError as exc:
                 self.report.scheduled_status = "blocked-policy"
-                self.report.error = str(exc)
-                return False
-            except SchedulerStateError as exc:
-                self.report.scheduled_status = "repair-required"
                 self.report.error = str(exc)
                 return False
 
@@ -971,9 +964,45 @@ class ApplicationUpdater:
             self.report.core_changed = True
         return True
 
+    def _stage_library_pin(self, target: ReleaseTarget) -> str | None:
+        """Fetch the pinned object using the installed, trusted URL, without moving HEAD."""
+        path = "libs/JBLibs"
+        code, entry = self._capture(["git", "ls-tree", target.sha, "--", path])
+        match = re.fullmatch(r"160000 commit ([a-f0-9]{40})\tlibs/JBLibs", entry)
+        if code or match is None:
+            return None
+        pin = match.group(1)
+        check = ["git", "-C", path, "cat-file", "-t", pin]
+        if self._capture(check) != (0, "commit"):
+            code, url = self._capture(["git", "config", "--blob", "HEAD:.gitmodules",
+                                       "--get", f"submodule.{path}.url"])
+            if code or not url.startswith("https://") or "\n" in url:
+                return None
+            try:
+                with self._git_prefix((MANDATORY_SUBMODULES[path], CORE_TOKEN_ID)) as prefix:
+                    if not self._run_live("Fetch verified JBLibs revision", prefix + [
+                        "-C", path, "fetch", "--no-tags", "--no-recurse-submodules", url, pin,
+                    ]):
+                        return None
+            except (OSError, ValueError):
+                return None
+        return pin if self._capture(check) == (0, "commit") else None
+
+    def _checkout_library(self, expected: str, wanted: str) -> bool:
+        """Only switch between the two transaction pins. Never discard local edits."""
+        path = "libs/JBLibs"
+        head = self._head(self.root / path)
+        if head not in (expected, wanted) or not self._submodule_tracked_changes(path)[0]:
+            return False
+        if head != wanted and not self._run_live(
+            "Activate exact JBLibs revision",
+            ["git", "-C", path, "checkout", "--no-overwrite-ignore", "--detach", wanted],
+        ):
+            return False
+        return self._verify_submodule(path) == (True, wanted)
 
     def _install_scheduled_runtime(
-        self, before: str, local_version: str, target: ReleaseTarget, requirements: str,
+        self, before: str, local_version: str, target: ReleaseTarget, requirements: str | None,
     ) -> bool:
         from libs.JBLibs.helper import getLogger
         from libs.app.scheduled_runtime import ScheduledRuntime, ScheduledRuntimeError
@@ -981,6 +1010,12 @@ class ApplicationUpdater:
         from libs.app.scheduler_tick import verify_installed_subprocess
 
         log = getLogger(__name__)
+        old_pin = self._head(self.root / "libs/JBLibs")
+        pin = self._stage_library_pin(target)
+        if not old_pin or not pin:
+            self.report.failure_phase = "submodule-stage"
+            self.report.error = "Unable to prepare exact library revision."
+            return False
         try:
             staged = ScheduledRuntime(self.root)
         except OSError:
@@ -989,9 +1024,10 @@ class ApplicationUpdater:
             return False
         try:
             print("\n--- Prepare and verify candidate Python environment ---")
-            staged.prepare(target.sha, target.version, requirements)
+            staged.prepare(target.sha, target.version, pin, requirements)
         except (OSError, ImportError, ScheduledRuntimeError):
             log.warning("scheduler runtime update failed phase=prepare")
+            self.report.failure_phase = "dependency-stage-failed" if requirements else "candidate-verification"
             staged.discard()
             self.report.scheduled_status = "blocked-policy"
             self.report.error = "Candidate runtime preparation failed."
@@ -1020,6 +1056,10 @@ class ApplicationUpdater:
         try:
             if not self._fast_forward_release(before, target):
                 raise ScheduledRuntimeError("Candidate source activation failed.")
+            phase = "submodule-activation"
+            if not self._checkout_library(old_pin, pin):
+                raise ScheduledRuntimeError("Candidate library activation failed.")
+            self.report.mandatory_changed = old_pin != pin
             phase = "runtime-activation"
             staged.activate()
             phase = "setup"
@@ -1044,7 +1084,11 @@ class ApplicationUpdater:
                         "Restore previous SysApps checkout",
                         ["git", "-c", "submodule.recurse=false", "reset", "--merge", before],
                     )
-                if self._head() != before or not verify_installed_subprocess(self.root, before, local_version):
+                if (
+                    self._head() != before or not self._checkout_library(pin, old_pin)
+                    or not self._verify_scheduled_base()
+                    or not verify_installed_subprocess(self.root, before, local_version)
+                ):
                     raise ScheduledRuntimeError("Previous runtime could not be verified.")
                 finish_install(pending)
             except (OSError, ScheduledRuntimeError, SchedulerStateError):
@@ -1054,14 +1098,14 @@ class ApplicationUpdater:
                 return False
             staged.discard()
             self.report.rollback_state = "verified"
-            self.report.core_changed = False
+            self.report.core_changed = self.report.mandatory_changed = False
             self.report.scheduled_status = "failed"
             self.report.error = "Candidate failed; previous runtime was restored and verified."
             return False
 
         staged.retain_runtime()
         self.report.scheduled_verified = True
-        self.report.steps.append("Verified scheduled runtime and installed dependency update")
+        self.report.steps.append("Verified installed release, library and Python dependencies")
         return True
 
     def _update_mandatory_submodule(self, path: str, token_id: str) -> bool:
@@ -1274,22 +1318,20 @@ class ApplicationUpdater:
         touch_runtime_operation()
         if not self._update_main_repository():
             return self.report
-        if self.report.scheduled_verified:
-            self.report.success = True
-            return self.report
         touch_runtime_operation()
 
-        for path, token_id in MANDATORY_SUBMODULES.items():
-            if not self._update_mandatory_submodule(path, token_id):
-                return self.report
-            touch_runtime_operation()
+        if not self.report.scheduled_verified:
+            for path, token_id in MANDATORY_SUBMODULES.items():
+                if not self._update_mandatory_submodule(path, token_id):
+                    return self.report
+                touch_runtime_operation()
 
         for plugin_id, plugin in self._load_plugins().items():
             if not self._update_plugin(plugin_id, plugin):
                 return self.report
             touch_runtime_operation()
 
-        if not self._run_setup():
+        if not self.report.scheduled_verified and not self._run_setup():
             self.report.failure_phase = "setup"
             return self.report
 
@@ -1318,7 +1360,7 @@ def update_application(
 ) -> UpdateReport:
     """Run the complete sys_apps update and return its structured result."""
 
-    from libs.app import cfg
+    from libs.app import cfg, update_progress
     from libs.app.hub.sync_lock import HubSyncBusy, hub_sync_lock
     from libs.app.hub.sync_policy import effective_sync_mode
     from libs.app.post_update_sync import Request, begin, mark
@@ -1333,7 +1375,9 @@ def update_application(
             if pending is not None and report.success:
                 from libs.app.scheduler_tick import verify_installed_subprocess
                 sha, version = updater._head(), updater._read_release_version()
-                if not sha or not version or not verify_installed_subprocess(updater.root, sha, version):
+                if not sha or not version or not update_progress.verify(
+                    lambda: verify_installed_subprocess(updater.root, sha, version), repair=True,
+                ):
                     report.success = False
                     report.error = "Pending automatic update repair: fresh runtime verification failed."
                 else:
@@ -1348,7 +1392,9 @@ def update_application(
                 from libs.app.scheduler_tick import verify_runtime_for_post_update
 
                 sha, version = updater._head(), updater._read_release_version()
-                if sha and version and verify_runtime_for_post_update(updater.root, sha, version):
+                if sha and version and update_progress.verify(
+                    lambda: verify_runtime_for_post_update(updater.root, sha, version),
+                ):
                     try:
                         mark(sha)
                         request = begin()
@@ -1365,6 +1411,8 @@ def update_application(
         # The collector takes its own Hub lock and loads the newly installed code.
         from libs.app.scheduler_tick import sync_post_update_hub
 
-        if sync_post_update_hub(updater.root, request):
+        if update_progress.synchronize(
+            lambda: sync_post_update_hub(updater.root, request, interactive=True),
+        ):
             report.warnings.append("Post-update Hub sync did not finish successfully; the scheduler will retry.")
     return report

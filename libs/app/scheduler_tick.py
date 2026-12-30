@@ -38,20 +38,26 @@ _POLICY_REASONS = {
     "Invalid release SHA.": "invalid-sha",
     "OS is not a supported Debian-family distribution.": "unsupported-os",
     "A working Python 3.10+ virtual environment is required.": "invalid-runtime",
-    "Runtime setup or dependency changes require manual Update.": "protected-runtime-change",
+    "Untrusted submodule source change.": "submodule-source",
+    "Invalid runtime input.": "invalid-runtime",
     "Cannot verify unattended release compatibility.": "verification-failed",
     "Candidate runtime preparation failed.": "dependency-stage-failed",
     "Target requirements must use exact package pins.": "requirements-format",
     "Invalid target requirements manifest.": "requirements-manifest",
     "Target requirements contain duplicate packages.": "requirements-duplicates",
-    "Dependency and gitlink changes must be delivered separately.": "dependency-gitlink-change",
 }
 
 
-def _child(root: Path, args: list[str], timeout: int, *, extra_env: dict[str, str] | None = None) -> int:
+def _child(
+    root: Path, args: list[str], timeout: int, *,
+    extra_env: dict[str, str] | None = None, progress_fd: int | None = None,
+) -> int:
     try:
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1")
         env.pop("SYSAPPS_POST_UPDATE_REQUEST", None)
+        env.pop("SYSAPPS_HUB_PROGRESS_FD", None)
+        if progress_fd is not None:
+            env["SYSAPPS_HUB_PROGRESS_FD"] = str(progress_fd)
         if extra_env:
             env.update(extra_env)
         return run_bounded(
@@ -59,15 +65,27 @@ def _child(root: Path, args: list[str], timeout: int, *, extra_env: dict[str, st
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, timeout=timeout,
             env=env,
+            # The previous updater may already have imported the old run_bounded.
+            **({"pass_fds": (progress_fd,)} if progress_fd is not None else {}),
         )
     except (OSError, subprocess.SubprocessError):
         return 1
 
 
-def sync_post_update_hub(root: Path, request: Request) -> int:
-    """Run the standard Hub collector with a receipt for the verified release."""
-    receipt = f"{request.sha}:{request.token}:{request.attempt}"
-    return _child(root, ["--hub-sync"], 600, extra_env={"SYSAPPS_POST_UPDATE_REQUEST": receipt})
+def sync_post_update_hub(root: Path, request: Request, *, interactive: bool = False) -> int:
+    """Keep child output private. Only a manual terminal gets a separate progress FD."""
+    receipt = {"SYSAPPS_POST_UPDATE_REQUEST": f"{request.sha}:{request.token}:{request.attempt}"}
+    if interactive and os.name == "posix":
+        try:
+            fd = os.dup(sys.stdout.fileno()) if sys.stdout.isatty() else None
+        except (OSError, ValueError):
+            fd = None
+        if fd is not None:
+            try:
+                return _child(root, ["--hub-sync"], 600, extra_env=receipt, progress_fd=fd)
+            finally:
+                os.close(fd)
+    return _child(root, ["--hub-sync"], 600, extra_env=receipt)
 
 
 def verify_installed_subprocess(root: Path, sha: str, version: str) -> bool:

@@ -76,6 +76,7 @@ def run_bounded(
     stdout=None,
     stderr=None,
     timeout: float | None = None,
+    pass_fds: tuple[int, ...] = (),
 ) -> int:
     """Run one command and clean up its process group if it times out."""
     process = subprocess.Popen(
@@ -85,6 +86,7 @@ def run_bounded(
         stdin=stdin,
         stdout=stdout,
         stderr=stderr,
+        pass_fds=pass_fds,
         **_process_group_kwargs(),
     )
     try:

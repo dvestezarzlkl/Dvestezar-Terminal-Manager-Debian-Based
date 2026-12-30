@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.21-rc.1
+
+- Scheduler #3843 automaticky připraví přesný commit, JBLibs a případně nové Python prostředí. Ověří původ, po neúspěšné aktivaci vrátí a zkontroluje předchozí verzi.
+- Přechod z 2.26.17 zachovává instalační soubory a přímé spuštění menu této verze. Stroje s 2.26.20 vyčkají na druhé vydání. Pořadí a přejímka jsou v docs/scheduler-runtime.md.
+- Ruční Update zobrazuje ověření instalace a následný průběh synchronizace Hubu včetně sběru PHP.
+
 ## v2.26.20
 
 - CI po vydání ověřuje shodu metadat SysApps a přesný gitlink JBLibs. U menu kontroluje minimální kompatibilní verzi, u swapu testuje editaci souboru a ochranu oddílu (#3758).

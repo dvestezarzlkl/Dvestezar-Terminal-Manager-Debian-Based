@@ -141,9 +141,11 @@ class RetirementMenu(c_menu):
             if item.choice == "i" and transition_present() and not retired() and not REPACK.exists():
                 if not confirm(TXT_PHP_REPACK_CONFIRM):
                     return onSelReturn()
-                setup = Path(__file__).resolve().parents[4] / "setup.sh"
                 with runtime_operation("php_install_repack"):
-                    subprocess.run(["/bin/bash", str(setup), "--php-repack"], check=True)
+                    subprocess.run([
+                        "/usr/bin/apt-get", "--no-install-recommends", "--no-remove",
+                        "--no-upgrade", "install", "dpkg-repack",
+                    ], check=True)
                 if not REPACK.is_file():
                     raise ManagedInstallError("apt_repack")
                 return onSelReturn(ok="dpkg-repack")

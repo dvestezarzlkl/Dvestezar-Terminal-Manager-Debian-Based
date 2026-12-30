@@ -1,7 +1,7 @@
 """Read the candidate unattended-update contract without executing target code.
 
 The local scheduler setting and approved release channel select candidates.
-Only pinned dependency changes with unchanged bootstrap and gitlinks can be staged.
+The installer runs transactionally from a verified fast-forward release.
 """
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ import sys
 
 from libs.app.hub.release_compatibility import _git, _blob_text, ReleaseCompatibilityError
 
-# Bootstrap changes still require a separately reviewed installation.
-PROTECTED_RUNTIME_FILES = (
+# A different installer or dependency set gets an independent Python runtime.
+RUNTIME_INPUTS = (
     "setup.sh", "venv_install_step.py", "requirements.txt", ".gitmodules",
     "pluginy.jsonc", "libs/app/menus/app_33_sftpmanagr/cifs_reconcile_service.py",
     "venv_run.py", "libs/app/scheduler_state.py", "libs/app/hub/scheduler.py",
@@ -28,10 +28,7 @@ class ScheduledCompatibilityError(RuntimeError):
     """Candidate cannot be safely installed unattended."""
 
 
-def _requirements(root: Path, before: str, target: str) -> str:
-    diff = _git(root, "diff", "--raw", "--no-renames", "-z", before, target)
-    if any(b"160000" in header[1:].split(b" ", 2)[:2] for header in diff.split(b"\0")[::2] if header):
-        raise ScheduledCompatibilityError("Dependency and gitlink changes must be delivered separately.")
+def _requirements(root: Path, target: str) -> str:
     listing = _git(root, "ls-tree", "--full-tree", target, "--", _REQUIREMENTS).decode("ascii").strip()
     meta, name = listing.split("\t")
     mode, kind, blob = meta.split()
@@ -57,11 +54,28 @@ def verify_scheduled_target(root: Path, *, before: str, target: str) -> str | No
             raise ScheduledCompatibilityError("OS is not a supported Debian-family distribution.")
         if sys.version_info[:2] < (3, 10) or sys.prefix == sys.base_prefix:
             raise ScheduledCompatibilityError("A working Python 3.10+ virtual environment is required.")
-        changed = _git(root, "diff", "--name-only", before, target, "--", *PROTECTED_RUNTIME_FILES)
-        if changed.splitlines() == [b"requirements.txt"]:
-            return _requirements(root, before, target)
-        if changed.strip():
-            raise ScheduledCompatibilityError("Runtime setup or dependency changes require manual Update.")
+        changed = set(_git(root, "diff", "--name-only", "-z", before, target,
+                           "--", *RUNTIME_INPUTS).decode("utf-8").split("\0")) - {""}
+        if not changed:
+            return None
+        # A release cannot redirect an existing client's source of executable
+        # code. Check the trusted identities, not whitespace or branch hints.
+        if ".gitmodules" in changed:
+            def bindings(commit: str) -> set[bytes]:
+                return set(_git(root, "config", "--blob", f"{commit}:.gitmodules",
+                                "--get-regexp", r"^submodule\..*\.(url|path)$").splitlines())
+            if bindings(before) != bindings(target):
+                raise ScheduledCompatibilityError("Untrusted submodule source change.")
+        for path in changed - {_REQUIREMENTS}:
+            listing = _git(root, "ls-tree", target, "--", path)
+            if not listing.startswith((b"100644 blob ", b"100755 blob ")):
+                raise ScheduledCompatibilityError("Invalid runtime input.")
+        if changed & {"setup.sh", "venv_install_step.py", _REQUIREMENTS}:
+            pins = _requirements(root, target)
+            if changed == {_REQUIREMENTS} and _git(root, "ls-tree", before, "--", _REQUIREMENTS):
+                if pins == _requirements(root, before):
+                    return None
+            return pins
         return None
     except ScheduledCompatibilityError:
         raise
