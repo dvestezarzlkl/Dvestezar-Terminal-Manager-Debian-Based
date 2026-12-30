@@ -54,6 +54,7 @@ from libs.app.runtime_flags import (
 
 _bootstrap_started = perf_counter()
 _runtime_args_started = perf_counter()
+_menu_args = sys.argv[1:]
 sys.argv[1:] = list(configure_runtime_args(sys.argv[1:]))
 _runtime_args_elapsed = perf_counter() - _runtime_args_started
 
@@ -68,9 +69,20 @@ if sys.argv[1:2] not in (["ufw"], ["ssh-ack"]):
         if _owner is not None and _scheduled_owner(_owner):
             print("SysApps automatic update is running; retry after completion.", file=sys.stderr)
             sys.exit(1)
-        _interactive_lock = acquire_interactive_lock_with_recovery()
+        # Recovery is an interactive screen too. Use the same language as HOME.
+        from libs.app import cfg as recovery_cfg
+        from libs.JBLibs.helper import setLng as set_recovery_language
+        from libs.app.menu_screen import plain_terminal
+        recovery_cfg.load()
+        set_recovery_language(recovery_cfg.LANGUAGE)
+        _interactive_lock = acquire_interactive_lock_with_recovery(
+            allow_attach=plain_terminal(_menu_args),
+        )
     if _interactive_lock is None:
         sys.exit(1)
+
+    from libs.app.menu_screen import launch
+    launch(_menu_args)
 
 _cfg_import_started = perf_counter()
 import libs.app.cfg as cfg
@@ -111,8 +123,9 @@ if sys.argv[1:2] == ["ufw"]:
     from libs.app.menus.app_40_firewall.headless import main as firewall_headless_main
     sys.exit(firewall_headless_main(sys.argv[2:]))
 
-# SSH-policy acknowledgement uses the same fresh-session guard, but additionally
-# verifies that the new transport authenticated directly as the expected user.
+# Root SSH-policy acknowledgement uses the same fresh-session guard, but
+# additionally verifies that the new transport authenticated directly as the
+# expected user. Ordinary user-policy Apply does not wait for this ACK.
 if sys.argv[1:2] == ["ssh-ack"]:
     from libs.app.menus.app_30_ssh.headless import main as ssh_headless_main
     sys.exit(ssh_headless_main(sys.argv[2:]))

@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.22-rc.1
+
+- Scheduler #3843 sjednocuje automatický přechod z 2.26.20 i přechodové verze 2.26.21. Ověří přesný tag, JBLibs, setup a prostředí v samostatném procesu. Instalace a následné doručení do Hubu mají oddělené výsledky.
+- Obnoveno automatické spuštění interaktivního menu v GNU Screen a volitelná instalace dpkg-repack přes setup.sh.
+
 ## v2.26.21
 
 - Scheduler #3843 automaticky připraví přesný commit, JBLibs a případně nové Python prostředí. Ověří původ, po neúspěšné aktivaci vrátí a zkontroluje předchozí verzi.

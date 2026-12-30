@@ -1,3 +1,4 @@
+# Pin dependencies so scheduled updates can stage an independent runtime before activation.
 bcrypt==5.0.0
 cffi==2.0.0
 cryptography==46.0.7

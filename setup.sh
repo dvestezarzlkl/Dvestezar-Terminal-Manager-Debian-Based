@@ -6,12 +6,18 @@ RUN_APP=true
 
 show_help() {
     cat <<'EOF'
-Usage: ./setup.sh [--no-run]
+Usage: ./setup.sh [--no-run | --php-repack]
+
+  --php-repack  Install only the optional dpkg-repack helper for PHP rollback.
 
   --no-run    Install/update sys_apps without starting run.sh.
   -h, --help  Show this help.
 EOF
 }
+
+if [ "$#" -eq 1 ] && [ "$1" = "--php-repack" ]; then
+    exec /usr/bin/apt-get --no-install-recommends --no-remove --no-upgrade install dpkg-repack
+fi
 
 for arg in "$@"; do
     case "$arg" in
@@ -84,7 +90,7 @@ install_available_packages() {
         done
     fi
 
-    for pkg in lsof gdisk initramfs-tools; do
+    for pkg in lsof gdisk initramfs-tools openssl; do
         if apt_package_installed "$pkg"; then
             echo "Balík $pkg je již nainstalován."
         elif apt_package_available "$pkg"; then
@@ -230,6 +236,13 @@ if [ "$VENV_READY" != true ]; then
         echo "Chyba: vybraný Python nemá modul venv; virtuální prostředí nelze vytvořit."
         exit 1
     fi
+fi
+
+# A working venv skips the initial package pass. Cover upgrades as well.
+# SSH persistence is optional on minimal/offline systems.
+if [ ! -x /usr/bin/screen ] && apt_package_available screen; then
+    DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --no-remove --no-upgrade install screen \
+        || echo "GNU Screen není dostupný. Interaktivní menu poběží přímo." >&2
 fi
 
 # Vytvoření virtuálního prostředí
