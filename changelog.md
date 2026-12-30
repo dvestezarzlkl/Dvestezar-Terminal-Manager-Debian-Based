@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.20-rc.15
+
+- PHP Manager 0.23.1 opravuje zápis změny PHP webu v ISPConfigu 3.4.1 (#3555). V PHP Manageru obnovte modul přes p → i. Při kontrole webu, klienta a skupiny se používá dotaz s jednoznačným výsledkem, který nepřidá neplatný LIMIT za FOR UPDATE.
+- Pokud panel zápis odmítne a přiřazení zůstane beze změny, menu zobrazí i známý důvod odmítnutí.
+
 ## v2.26.20-rc.14
 
 - PHP Manager 0.23.0 umí přes místní ISPConfig Remote API změnit přiřazení PHP-FPM u jednoho webu (#3555). Obnovte modul přes p → i, potom otevřete i → w → web → p.

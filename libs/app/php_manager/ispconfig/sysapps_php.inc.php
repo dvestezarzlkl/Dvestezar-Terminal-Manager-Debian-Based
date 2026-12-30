@@ -96,6 +96,17 @@ final class remoting_sysapps_php extends remoting
         return $expected + array_intersect_key($data, array_flip(['name', 'client_id', 'sortprio', 'active']));
     }
 
+    /** ISPConfig queryOneRecord appends LIMIT after FOR UPDATE, which is invalid SQL. */
+    private function uniqueRow(string $sql, ...$args): ?array
+    {
+        global $app;
+        $matches = $app->db->queryAllRecords($sql, ...$args);
+        if (!is_array($matches) || !empty($app->db->errorMessage) || count($matches) > 1) {
+            throw new SoapFault('read', 'api_read_failed');
+        }
+        return $matches[0] ?? null;
+    }
+
     private function change(array $job, array $fields): array
     {
         global $app;
@@ -133,7 +144,7 @@ final class remoting_sysapps_php extends remoting
                 throw new SoapFault('used', 'api_in_use');
             }
         }
-        if ($fields['client_id'] && !$app->db->queryOneRecord('SELECT client_id FROM client WHERE client_id = ? FOR UPDATE', $fields['client_id'])) {
+        if ($fields['client_id'] && !$this->uniqueRow('SELECT client_id FROM client WHERE client_id = ? FOR UPDATE', $fields['client_id'])) {
             throw new SoapFault('client', 'api_target_unverified');
         }
         if ($job['expires'] < time()) {
@@ -178,7 +189,7 @@ final class remoting_sysapps_php extends remoting
     {
         global $app;
         $suffix = $lock ? ' FOR UPDATE' : '';
-        $row = $app->db->queryOneRecord('SELECT * FROM web_domain WHERE server_id = ? AND domain_id = ?' . $suffix, $server, $id);
+        $row = $this->uniqueRow('SELECT * FROM web_domain WHERE server_id = ? AND domain_id = ?' . $suffix, $server, $id);
         if (!$row || !empty($app->db->errorMessage) || $id < 1 || $row['active'] !== 'y'
             || $row['type'] !== 'vhost' || $row['php'] !== 'php-fpm' || $row['php_fpm_use_socket'] !== 'y'
             || !empty($row['web_folder']) || !preg_match('/^web[1-9][0-9]*$/D', $row['system_user'])
@@ -249,7 +260,7 @@ final class remoting_sysapps_php extends remoting
                 || !preg_match('/^phpsys-php[0-9]{2,4}-fpm$/D', $row['php_fpm_init_script'])) {
                 throw new SoapFault('changed', 'api_conflict');
             }
-            if ((int)$row['client_id'] !== 0 && (!$app->db->queryOneRecord(
+            if ((int)$row['client_id'] !== 0 && (!$this->uniqueRow(
                 'SELECT groupid FROM sys_group WHERE groupid = ? AND client_id = ? FOR UPDATE',
                 $site['group_id'], (int)$row['client_id']) || !empty($app->db->errorMessage))) {
                 throw new SoapFault('client', 'api_target_unverified');

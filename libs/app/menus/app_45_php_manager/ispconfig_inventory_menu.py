@@ -235,7 +235,12 @@ class ISPConfigInventoryMenu(c_menu):
                 domain=site.domain, version=plan.target.build.version, record=state.site.registration_id,
                 event=state.event))
         except ISPConfigApiError as error:
-            return onSelReturn(err=api_message(str(error)))
+            message = api_message(str(error))
+            if str(error) == "api_site_unchanged" and isinstance(error.__cause__, ISPConfigApiError):
+                reason = str(error.__cause__)
+                if reason in TXT_PHP_API_MESSAGES:
+                    message += "\n" + api_message(reason)
+            return onSelReturn(err=message)
         except ManagedInstallError as error:
             return onSelReturn(err=TXT_PHP_INSTALL_ERRORS.get(str(error), api_message("api_site_probe")))
         except (OSError, KeyError, ValueError, ManagedFsError):

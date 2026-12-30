@@ -625,7 +625,8 @@ receipt or panel change must be investigated before trying again.
 ### Switching PHP for a single website
 
 1. Refresh the local module through **PHP Manager → p → i** when upgrading
-   from the registration-only module. Keep the dedicated local account and
+   from the registration-only module or 2.26.20-rc.14. For ISPConfig 3.4.1
+   use PHP Manager 0.23.1 or later for the locked site read. Keep the dedicated local account and
    its existing permission. **p → t** verifies login and PHP listing.
 2. Open **i → w → website → p**. The first screen lists the current
    registration and database assignments. Only active FPM vhosts with a

@@ -22,22 +22,28 @@ class PanelDB {
     public $dependent = false;
     public $writes = 0;
     public function queryOneRecord($sql, ...$args) {
-        if (strpos($sql, 'FROM information_schema.tables') !== false) { return ['n' => 3]; }
-        if (strpos($sql, 'FROM web_domain') !== false) {
-            return $args === [1, 3] ? $this->web : null;
+        if (preg_match('/FOR UPDATE$/i', $sql)) {
+            throw new Exception('ISPConfig would append LIMIT 0,1 after FOR UPDATE');
         }
+        if (strpos($sql, 'FROM information_schema.tables') !== false) { return ['n' => 3]; }
         if (strpos($sql, 'FROM sys_datalog') !== false) {
             if ($args !== ['domain_id:3', 1]) { throw new Exception('event scope'); }
             return ['datalog_id' => $this->event, 'session_id' => $this->marker, 'error' => null];
         }
         if (strpos($sql, 'FROM server WHERE') !== false) { return ['updated' => $this->cursor]; }
-        if (strpos($sql, 'FROM sys_group') !== false) { return null; }
         throw new Exception('unexpected query');
     }
     public $rows = [];
     public $sites = [];
     public $errorMessage = '';
     public function queryAllRecords($sql, ...$args) {
+        if (strpos($sql, 'SELECT * FROM web_domain') !== false) {
+            return $args === [1, 3] ? [$this->web] : [];
+        }
+        if (strpos($sql, 'FROM sys_group') !== false) { return []; }
+        if (strpos($sql, 'FROM client') !== false) {
+            return $args === [1] ? [['client_id' => 1]] : [];
+        }
         if (strpos($sql, 'parent_domain_id') !== false) {
             return $this->dependent ? [['parent_domain_id' => 3]] : [];
         }
@@ -88,6 +94,7 @@ $data = ['server_id' => 1, 'client_id' => 0, 'sortprio' => 100, 'name' => 'PHP m
     'php_cli_binary' => '/opt/phpsys/php-8.4/bin/php', 'php_fpm_init_script' => 'phpsys-php84-fpm',
     'php_jk_section' => 'phpsys_php84', 'php_fpm_pool_dir' => '/opt/phpsys/php-8.4/etc/php-fpm.d',
     'php_fpm_socket_dir' => '/run/phpsys-php84'];
+refused(fn() => $run($job, ['client_id' => 2] + $data), 'api_target_unverified');
 $created = $run($job, $data);
 refused(fn() => $run($job, $data), 'api_conflict');
 $job['record_id'] = $created['id'];
