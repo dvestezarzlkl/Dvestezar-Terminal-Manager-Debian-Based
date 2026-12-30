@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.26.20
+
+- SSH Manager opravuje import veřejných klíčů z jbssh v JBLibs 1.3.6 (#3758). U uživatele otevřete keys → i, zadejte název bez přípony (např. moje_pc) a vložte celý řádek OpenSSH. Komentář je volitelný. Import zachová existující klíče a přístup aktivujete zvlášť.
+- PHP Manager 0.24.0 spravuje vlastní PHP 8.2 až 8.6, moduly, Jailkit a registrace ISPConfig. Pro přepínání jednotlivých webů mezi balíkovým a vlastním PHP-FPM a návrat na předchozí verzi obnovte místní modul ISPConfig přes p → i (#3555).
+- OpenVPN Manager propojuje certifikáty, IP, CCD a stav klientů. Přidání využívá stávající Webmin CA. Odvolání ověřuje CN, aktualizuje CRL a podporuje cílené odpojení (#3853).
+- Vydání zahrnuje změny menu SSH, SFTP a Firewallu a podporu obnovení relace přes GNU Screen. U uživatelské SSH politiky zachovává postup potvrzení z verze 2.26.19.
+
 ## v2.26.20-rc.17
 
 - SSH Manager v JBLibs 1.3.6 opravuje pád importu veřejného klíče při zadání platného názvu jako moje_pc (#3758).
