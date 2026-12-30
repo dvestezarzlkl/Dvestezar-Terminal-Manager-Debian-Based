@@ -15,10 +15,32 @@ class remoting {
     }
 }
 class PanelDB {
+    public $web;
+    public $event = 5;
+    public $marker = '';
+    public $cursor = 5;
+    public $dependent = false;
+    public $writes = 0;
+    public function queryOneRecord($sql, ...$args) {
+        if (strpos($sql, 'FROM information_schema.tables') !== false) { return ['n' => 3]; }
+        if (strpos($sql, 'FROM web_domain') !== false) {
+            return $args === [1, 3] ? $this->web : null;
+        }
+        if (strpos($sql, 'FROM sys_datalog') !== false) {
+            if ($args !== ['domain_id:3', 1]) { throw new Exception('event scope'); }
+            return ['datalog_id' => $this->event, 'session_id' => $this->marker, 'error' => null];
+        }
+        if (strpos($sql, 'FROM server WHERE') !== false) { return ['updated' => $this->cursor]; }
+        if (strpos($sql, 'FROM sys_group') !== false) { return null; }
+        throw new Exception('unexpected query');
+    }
     public $rows = [];
     public $sites = [];
     public $errorMessage = '';
     public function queryAllRecords($sql, ...$args) {
+        if (strpos($sql, 'parent_domain_id') !== false) {
+            return $this->dependent ? [['parent_domain_id' => 3]] : [];
+        }
         return strpos($sql, 'web_domain') !== false ? $this->sites : $this->rows;
     }
     public function datalogInsert($table, $values, $key) {
@@ -26,6 +48,16 @@ class PanelDB {
         return 19;
     }
     public function datalogUpdate($table, $values, $key, $id) {
+        if ($table === 'web_domain') {
+            if ($id !== 3 || $key !== 'domain_id' || array_keys($values) !== ['server_php_id']) {
+                throw new Exception('site scope');
+            }
+            $this->web = $values + $this->web;
+            $this->event++;
+            $this->writes++;
+            $this->marker = $_SESSION['s']['log_id'];
+            return true;
+        }
         $this->rows[0] = $values + [$key => $id];
     }
     public function datalogDelete($table, $key, $id) {
@@ -72,3 +104,51 @@ $app->db->sites = [];
 $run($job, $data);
 if ($api->sysapps_php_list('ok') !== []) { throw new Exception('delete'); }
 echo "ISPConfig PHP module guards, add, update, conflict and delete OK\n";
+
+$db = $app->db;
+$db->rows = [
+    ['server_php_id' => 13, 'active' => 'y', 'client_id' => 0, 'php_fpm_init_script' => 'phpsys-php82-fpm'],
+    ['server_php_id' => 14, 'active' => 'y', 'client_id' => 0, 'php_fpm_init_script' => 'phpsys-php86-fpm'],
+];
+$db->web = ['domain_id' => 3, 'domain' => 'example.test', 'active' => 'y', 'type' => 'vhost',
+    'server_php_id' => 13, 'php' => 'php-fpm', 'php_fpm_use_socket' => 'y', 'sys_groupid' => 0,
+    'system_group' => 'client0', 'system_user' => 'web3', 'document_root' => '/var/www/clients/client0/web3',
+    'web_folder' => '', 'untouched' => 'before'];
+refused(fn() => $api->sysapps_php_site('bad', 3), 'api_permission_denied');
+refused(fn() => $api->sysapps_php_site('ok', 4), 'api_site_unsupported');
+$db->dependent = true;
+refused(fn() => $api->sysapps_php_site('ok', 3), 'api_site_dependents');
+$db->dependent = false;
+$state = $api->sysapps_php_site('ok', 3);
+$targets = $api->sysapps_php_list('ok');
+$method = new ReflectionMethod($api, 'switchSite');
+$method->setAccessible(true);
+$submit = fn($job) => $method->invoke($api, $job);
+$job = ['action'=>'site', 'server'=>1, 'instance'=>'qa', 'site_id'=>3, 'domain'=>'example.test',
+    'source'=>13, 'record_id'=>14, 'revision'=>$targets[1]['revision'], 'source_revision'=>$targets[0]['revision'],
+    'site_revision'=>$state['revision'], 'event'=>5, 'previous_marker'=>'', 'expires'=>time()+30,
+    'marker'=>'sysapps-'.str_repeat('a',32), 'rollback'=>false];
+foreach (['source'=>14, 'record_id'=>13, 'expires'=>1, 'site_id'=>4, 'event'=>2, 'revision'=>'wrong',
+          'domain'=>'other.test', 'source_revision'=>'bad', 'site_revision'=>'stale'] as $k => $v) {
+    try { $submit([$k=>$v] + $job); } catch (SoapFault $e) { continue; }
+    throw new Exception('unguarded ' . $k);
+}
+$db->rows[1]['client_id'] = 7;
+refused(fn() => $submit(['revision'=>$api->sysapps_php_list('ok')[1]['revision']] + $job), 'api_target_unverified');
+$db->rows[1]['client_id'] = 0;
+$db->cursor = 4;
+refused(fn() => $submit($job), 'api_conflict');
+$db->cursor = 5;
+$_SESSION['s']['log_id'] = 'existing';
+$result = $submit($job);
+refused(fn() => $submit($job), 'api_conflict');
+if ($db->writes !== 1 || $db->web['untouched'] !== 'before' || $db->web['server_php_id'] !== 14
+    || $result['event'] !== 6 || $result['done'] || $_SESSION['s']['log_id'] !== 'existing'
+    || $api->sysapps_php_list('ok') !== $targets) { throw new Exception('site readback'); }
+$back = ['source'=>14, 'record_id'=>13, 'revision'=>$job['source_revision'], 'source_revision'=>$job['revision'],
+    'event'=>6, 'previous_marker'=>$result['marker'], 'marker'=>'sysapps-'.str_repeat('b',32), 'rollback'=>true] + $job;
+$db->web['untouched'] = 'concurrent';
+refused(fn() => $submit($back), 'api_conflict');
+$db->web['untouched'] = 'before';
+if ($submit($back)['record_id'] !== 13 || $db->writes !== 2) { throw new Exception('rollback'); }
+echo "ISPConfig single-site change, scope, revision, datalog and undo OK\n";

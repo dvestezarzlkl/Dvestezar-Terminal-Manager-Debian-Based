@@ -16,6 +16,7 @@ from libs.JBLibs.systemdService import c_service
 
 from .fpm_service import validate_fpm_config
 from .managed_modules import verify_modules
+from .managed_inventory import ManagedPhp
 from .managed_install import (
     ManagedInstallError, RuntimeProfile, _check_cli, _MASKED_RUNTIME_ENV,
 )
@@ -44,7 +45,7 @@ class WebProbe:
         self.verify_runtime(plan.build.version, master, plan.profile.apcu_version)
 
     def verify_runtime(self, version: str, master: int, apcu: str | None,
-                       modules: tuple[str, ...] = ()) -> None:
+                       modules: tuple[str, ...] = (), *, worker_uid: int | None = None) -> None:
         """Check the responding worker, optionally including the complete extension set."""
         client = http.client.HTTPConnection("127.0.0.1", 80, timeout=5)
         try:
@@ -63,7 +64,8 @@ class WebProbe:
                 raise ManagedInstallError("web_probe")
             # Site must actually use a child of this master, even for equal PHP versions.
             status = Path(f"/proc/{data['pid']}/status").read_text(encoding="ascii", errors="replace")
-            if not re.search(rf"(?m)^PPid:\s*{master}$", status):
+            if (not re.search(rf"(?m)^PPid:\s*{master}$", status)
+                    or (worker_uid is not None and not re.search(rf"(?m)^Uid:\s*{worker_uid}\s", status))):
                 raise ManagedInstallError("web_probe")
         except (OSError, ValueError, http.client.HTTPException) as exc:
             raise ManagedInstallError("web_probe") from exc
@@ -153,20 +155,26 @@ def smoke_pool(binary: Path, ini: Path, root: Path) -> None:
                 process.wait()
 
 
+def running_master(build: ManagedPhp, service: c_service, enabled: bool | None = None) -> int:
+    """Check the active service and the actual executable before trusting a worker PID."""
+    status = service.status()
+    if (status is None or not service.running(status) or status.MainPID <= 1
+            or (enabled is not None and service.enabled(status) != enabled)
+            or not (build.prefix / "sbin/php-fpm").samefile(f"/proc/{status.MainPID}/exe")):
+        raise ManagedInstallError("service_start")
+    return status.MainPID
+
+
 def check_running(plan: RuntimeProfile, service: c_service, enabled: bool,
                   sockets: tuple[str, ...], probe: WebProbe | None) -> int:
     """Check identity, boot policy, runtime sockets and, when selected, HTTP via the vhost."""
     build = plan.build
-    status = service.status()
-    if (status is None or not service.running(status) or status.MainPID <= 1
-            or service.enabled(status) != enabled
-            or not (build.prefix / "sbin/php-fpm").samefile(f"/proc/{status.MainPID}/exe")):
-        raise ManagedInstallError("service_start")
+    master = running_master(build, service, enabled)
     verify_modules(plan, build.prefix, build.prefix / "etc", build.prefix / "etc/php.ini")
     _check_cli(plan, build.prefix)
     _check_fpm_version(plan, build.prefix / "sbin/php-fpm")
     for path in sockets:
         _wait_socket(Path(path))
     if probe:
-        probe.verify(plan, status.MainPID)
-    return status.MainPID
+        probe.verify(plan, master)
+    return master

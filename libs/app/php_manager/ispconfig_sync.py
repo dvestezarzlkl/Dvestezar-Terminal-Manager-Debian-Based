@@ -191,14 +191,38 @@ def review_registration(
             raise ISPConfigApiError("api_conflict")
         _state_directory()
         return RegistrationChange(build, "adopt", actual, actual.fields, revision, settings, _adoption_sites(actual))
-    if owner.kind != "file" or owner.mode != 0o600 or owner.uid != 0:
-        raise ISPConfigApiError("api_foreign")
-    if owner.data != _receipt(actual, actual.record_id, revision):
-        raise ISPConfigApiError("api_conflict")
+    verify_owner(actual, owner, revision)
     if actual.web_count != 0:
         raise ISPConfigApiError("api_in_use")
     return RegistrationChange(build, "delete" if remove else "update", actual if remove else desired,
                               actual.fields, revision, settings)
+
+
+def verify_owner(actual: RegistrationForm, owner: ManagedPathSnapshot, revision: str) -> None:
+    if actual.record_id is None:
+        raise ISPConfigApiError("api_target_unverified")
+    if owner.kind != "file" or owner.mode != 0o600 or owner.uid != 0:
+        raise ISPConfigApiError("api_foreign")
+    if owner.data != _receipt(actual, actual.record_id, revision):
+        raise ISPConfigApiError("api_conflict")
+
+
+def submit_approved(settings: ApiSettings, approved: dict[str, object]) -> dict[str, object]:
+    """One local nonce transport for registration and website operations under managed_slot_lock."""
+    nonce = secrets.token_hex(24)
+    approved = {**approved, "nonce": nonce, "expires": int(time.time()) + 45}
+    folder = _state_directory()
+    path = STATE / "request.json"
+    if snapshot_managed_path(path).kind != "missing":
+        raise ISPConfigApiError("api_approval_busy")
+    try:
+        ensure_managed_file(path, json.dumps(approved).encode(), uid=0, gid=folder.gid, mode=0o640)
+        result = _remote(settings, "sysapps_php_apply", nonce=nonce)
+    finally:
+        restore_managed_path(ManagedPathSnapshot(path, "missing"))
+    if not isinstance(result, dict) or result.get("instance") != approved["instance"]:
+        raise ISPConfigApiError("api_response_invalid")
+    return result
 
 
 def _submit(change: RegistrationChange) -> tuple[int, str | None]:
@@ -206,22 +230,10 @@ def _submit(change: RegistrationChange) -> tuple[int, str | None]:
     if change.action not in ("add", "update", "delete"):
         raise ISPConfigApiError("api_conflict")
     form = change.proposal
-    nonce = secrets.token_hex(24)
     approved = {"host": form.host, "server": form.fields.server_id, "instance": form.instance,
                 "series": change.build.series, "record_id": form.record_id or 0,
-                "action": change.action, "revision": change.revision, "fields": _fields(form),
-                "nonce": nonce, "expires": int(time.time()) + 45}
-    folder = _state_directory()
-    path = STATE / "request.json"
-    if snapshot_managed_path(path).kind != "missing":
-        raise ISPConfigApiError("api_approval_busy")
-    try:
-        ensure_managed_file(path, json.dumps(approved).encode(), uid=0, gid=folder.gid, mode=0o640)
-        result = _remote(change.settings, "sysapps_php_apply", nonce=nonce)
-    finally:
-        restore_managed_path(ManagedPathSnapshot(path, "missing"))
-    if not isinstance(result, dict) or result.get("instance") != form.instance:
-        raise ISPConfigApiError("api_response_invalid")
+                "action": change.action, "revision": change.revision, "fields": _fields(form)}
+    result = submit_approved(change.settings, approved)
     record_id = result.get("id")
     if type(record_id) is not int or record_id < 1 or (form.record_id and record_id != form.record_id):
         raise ISPConfigApiError("api_registration_identity_differs")

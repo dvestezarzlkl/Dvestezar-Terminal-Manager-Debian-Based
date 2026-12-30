@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.20-rc.14
+
+- PHP Manager 0.23.0 umí přes místní ISPConfig Remote API změnit přiřazení PHP-FPM u jednoho webu (#3555). Obnovte modul přes p → i, potom otevřete i → w → web → p.
+- Náhled ukáže doménu, obě verze, ID registrací a cílovou službu. Po potvrzení se kontroluje výsledek ve frontě, webový socket a skutečná odpověď přes HTTP včetně verze PHP, vlastníka procesu a služby FPM.
+- Selhání vyvolá kontrolovaný návrat původního přiřazení. Poslední ověřenou změnu lze vrátit volbou r v nabídce cílového PHP. Souběžnou změnu v panelu SysApps nepřepíše.
+
 ## v2.26.20-rc.13
 
 - PHP Manager 0.22.0 umí převzít ručně vytvořenou registraci vlastní řady v ISPConfigu (#3555). V detailu řady otevřete i → s. Náhled ukáže službu, cesty CLI/FPM, Jailkit a přiřazené weby.

@@ -3,14 +3,21 @@
 from collections.abc import Callable, Iterable, Sequence
 from typing import TypeVar
 
-from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, onSelReturn
+from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, onSelReturn, printBlock
 from libs.JBLibs.helper import loadLng
-from libs.JBLibs.input import select, select_item
+from libs.JBLibs.input import confirm, select, select_item
+from libs.JBLibs.managed_fs import ManagedFsError
 from libs.JBLibs.table import TableField, render_table_rows
 from libs.JBLibs.term import en_color, text_color
 from libs.app.php_manager.ispconfig_inventory import ISPConfigInventory, Website, read_ispconfig_inventory
 from libs.app.php_manager.ispconfig_registration import Registration
 
+from libs.app.php_manager.ispconfig_api import ISPConfigApiError
+from libs.app.php_manager.ispconfig_site import SiteChange, apply_site, review_site, supports_site
+from libs.app.php_manager.managed_install import ManagedInstallError
+from libs.app.runtime_lock import runtime_operation
+
+from .ispconfig_api_menu import api_message
 from .lng.default import *
 
 
@@ -37,6 +44,40 @@ def _client(record: Registration) -> str:
     if record.client_id is None:
         return TXT_PHP_NOT_VERIFIED
     return TXT_PHP_ISP_ALL_CLIENTS if record.client_id == 0 else str(record.client_id)
+
+
+def _site_title(plan: SiteChange) -> c_menu_block_items:
+    site = plan.state.site
+    return c_menu_block_items([
+        (TXT_PHP_SITE_SWITCH, "c"),
+        (TXT_PHP_PANEL_DOMAIN, f"{site.domain}  ·  #{site.id}"),
+        (TXT_PHP_PANEL_SERVER, f"{plan.source.host}  ·  #{plan.state.server}"),
+        (TXT_PHP_SITE_CURRENT, f"PHP {plan.source.build.version}  ·  #{plan.source.record_id}"),
+    ])
+
+
+def _choose_runtime(plans: tuple[SiteChange, ...]) -> SiteChange | None:
+    items: list[select_item | c_menu_item | None] = []
+    for index, plan in enumerate(plans, 1):
+        action = TXT_PHP_SITE_UNDO if plan.rollback else TXT_PHP_SITE_SWITCH
+        build = plan.target.build
+        label = f"{action}  ·  PHP {build.version}  ·  #{plan.target.record_id}  ·  {build.unit}"
+        items.append(select_item(label, "r" if plan.rollback else str(index), plan))
+    result = select(None, items, title=_site_title(plans[0]), processingText="")
+    return result.item.data if result is not None and result.item is not None else None
+
+
+def _confirm_site(plan: SiteChange) -> bool:
+    header = _site_title(plan)
+    header.append((TXT_PHP_SITE_TARGET, text_color(
+        f"PHP {plan.target.build.version}  ·  #{plan.target.record_id}", en_color.BRIGHT_GREEN)))
+    header.append((TXT_PHP_PANEL_SERVICE, plan.target.build.unit))
+    printBlock(header, c_menu_block_items([TXT_PHP_SITE_SCOPE, TXT_PHP_SITE_PROBE, TXT_PHP_SITE_RECOVERY]),
+               charObal="|")
+    action = TXT_PHP_SITE_UNDO if plan.rollback else TXT_PHP_SITE_SWITCH
+    return confirm(TXT_PHP_SITE_CONFIRM.format(action=action, domain=plan.state.site.domain,
+                                               version=plan.target.build.version),
+                   processingText=TXT_PHP_SITE_WAIT)
 
 
 class ISPConfigInventoryMenu(c_menu):
@@ -156,7 +197,7 @@ class ISPConfigInventoryMenu(c_menu):
         elif site.registration_id:
             label += f"  {TXT_PHP_NOT_VERIFIED}"
         databases = panel.databases_for(site.id)
-        return self._report((
+        lines = (
             f"{site.domain}  ·  #{site.id}",
             f"{TXT_PHP_PANEL_STATUS}  {_active(site.active)}",
             f"{TXT_PHP_PANEL_SERVER}  #{panel.server_id}",
@@ -167,7 +208,38 @@ class ISPConfigInventoryMenu(c_menu):
             f"{TXT_PHP_PANEL_DATABASES}  {len(databases) if databases is not None else TXT_PHP_NOT_VERIFIED}",
             *(f"{database.name}  ·  #{database.id}  ·  {TXT_PHP_PANEL_SERVER} #{database.server_id}  ·  "
               f"{_active(database.active)}" for database in databases or ()),
-        ))
+        )
+        if not supports_site(site):
+            return self._report((*lines, "", TXT_PHP_API_MESSAGES["api_site_unsupported"]))
+        items: list[c_menu_item | select_item | None] = [c_menu_item(line) for line in lines[1:]]
+        items.extend([None, select_item(TXT_PHP_SITE_PLAN, "p", site, still=True)])
+        choice = select(None, items, title=lines[0], itemsOnPage=14, processingText=TXT_PHP_SITE_REVIEW)
+        if choice is None or choice.item is None:
+            return onSelReturn()
+        return self._switch_website(site)
+
+    def _switch_website(self, site: Website) -> onSelReturn:
+        try:
+            with runtime_operation("php_review_website"):
+                plans = review_site(site)
+            plan = _choose_runtime(plans)
+            if plan is None or not _confirm_site(plan):
+                return onSelReturn(ok=TXT_PHP_CANCELLED)
+            with runtime_operation("php_switch_website"):
+                try:
+                    state = apply_site(plan)
+                finally:
+                    self._panel = read_ispconfig_inventory()
+                    self._changed()
+            return onSelReturn(ok=TXT_PHP_SITE_VERIFIED.format(
+                domain=site.domain, version=plan.target.build.version, record=state.site.registration_id,
+                event=state.event))
+        except ISPConfigApiError as error:
+            return onSelReturn(err=api_message(str(error)))
+        except ManagedInstallError as error:
+            return onSelReturn(err=TXT_PHP_INSTALL_ERRORS.get(str(error), api_message("api_site_probe")))
+        except (OSError, KeyError, ValueError, ManagedFsError):
+            return onSelReturn(err=api_message("api_site_access"))
 
     def _databases(self, item: c_menu_item) -> onSelReturn:
         panel = self._panel

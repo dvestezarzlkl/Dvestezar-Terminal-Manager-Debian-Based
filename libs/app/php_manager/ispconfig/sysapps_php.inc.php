@@ -60,7 +60,7 @@ final class remoting_sysapps_php extends remoting
             || ($job['expires'] ?? 0) < time() || $job['expires'] > time() + 60
             || $job['server'] !== $server || $job['host'] !== gethostname()
             || !preg_match('/^[0-9a-f-]{36}$/D', $job['instance'])
-            || !in_array($job['action'], ['add', 'update', 'delete'], true)
+            || !in_array($job['action'], ['add', 'update', 'delete', 'site'], true)
             || !preg_match('/^[1-9][0-9]?\.[0-9]{1,2}$/D', $job['series'])) {
             throw new SoapFault('request', 'api_approval_missing');
         }
@@ -173,17 +173,125 @@ final class remoting_sysapps_php extends remoting
         return ['id' => $id, 'revision' => $result['revision'] ?? null, 'instance' => $job['instance']];
     }
 
+    /** Bind a change to the whole vhost, excluding only the PHP selection itself. */
+    private function site(int $server, int $id, bool $lock): array
+    {
+        global $app;
+        $suffix = $lock ? ' FOR UPDATE' : '';
+        $row = $app->db->queryOneRecord('SELECT * FROM web_domain WHERE server_id = ? AND domain_id = ?' . $suffix, $server, $id);
+        if (!$row || !empty($app->db->errorMessage) || $id < 1 || $row['active'] !== 'y'
+            || $row['type'] !== 'vhost' || $row['php'] !== 'php-fpm' || $row['php_fpm_use_socket'] !== 'y'
+            || !empty($row['web_folder']) || !preg_match('/^web[1-9][0-9]*$/D', $row['system_user'])
+            || !preg_match('/^client[0-9]+$/D', $row['system_group'])
+            || $row['document_root'] !== '/var/www/clients/' . $row['system_group'] . '/' . $row['system_user']) {
+            throw new SoapFault('target', 'api_site_unsupported');
+        }
+        // Never silently retarget dependent shell accounts or placeholder cron jobs.
+        foreach (['shell_user', 'cron'] as $table) {
+            $dependent = $app->db->queryAllRecords("SELECT parent_domain_id FROM $table WHERE parent_domain_id = ? AND active = 'y' LIMIT 1" . $suffix, $id);
+            if (!is_array($dependent) || $dependent || !empty($app->db->errorMessage)) {
+                throw new SoapFault('target', 'api_site_dependents');
+            }
+        }
+        $log = $app->db->queryOneRecord("SELECT datalog_id, session_id, error FROM sys_datalog WHERE dbtable = 'web_domain' AND dbidx = ? AND server_id = ? ORDER BY datalog_id DESC LIMIT 1", 'domain_id:' . $id, $server);
+        if (!empty($app->db->errorMessage)) {
+            throw new SoapFault('read', 'api_read_failed');
+        }
+        $cursor = $app->db->queryOneRecord('SELECT updated FROM server WHERE server_id = ? AND active = 1', $server);
+        if (!isset($cursor['updated']) || !empty($app->db->errorMessage)) {
+            throw new SoapFault('read', 'api_read_failed');
+        }
+        $assignment = (int)$row['server_php_id'];
+        unset($row['server_php_id']);
+        ksort($row);
+        $event = (int)($log['datalog_id'] ?? 0);
+        $marker = (string)($log['session_id'] ?? '');
+        return [
+            'id' => $id, 'domain' => $row['domain'], 'server' => $server, 'record_id' => $assignment,
+            'user' => $row['system_user'], 'group' => $row['system_group'], 'group_id' => (int)$row['sys_groupid'],
+            'revision' => hash('sha256', json_encode($row, JSON_THROW_ON_ERROR)), 'event' => $event,
+            'marker' => preg_match('/^sysapps-[0-9a-f]{32}$/D', $marker) ? $marker : '',
+            'done' => (int)$cursor['updated'] >= $event, 'failed' => !empty($log['error']),
+        ];
+    }
+
+    public function sysapps_php_site($session_id, $domain_id): array
+    {
+        return $this->site($this->authorize($session_id), (int)$domain_id, false);
+    }
+
+    private function switchSite(array $job): array
+    {
+        global $app;
+        $server = $job['server'];
+        $id = $job['site_id'];
+        $from = $job['source'];
+        $to = $job['record_id'];
+        if (!is_int($id) || !is_int($from) || !is_int($to) || min($id, $from, $to) < 1 || $from === $to
+            || !preg_match('/^sysapps-[0-9a-f]{32}$/D', $job['marker'])) {
+            throw new SoapFault('target', 'api_target_unverified');
+        }
+        $tables = $app->db->queryOneRecord("SELECT COUNT(*) AS n FROM information_schema.tables WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('sys_datalog','web_domain','server_php') AND ENGINE = 'InnoDB'");
+        if ((int)($tables['n'] ?? 0) !== 3 || !empty($app->db->errorMessage)) {
+            throw new SoapFault('target', 'api_site_unsupported');
+        }
+        $rows = array_column($this->records($server, true), null, 'server_php_id');
+        $site = $this->site($server, $id, true);
+        if ($site['domain'] !== $job['domain'] || $site['record_id'] !== $from
+            || $site['revision'] !== $job['site_revision'] || $site['event'] !== $job['event']
+            || $site['marker'] !== $job['previous_marker']
+            || ((!$site['done'] || $site['failed']) && !($job['rollback'] === true && $site['marker'] !== ''))) {
+            throw new SoapFault('changed', 'api_conflict');
+        }
+        foreach ([$from => $job['source_revision'], $to => $job['revision']] as $key => $revision) {
+            $row = $rows[$key] ?? null;
+            if (!$row || $row['active'] !== 'y' || !hash_equals($row['revision'], $revision)
+                || !preg_match('/^phpsys-php[0-9]{2,4}-fpm$/D', $row['php_fpm_init_script'])) {
+                throw new SoapFault('changed', 'api_conflict');
+            }
+            if ((int)$row['client_id'] !== 0 && (!$app->db->queryOneRecord(
+                'SELECT groupid FROM sys_group WHERE groupid = ? AND client_id = ? FOR UPDATE',
+                $site['group_id'], (int)$row['client_id']) || !empty($app->db->errorMessage))) {
+                throw new SoapFault('client', 'api_target_unverified');
+            }
+        }
+        if ($job['expires'] < time()) {
+            throw new SoapFault('request', 'api_approval_missing');
+        }
+        // ISPConfig stores log_id in sys_datalog.session_id. Use a public correlation ID, never a secret.
+        $old = $_SESSION['s']['log_id'] ?? null;
+        try {
+            $_SESSION['s']['log_id'] = $job['marker'];
+            $ok = $app->db->datalogUpdate('web_domain', ['server_php_id' => $to], 'domain_id', $id);
+        } finally {
+            if ($old === null) {
+                unset($_SESSION['s']['log_id']);
+            } else {
+                $_SESSION['s']['log_id'] = $old;
+            }
+        }
+        if (!$ok || !empty($app->db->errorMessage)) {
+            throw new SoapFault('write', 'api_write_failed');
+        }
+        $result = $this->site($server, $id, true);
+        if ($result['marker'] !== $job['marker'] || $result['event'] <= $site['event']
+            || $result['record_id'] !== $to || $result['revision'] !== $site['revision']) {
+            throw new SoapFault('readback', 'api_write_failed');
+        }
+        return $result + ['instance' => $job['instance']];
+    }
+
     public function sysapps_php_apply($session_id, $nonce): array
     {
         global $app;
         $server = $this->authorize($session_id);
         $job = $this->approved($server, $nonce);
-        $fields = $this->values($job);
+        $fields = $job['action'] === 'site' ? null : $this->values($job);
         if (!$app->db->query('START TRANSACTION')) {
             throw new SoapFault('write', 'api_write_failed');
         }
         try {
-            $result = $this->change($job, $fields);
+            $result = $fields === null ? $this->switchSite($job) : $this->change($job, $fields);
             if (!$app->db->query('COMMIT')) {
                 throw new SoapFault('write', 'api_write_failed');
             }

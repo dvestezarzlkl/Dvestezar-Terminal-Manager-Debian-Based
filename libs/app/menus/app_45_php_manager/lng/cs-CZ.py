@@ -104,6 +104,18 @@ TXT_PHP_REMOVE_PROGRESS = "Odebírám ověřený slot"
 TXT_PHP_REMOVE_OK = "Vlastní PHP {version} odebráno. Záloha {archive}"
 TXT_PHP_REMOVE_ERROR = "Odebrání vlastního PHP selhalo."
 TXT_PHP_REMOVE_PANEL = "V ISPConfigu nejprve přeřaďte případné weby. V System → Additional PHP Versions odeberte uvedenou registraci a obnovte inventuru v nabídce PHP Manager → d → r."
+TXT_PHP_SITE_PLAN = "Změnit PHP nebo vrátit poslední změnu přes ISPConfig API"
+TXT_PHP_SITE_REVIEW = "Ověřuji web, vlastnictví registrací a stav fronty ISPConfigu…"
+TXT_PHP_SITE_SWITCH = "Změnit PHP webu"
+TXT_PHP_SITE_UNDO = "Vrátit poslední změnu"
+TXT_PHP_SITE_CURRENT = "Nynější PHP"
+TXT_PHP_SITE_TARGET = "Cílové PHP"
+TXT_PHP_SITE_SCOPE = "ISPConfig změní jen přiřazení PHP tohoto webu a přegeneruje jeho konfiguraci."
+TXT_PHP_SITE_PROBE = "Dočasná sonda v adresáři web ověří místním HTTP verzi PHP a proces FPM."
+TXT_PHP_SITE_RECOVERY = "Při selhání se vrátí původní PHP, pokud mezitím web nikdo nezměnil."
+TXT_PHP_SITE_CONFIRM = "{action} pro {domain} na PHP {version}?"
+TXT_PHP_SITE_WAIT = "Čekám na ISPConfig a ověření webu. Změna i případný návrat trvají každý až 150 s."
+TXT_PHP_SITE_VERIFIED = "{domain} používá PHP {version} (#{record}). ISPConfig úloha #{event}, HTTP a FPM ověřeny."
 TXT_PHP_PANEL_INVENTORY = "ISPConfig – registrace PHP, weby a databáze"
 TXT_PHP_PANEL_SOURCE = "Zdroj"
 TXT_PHP_PANEL_STATUS = "Stav"
@@ -197,6 +209,19 @@ TXT_PHP_REMOVE_ERRORS = {
 }
 
 TXT_PHP_API_MESSAGES = {
+    "api_site_unsupported": "Změna vyžaduje aktivní vhost s vlastní registrací PHP-FPM, Unix socketem a běžným adresářem ISPConfigu.",
+    "api_site_dependents": "Web má aktivní cron nebo shellový účet. Před změnou prověřte navázané služby v ISPConfigu.",
+    "api_site_no_target": "Chybí další aktivní vlastní PHP se spravovanou registrací v ISPConfigu.",
+    "api_site_pending": "Předchozí úloha pro web čeká nebo selhala. Zkontrolujte frontu ISPConfigu.",
+    "api_site_probe": "Původní PHP webu se nepodařilo ověřit přes místní HTTP a FPM.",
+    "api_site_access": "Nelze ověřit soubory webu nebo doklad změny. Zkontrolujte stav v ISPConfigu.",
+    "api_site_cleanup": "Dočasný soubor se změnil. Zkontrolujte sondu a přiřazení PHP v ISPConfigu.",
+    "api_site_unchanged": "ISPConfig změnu nepotvrdil. Web má stále původní přiřazení PHP.",
+    "api_site_worker": "ISPConfig ohlásil chybu zpracování webu.",
+    "api_site_timeout": "Čas na zpracování ve frontě ISPConfigu vypršel.",
+    "api_site_drift": "Web se mezitím změnil. Automatický návrat by přepsal jinou úpravu. Zkontrolujte panel.",
+    "api_site_recovery": "Návrat se nepodařilo ověřit. Zkontrolujte přiřazení, frontu ISPConfigu a odpověď webu.",
+    "api_site_restored": "Kontrola selhala. Původní přiřazení bylo obnoveno a web ověřen přes HTTP a FPM.",
     "api_extension_missing": "Chybí doplněk SysApps PHP. Ověřte instalaci v PHP Manageru → p → i.",
     "api_extension_invalid": "Místní instalace ISPConfigu nebo jeho doplněk neprošel kontrolou.",
     "api_foreign": "Bez dokladu o vlastnictví. Registrace je jen ke čtení.",

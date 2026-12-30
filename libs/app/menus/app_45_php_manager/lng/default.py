@@ -104,6 +104,18 @@ TXT_PHP_REMOVE_PROGRESS = "Removing the verified slot"
 TXT_PHP_REMOVE_OK = "Managed PHP {version} was removed. Backup {archive}"
 TXT_PHP_REMOVE_ERROR = "Could not remove managed PHP."
 TXT_PHP_REMOVE_PANEL = "Reassign any websites first. In ISPConfig, remove the listed registration under System → Additional PHP Versions and refresh the PHP Manager inventory with F5."
+TXT_PHP_SITE_PLAN = "Change PHP or undo the last change through the ISPConfig API"
+TXT_PHP_SITE_REVIEW = "Checking the website, registration ownership and ISPConfig queue…"
+TXT_PHP_SITE_SWITCH = "Switch website PHP"
+TXT_PHP_SITE_UNDO = "Undo last change"
+TXT_PHP_SITE_CURRENT = "Current PHP"
+TXT_PHP_SITE_TARGET = "Target PHP"
+TXT_PHP_SITE_SCOPE = "ISPConfig will change only this site's PHP assignment and regenerate its configuration."
+TXT_PHP_SITE_PROBE = "A temporary probe in the web directory checks the PHP version and FPM process via local HTTP."
+TXT_PHP_SITE_RECOVERY = "On failure, the previous PHP selection will be restored unless the website changed meanwhile."
+TXT_PHP_SITE_CONFIRM = "{action} for {domain} to PHP {version}?"
+TXT_PHP_SITE_WAIT = "Waiting for ISPConfig and live checks. Allow up to 150 s each for the change and any rollback."
+TXT_PHP_SITE_VERIFIED = "{domain} uses PHP {version} (#{record}). ISPConfig job #{event}, HTTP and FPM verified."
 TXT_PHP_PANEL_INVENTORY = "ISPConfig – PHP registrations, websites and databases"
 TXT_PHP_PANEL_SOURCE = "Source"
 TXT_PHP_PANEL_STATUS = "Status"
@@ -197,6 +209,19 @@ TXT_PHP_REMOVE_ERRORS = {
 }
 
 TXT_PHP_API_MESSAGES = {
+    "api_site_unsupported": "Requires an active vhost with a managed FPM registration, Unix socket and standard ISPConfig directory.",
+    "api_site_dependents": "Active cron jobs or shell accounts require separate review in ISPConfig.",
+    "api_site_no_target": "No other active managed PHP registration is available.",
+    "api_site_pending": "An earlier website job is pending or failed. Check the ISPConfig queue.",
+    "api_site_probe": "Could not verify the original PHP over local HTTP and FPM.",
+    "api_site_access": "Could not verify website files or the change receipt. Check ISPConfig.",
+    "api_site_cleanup": "Temporary file changed. Inspect the probe and PHP assignment in ISPConfig.",
+    "api_site_unchanged": "ISPConfig did not confirm the change. The original assignment remains.",
+    "api_site_worker": "ISPConfig reported a website processing error.",
+    "api_site_timeout": "Timed out waiting for the ISPConfig queue.",
+    "api_site_drift": "Website changed concurrently. Rollback would overwrite another edit. Check the panel.",
+    "api_site_recovery": "Rollback could not be verified. Inspect the assignment, ISPConfig queue and HTTP response.",
+    "api_site_restored": "Verification failed. Original selection restored and verified via HTTP and FPM.",
     "api_extension_missing": "SysApps PHP module is unavailable. Check PHP Manager → p → i.",
     "api_extension_invalid": "Local ISPConfig or its module failed validation.",
     "api_foreign": "No ownership receipt. This registration is read-only.",

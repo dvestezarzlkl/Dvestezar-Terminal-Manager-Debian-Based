@@ -552,7 +552,7 @@ assignment and rebuilding existing website jails.
 ### Automatic registration through ISPConfig Remote API
 
 ISPConfig 3.4.1 on dev-vm has a native reader (server_get_php_versions).
-The optional SysApps module adds two methods, sysapps_php_list and
+The optional SysApps module adds sysapps_php_list, sysapps_php_site and
 sysapps_php_apply, to the existing HTTPS JSON service. The write path uses
 the ISPConfig datalog for replication and history. It is local to the panel
 on the same server as the managed PHP installation. A standalone server
@@ -621,3 +621,36 @@ described above. APT installations and ambiguous matches are ineligible.
 A registration may already serve websites. Adoption leaves them in place.
 Changes and removal still require verified zero website usage. A conflicting
 receipt or panel change must be investigated before trying again.
+
+### Switching PHP for a single website
+
+1. Refresh the local module through **PHP Manager → p → i** when upgrading
+   from the registration-only module. Keep the dedicated local account and
+   its existing permission. **p → t** verifies login and PHP listing.
+2. Open **i → w → website → p**. The first screen lists the current
+   registration and database assignments. Only active FPM vhosts with a
+   standard ISPConfig web directory and per-user Unix socket are eligible.
+   Both registrations must be active and owned on this host. Review sites
+   with active shell users or cron jobs separately in ISPConfig.
+3. Choose a build. Check the hostname, domain, site ID, old and new PHP
+   versions, registration IDs and target service. Esc or declining leaves
+   both the website and its files untouched. After confirmation SysApps
+   creates an exclusive, randomly named PHP file under the selected web
+   directory. It only returns version, SAPI and PID over loopback, expires
+   in ten minutes and is removed when the operation finishes. Redirects
+   are refused. The existing site must pass the HTTP check before a switch.
+4. The local API locks the registrations and vhost and updates only
+   web_domain.server_php_id via ISPConfig datalogUpdate. The tables must
+   support InnoDB transactions. The normal ISPConfig worker updates the
+   pool and vhost. SysApps waits up to 150 seconds for the queue, checks
+   the web socket, worker UID, parent FPM process and PHP version, then
+   rechecks the local catalog and API. This tests the PHP route. Check
+   application-specific behavior separately.
+5. On a failed check SysApps attempts the reverse operation and verifies
+   it too. To undo a successful change open **i → w → website → p → r**
+   and confirm the proposed return. The root-only local receipt in
+   /etc/jb_sys_apps/ispconfig-php/site-ID.json identifies the exact
+   assignment and its public datalog marker. A conflicting edit, missing
+   history or lost ownership precludes a blind rollback. Check the panel
+   queue, registration and actual website if recovery cannot be verified.
+   Keep the receipt until resolved. Never copy it between servers.

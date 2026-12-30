@@ -145,7 +145,7 @@ def _call(
             raise ISPConfigApiError("api_extension_missing")
         if code == "remote_fault" and reply.get("message") in (
             "api_permission_denied", "api_target_unverified", "api_read_failed", "api_write_failed",
-            "api_conflict", "api_in_use", "api_approval_missing",
+            "api_conflict", "api_in_use", "api_approval_missing", "api_site_unsupported", "api_site_dependents",
         ):
             raise ISPConfigApiError(str(reply["message"]))
         if code == "permission_denied":
