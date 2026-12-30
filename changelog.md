@@ -3,7 +3,8 @@
 ## v2.26.23-rc.1
 
 - OpenVPN Manager 0.5.0 (#3853) přizpůsobí počet klientů výšce terminálu až do 50 řádků a zobrazí až 48 znaků CN. Rozliší stavy certifikátů, relací, souhrny a neověřenou konfiguraci CA. Diagnostika uvádí prošlé záznamy v indexu.
-- JBLibs 1.3.7 sjednocuje F3 v přehledech OpenVPN, SSH a Hubu. Hledá všechna zadaná slova včetně zkrácených buněk bez ohledu na pořadí, velikost písmen a diakritiku. Regulární výrazy lze zadat přes re:.
+- JBLibs 1.3.8 sjednocuje F3 v přehledech OpenVPN, SSH a Hubu. Hledá všechna zadaná slova včetně zkrácených buněk bez ohledu na pořadí, velikost písmen a diakritiku. Regulární výrazy lze zadat přes re:.
+- Rozsah F3 (#3853) lze ve společném menu omezit na popisek a vybrané veřejné sloupce tabulky. Výchozí chování zahrnuje i hodnotu vpravo. Klienti OpenVPN zůstávají prohledatelní ve všech pěti sloupcích.
 
 ## v2.26.22
 
