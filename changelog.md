@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.20-rc.17
+
+- SSH Manager v JBLibs 1.3.6 opravuje pád importu veřejného klíče při zadání platného názvu jako moje_pc (#3758).
+- V detailu uživatele otevřete keys → i. Nejprve zadejte místní název bez přípony, pak vložte celý řádek OpenSSH z jbssh. Komentář je volitelný.
+- Import zachová existující i neúplné páry a odmítne odkazy. Položka PUB se ukládá do správce klíčů. Aktivaci v authorized_keys volíte samostatně.
+
 ## v2.26.20-rc.16
 
 - PHP Manager 0.24.0 přepíná jeden web mezi balíkovým PHP-FPM a vlastním PHP v obou směrech (#3555). V PHP Manageru obnovte modul ISPConfig přes p → i, pak otevřete i → w → web → p.
