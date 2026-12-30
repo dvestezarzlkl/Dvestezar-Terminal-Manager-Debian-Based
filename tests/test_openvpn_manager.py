@@ -287,3 +287,76 @@ class OpenVPNInventoryTest(unittest.TestCase):
         self.assertEqual(ui.TXT_VPN_DIAG, "Diagnostika")
         self.assertEqual(ui._running(vpn.Instance("openvpn@unknown.service", None)),
                          ui.text_color(ui.TXT_VPN_UNKNOWN, ui.en_color.BRIGHT_BLACK))
+
+    def test_clients_common_filter_and_actions_across_pages(self) -> None:
+        from libs.JBLibs import input as options
+        from libs.JBLibs.term import text_remove_terminal_ASCII_ESC
+        from libs.app.menus.app_46_openvpn_manager import menu as ui
+        from libs.app.menus.app_46_openvpn_manager.client_inventory import Client
+
+        rows = []
+        states = list(vpn.CertificateState)
+        for number in range(77):
+            cn = f"new21_dlouhy_nazev_pobocky_{number:02}_dalas_ap{number}"
+            record = vpn.CertificateRecord(cn, f"{number:02X}", _NOW, states[number % 3])
+            rows.append(Client(cn, (record,), None, ()))
+        instance = vpn.Instance("openvpn@fixture.service", True, vpn.Role.SERVER, sessions=0,
+                                clients=vpn.ClientOverview(tuple(rows), True, True))
+        with patch.object(ui, "get_terminal_size", return_value=os.terminal_size((128, 70))):
+            self.assertEqual(ui._client_page_size(instance), 50)
+            wide = ui._client_items(instance)
+        self.assertIn(rows[0].common_name, wide[1].label)
+        for pos, state in enumerate(states, 1):
+            self.assertIn(ui.text_color(ui._certificate_label(rows[pos - 1].certificates),
+                                        ui._CERT_COLORS[state]), wide[pos].label)
+        with patch.object(ui, "get_terminal_size", return_value=os.terminal_size((85, 32))):
+            self.assertEqual(ui._client_page_size(instance), 14)
+            items = ui._client_items(instance)
+        self.assertNotIn("ap76", items[77].label)
+        self.assertIn("…", text_remove_terminal_ASCII_ESC(items[77].label))
+
+        def run(screen) -> None:
+            screen.onShowMenu()
+            self.assertEqual(screen.pages, 2)
+            self.assertEqual(len(screen.menu), 52)
+            screen.next_page(None)
+            screen.onShowMenu()
+            self.assertEqual(screen.menu[1].choice, "51")
+            screen.set_filter(None)
+            screen.onShowMenu()
+            self.assertEqual(screen.page, 0)
+            self.assertEqual([x.choice for x in screen.menu], ["", "77", "n"])
+            screen.onRefresh()
+            screen.onShowMenu()
+            self.assertIn(rows[76].common_name, screen.menu[1].label)
+            self.assertTrue(screen.menu[0].still)
+            self.assertTrue(screen.menu[-1].still)
+            screen.accept(screen.menu[1])
+
+        with (patch.object(ui.c_menu, "run", run), patch.object(options, "cls"),
+              patch.object(options, "get_input", return_value="ap76  NEW")):
+            result = ui.select(None, items, itemsOnPage=50, refreshItems=lambda: wide)
+        self.assertIs(result.item.data, rows[76])
+
+    def test_openvpn_highlights_and_diagnostics_do_not_mix_expiry_with_ca_status(self) -> None:
+        from libs.app.menus.app_46_openvpn_manager import menu as ui
+
+        row = vpn.Instance("openvpn@fixture.service", True, vpn.Role.SERVER, sessions=36,
+                           certificates=vpn.CertificateCounts(64, 2, 12), ccd=vpn.CCDCounts(64, 64, 4, 1, 0))
+        layout = vpn.StartupLayout(True, (), False, (), (), (), True)
+        fields = dict(ui._instance_report(row).title)
+        for label, value, color in (
+            (ui.TXT_VPN_CA_VALID, "64", ui.en_color.BRIGHT_GREEN),
+            (ui.TXT_VPN_CA_EXPIRED, "2", ui.en_color.BRIGHT_YELLOW),
+            (ui.TXT_VPN_CA_REVOKED, "12", ui.en_color.BRIGHT_RED),
+            (ui.TXT_VPN_DUPLICATE_IPS, "0", ui.en_color.BRIGHT_BLACK),
+        ):
+            self.assertEqual(fields[label], ui.text_color(value, color))
+        diag = dict(ui._diagnostics_report(vpn.Inventory(layout, (row,))).title)
+        self.assertIn(ui.TXT_VPN_EXPIRED_INDEX.format(count=2), diag[row.unit])
+        self.assertNotIn(ui.TXT_VPN_STATE, diag)
+        self.assertEqual(ui._online_color(None, ui.TXT_VPN_UNKNOWN),
+                         ui.text_color(ui.TXT_VPN_UNKNOWN, ui.en_color.BRIGHT_YELLOW))
+        self.assertNotEqual(ui._state(False), ui._state(None))
+        self.assertEqual(ui._fact(ui.TXT_VPN_CA_PROFILE, ui.TXT_VPN_UNKNOWN),
+                         ui.text_color(ui.TXT_VPN_UNKNOWN, ui.en_color.BRIGHT_YELLOW))

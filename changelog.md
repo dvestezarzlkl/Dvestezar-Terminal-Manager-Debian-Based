@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.23-rc.1
+
+- OpenVPN Manager 0.5.0 (#3853) přizpůsobí počet klientů výšce terminálu až do 50 řádků a zobrazí až 48 znaků CN. Rozliší stavy certifikátů, relací, souhrny a neověřenou konfiguraci CA. Diagnostika uvádí prošlé záznamy v indexu.
+- JBLibs 1.3.7 sjednocuje F3 v přehledech OpenVPN, SSH a Hubu. Hledá všechna zadaná slova včetně zkrácených buněk bez ohledu na pořadí, velikost písmen a diakritiku. Regulární výrazy lze zadat přes re:.
+
 ## v2.26.22
 
 - Scheduler #3843 sjednocuje automatický přechod z 2.26.20 i přechodové verze 2.26.21. Ověří přesný tag, JBLibs, setup a prostředí v samostatném procesu. Instalace a následné doručení do Hubu mají oddělené výsledky.

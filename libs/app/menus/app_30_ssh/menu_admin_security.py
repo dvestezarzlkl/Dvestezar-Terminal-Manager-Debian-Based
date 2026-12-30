@@ -3,7 +3,6 @@ from libs.JBLibs.helper import loadLng
 loadLng()
 
 from libs.JBLibs.c_menu import c_menu, c_menu_item, c_menu_block_items, c_menu_title_label
-from libs.JBLibs.input import get_input, reset
 from libs.JBLibs.ssh_security import AdminAccountState, inspect_admin_accounts
 from libs.JBLibs.systemUserManager import sshUser
 from libs.JBLibs.table import TableField, render_table_rows
@@ -76,11 +75,11 @@ class menu_admin_security(ssh_menu):
         self.keyBind(TerminalKey.PAGE_DOWN.value, self.pageDown)
         self.keyBind(TerminalKey.HOME.value, self.toTop)
         self.keyBind(TerminalKey.END.value, self.toBottom)
-        self.keyBind(TerminalKey.F3.value, self.setFilter)
+        self.bind_filter(TXT_ADMIN_FILTER_PROMPT, TXT_ADMIN_FILTER_NOTE)
 
     def _collect(self) -> list[tuple[AdminAccountState, AdminSecuritySummary]]:
         rows: list[tuple[AdminAccountState, AdminSecuritySummary]] = []
-        needle = self.filterText.casefold().strip()
+        needle = self.pattern
         for state in inspect_admin_accounts():
             managed_totp = managed_user_enabled(state.username)
             profile = assess_profile(
@@ -105,8 +104,8 @@ class menu_admin_security(ssh_menu):
                 summary.auth_compact,
                 summary.risk,
                 summary.risk_reason,
-            )).casefold()
-            if needle and needle not in haystack:
+            ))
+            if needle and not needle.search(haystack):
                 continue
             rows.append((state, summary))
         return rows
@@ -189,7 +188,7 @@ class menu_admin_security(ssh_menu):
 
         self.menu.extend([
             None,
-            c_menu_item(TXT_ADMIN_SET_FILTER, "f", self.setFilter),
+            c_menu_item(TXT_ADMIN_SET_FILTER, "f", self.set_filter),
             c_menu_item(TXT_ADMIN_LEGEND_TITLE, "l", _AdminAuditLegend()),
         ])
 
@@ -216,18 +215,6 @@ class menu_admin_security(ssh_menu):
         rows = self._collect()
         self._set_page(self._max_page(len(rows)), len(rows))
 
-    def setFilter(self, item: c_menu_item) -> None:
-        reset()
-        value = get_input(
-            TXT_ADMIN_FILTER_PROMPT,
-            accept_empty=True,
-            clearScreen=True,
-            titleNote=TXT_ADMIN_FILTER_NOTE,
-        )
-        if value is None:
-            return None
-        self.filterText = value.strip()
+    def on_filter_changed(self) -> None:
         self.page = 0
-        self._selectedItem = None
-        self.menuRecycle = True
-        return None
+        super().on_filter_changed()

@@ -6,9 +6,9 @@ from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, onSelRet
 from libs.JBLibs.helper import loadLng
 from libs.JBLibs.input import select, select_item
 from libs.JBLibs.table import TableField, render_table_rows
-from libs.JBLibs.term import en_color, text_color
+from libs.JBLibs.term import en_color, get_terminal_size, text_color
 
-from .client_inventory import CertificateRecord, CertificateState, Client
+from .client_inventory import CertificateState, Client
 from .client_provision import client_metadata
 from .client_lifecycle import Result
 from .provision_menu import add_client_dialog, client_action_dialog, configuration_fields
@@ -44,10 +44,55 @@ _ROLES: dict[Role, str] = {
 }
 
 
+_COUNTS = {
+    TXT_VPN_SESSIONS: en_color.BRIGHT_GREEN,
+    TXT_VPN_CA_VALID: en_color.BRIGHT_GREEN,
+    TXT_VPN_CA_EXPIRED: en_color.BRIGHT_YELLOW,
+    TXT_VPN_CA_REVOKED: en_color.BRIGHT_RED,
+    TXT_VPN_DUPLICATE_IPS: en_color.BRIGHT_RED,
+    TXT_VPN_INSTANCES: en_color.BRIGHT_CYAN,
+    TXT_VPN_CCD_PROFILES: en_color.BRIGHT_CYAN,
+    TXT_VPN_FIXED_IPS: en_color.BRIGHT_CYAN,
+    TXT_VPN_IROUTES: en_color.BRIGHT_CYAN,
+    TXT_VPN_PUSHES: en_color.BRIGHT_CYAN,
+}
+_HIGHLIGHTS = {
+    "CN", TXT_VPN_ROLE, TXT_VPN_TOPOLOGY, TXT_VPN_VPN_NETWORK, TXT_VPN_VPN_IP, TXT_VPN_DEVICE,
+    TXT_VPN_TRANSPORT, TXT_VPN_PORT, TXT_VPN_CLIENT_REMOTE, TXT_VPN_UNIT_FILE, TXT_VPN_CERT_EXPIRY,
+}
+
+
+def _fact(name: str, value: str) -> str:
+    """Apply the same visual priorities in the overview and in all reports."""
+    if value == TXT_VPN_UNKNOWN:
+        return text_color(value, en_color.BRIGHT_YELLOW)
+    if value == "—" or (name in _COUNTS and value == "0"):
+        return text_color(value, en_color.BRIGHT_BLACK)
+    if name in _COUNTS:
+        return text_color(value, _COUNTS[name])
+    if name in _HIGHLIGHTS:
+        return text_color(value, en_color.BRIGHT_CYAN)
+    return value
+
+
+def _header(title: str, rows: list[tuple[str, str]]) -> c_menu_block_items:
+    block = c_menu_block_items([text_color(title, en_color.BRIGHT_CYAN, bold=True)])
+    for name, value in rows:
+        block.append((name, _fact(name, value)))
+    return block
+
+
+def _issue(issue: Issue) -> str:
+    severe = issue in {Issue.UNIT_FAILED, Issue.CCD_CONFLICT, Issue.UNSAFE_PATH}
+    return text_color(_ISSUES[issue], en_color.BRIGHT_RED if severe else en_color.BRIGHT_YELLOW)
+
+
 def _state(value: bool | None) -> str:
     if value is None:
-        return TXT_VPN_UNKNOWN
-    return TXT_VPN_AVAILABLE if value else TXT_VPN_MISSING
+        return text_color(TXT_VPN_UNKNOWN, en_color.BRIGHT_YELLOW)
+    if value:
+        return text_color(TXT_VPN_AVAILABLE, en_color.BRIGHT_GREEN)
+    return text_color(TXT_VPN_MISSING, en_color.BRIGHT_YELLOW)
 
 
 def _running(row: Instance) -> str:
@@ -63,7 +108,7 @@ class _Report(c_menu):
 
     def __init__(self, title: str, rows: list[tuple[str, str]]) -> None:
         super().__init__()
-        self.title = c_menu_block_items([title, *rows])
+        self.title = _header(title, rows)
         self.menu = [c_menu_item(TXT_VPN_READ_ONLY)]
 
 
@@ -95,6 +140,8 @@ def _online(value: object) -> str:
 
 
 def _online_color(value: object, text: str) -> str:
+    if value is None:
+        return text_color(text, en_color.BRIGHT_YELLOW)
     return text_color(text, en_color.BRIGHT_GREEN if value is True else en_color.BRIGHT_BLACK)
 
 
@@ -102,8 +149,8 @@ def _cert_color(value: object, text: str) -> str:
     return text_color(text, _CERT_COLORS[value]) if isinstance(value, CertificateState) else text
 
 
-def _certificate_label(records: tuple[CertificateRecord, ...] | None) -> str:
-    if records is None:
+def _certificate_label(records: object) -> str:
+    if not isinstance(records, tuple):
         return TXT_VPN_UNKNOWN
     if not records:
         return TXT_VPN_NO_CERTIFICATE
@@ -125,38 +172,62 @@ def _ccd_label(client: Client, verified: bool) -> str:
     return "—" if verified else TXT_VPN_UNKNOWN
 
 
+def _client_cert_color(value: object, text: str) -> str:
+    if isinstance(value, tuple) and len(value) == 1:
+        return _cert_color(value[0].state, text)
+    # No single status applies to several historical certificates of one CN.
+    return text_color(text, en_color.BRIGHT_CYAN if value else en_color.BRIGHT_YELLOW)
+
+
+def _client_ip_color(value: object, text: str) -> str:
+    if text.startswith("~") or text == TXT_VPN_UNKNOWN:
+        return text_color(text, en_color.BRIGHT_YELLOW)
+    return text_color(text, en_color.BRIGHT_BLACK if text == "—" else en_color.BRIGHT_CYAN)
+
+
+def _client_page_size(instance: Instance) -> int:
+    """Reserve room for the host, heading, notices, actions, footer and prompt."""
+    clients = instance.clients
+    notices = int(instance.sessions is None or bool(clients and not clients.links_by_cn))
+    if clients and any(row.ccd and row.ccd.removed for row in clients.rows):
+        notices += 1
+    return max(1, min(50, get_terminal_size(fallback=(120, 68)).lines - 18 - notices))
+
+
 def _client_items(instance: Instance) -> list[c_menu_item | select_item | None]:
+    width = get_terminal_size(fallback=(120, 68)).columns
     fields = {
-        "cn": TableField("CN", max_width=22),
-        "certificate": TableField(TXT_VPN_CERTIFICATE, max_width=19),
-        "ip": TableField(TXT_VPN_VPN_IP, max_width=18),
-        "ccd": TableField("CCD", max_width=16),
+        "cn": TableField("CN", max_width=48),
+        "certificate": TableField(TXT_VPN_CERTIFICATE, _certificate_label, _client_cert_color, max_width=16),
+        "ip": TableField(TXT_VPN_VPN_IP, on_done=_client_ip_color, max_width=16),
+        "ccd": TableField("CCD", on_done=_client_ip_color, max_width=16),
         "online": TableField(TXT_VPN_ONLINE, _online, _online_color, max_width=10),
     }
     overview = instance.clients
     clients = overview.rows if overview is not None else ()
     ccd_verified = overview is not None and overview.ccd_verified
     data = [
-        (client.common_name, _certificate_label(client.certificates), _address_label(client),
+        (client.common_name, client.certificates, _address_label(client),
          _ccd_label(client, ccd_verified), client.online)
         for client in clients
     ]
-    heading, *rows = render_table_rows(data, fields).rows
+    # Leave space for the menu cursor, the original choice and its separator.
+    heading, *rows = render_table_rows(data, fields, max_width=max(40, width - 10)).rows
     items: list[c_menu_item | select_item | None] = [
         c_menu_item(text_color(heading, en_color.BRIGHT_CYAN), still=True),
     ]
     for number, (label, client) in enumerate(zip(rows, clients, strict=True), 1):
         items.append(select_item(label, str(number), client))
     if any(row.ccd and row.ccd.removed for row in clients):
-        items.append(c_menu_item(TXT_VPN_REMOVED_LEGEND, still=True))
+        items.append(c_menu_item(text_color(TXT_VPN_REMOVED_LEGEND, en_color.BRIGHT_YELLOW), still=True))
     if not clients:
         items.append(c_menu_item(TXT_VPN_NO_CLIENTS, still=True))
     if overview is not None and not overview.links_by_cn:
-        items.append(c_menu_item(TXT_VPN_OTHER_IDENTITY, still=True))
+        items.append(c_menu_item(text_color(TXT_VPN_OTHER_IDENTITY, en_color.BRIGHT_YELLOW), still=True))
     elif instance.sessions is None:
-        items.append(c_menu_item(TXT_VPN_STATUS_UNVERIFIED, still=True))
+        items.append(c_menu_item(text_color(TXT_VPN_STATUS_UNVERIFIED, en_color.BRIGHT_YELLOW), still=True))
     if instance.role is Role.SERVER:
-        items.append(select_item(TXT_VPN_ADD_CLIENT, "n", still=True))
+        items.append(select_item(text_color(TXT_VPN_ADD_CLIENT, en_color.BRIGHT_GREEN), "n", still=True))
     return items
 
 
@@ -173,7 +244,7 @@ def _client_report(client: Client, instance: Instance, ccd_verified: bool) -> _R
         fields.extend(zip((TXT_VPN_CLIENT_NAME, TXT_VPN_BRANCH, TXT_VPN_DESCRIPTION), metadata, strict=True))
     report = _Report(TXT_VPN_CLIENT_DETAIL, fields)
     if not client.certificates:
-        report.menu.append(c_menu_item(_certificate_label(client.certificates)))
+        report.menu.append(c_menu_item(_client_cert_color(client.certificates, _certificate_label(client.certificates))))
         return report
     columns = {
         "serial": TableField(TXT_VPN_CERT_SERIAL, max_width=48),
@@ -189,7 +260,7 @@ def _client_report(client: Client, instance: Instance, ccd_verified: bool) -> _R
     if client.ccd and client.ccd.removed:
         report.menu.append(c_menu_item(TXT_VPN_REMOVED_LEGEND))
     elif instance.running and instance.clients and instance.clients.links_by_cn:
-        report.menu[0] = c_menu_item(TXT_VPN_GUARDED)
+        report.menu[0] = c_menu_item(text_color(TXT_VPN_GUARDED, en_color.BRIGHT_YELLOW))
 
         def action(item: c_menu_item) -> onSelReturn:
             outcome = client_action_dialog(instance, client, remove=item.choice == "d")
@@ -210,17 +281,21 @@ class _InstanceReport(_Report):
         super().__init__(instance.unit, fields)
         self.unit = instance.unit
         if instance.role is Role.SERVER:
-            self.menu[0] = c_menu_item(TXT_VPN_GUARDED)
+            self.menu[0] = c_menu_item(text_color(TXT_VPN_GUARDED, en_color.BRIGHT_YELLOW))
             self.menu.extend((
-                c_menu_item(TXT_VPN_BASIC_CONFIG, "c", self._configuration),
-                c_menu_item(TXT_VPN_CLIENTS, "l", self._clients),
-                c_menu_item(TXT_VPN_ADD_CLIENT, "n", self._add_client),
-                c_menu_item(TXT_VPN_CA_CHECK, "a", self._ca_check),
+                c_menu_item(text_color(TXT_VPN_BASIC_CONFIG, en_color.BRIGHT_CYAN), "c", self._configuration),
+                c_menu_item(text_color(TXT_VPN_CLIENTS, en_color.BRIGHT_CYAN), "l", self._clients),
+                c_menu_item(text_color(TXT_VPN_ADD_CLIENT, en_color.BRIGHT_GREEN), "n", self._add_client),
+                c_menu_item(text_color(TXT_VPN_CA_CHECK, en_color.BRIGHT_CYAN), "a", self._ca_check),
             ))
 
     def _configuration(self, item: c_menu_item) -> onSelReturn:
         instance = inspect_named_instance(self.unit)
-        _Report(TXT_VPN_BASIC_CONFIG, configuration_fields(instance)).run()
+        fields = configuration_fields(instance)
+        report = _Report(TXT_VPN_BASIC_CONFIG, fields)
+        if (TXT_VPN_CA_PROFILE, TXT_VPN_UNKNOWN) in fields:
+            report.menu.append(c_menu_item(text_color(TXT_VPN_PROFILE_NOTE, en_color.BRIGHT_YELLOW)))
+        report.run()
         return onSelReturn()
 
     def _add_client(self, item: c_menu_item) -> onSelReturn:
@@ -234,9 +309,9 @@ class _InstanceReport(_Report):
             instance = inspect_named_instance(self.unit)
             return _client_items(instance)
 
-        title = c_menu_block_items([TXT_VPN_CLIENTS, (TXT_VPN_UNIT_FILE, self.unit)])
+        title = _header(TXT_VPN_CLIENTS, [(TXT_VPN_UNIT_FILE, self.unit)])
         while True:
-            result = select(None, _client_items(instance), title=title, itemsOnPage=14,
+            result = select(None, _client_items(instance), title=title, itemsOnPage=_client_page_size(instance),
                             refreshItems=refresh, processingText="")
             if result.item is None:
                 return onSelReturn()
@@ -255,9 +330,15 @@ class _InstanceReport(_Report):
         instance = inspect_named_instance(self.unit)
         result = check_ca(instance.ca_certificate)
         counts = instance.certificates
+        health_color = {
+            CAHealth.VALID: en_color.BRIGHT_GREEN,
+            CAHealth.OUTSIDE_VALIDITY: en_color.BRIGHT_RED,
+            CAHealth.NOT_CA: en_color.BRIGHT_RED,
+            CAHealth.UNVERIFIED: en_color.BRIGHT_YELLOW,
+        }[result.health]
         report = _Report(TXT_VPN_CA_CHECK, [
             (TXT_VPN_CA_CERTIFICATE, str(instance.ca_certificate or TXT_VPN_UNKNOWN)),
-            (TXT_VPN_STATE, _CA_HEALTH[result.health]),
+            (TXT_VPN_STATE, text_color(_CA_HEALTH[result.health], health_color)),
             (TXT_VPN_CERT_EXPIRY, result.expires.strftime("%Y-%m-%d %H:%M UTC") if result.expires else TXT_VPN_UNKNOWN),
             (TXT_VPN_CA_INDEX, str(instance.ca_index or TXT_VPN_UNKNOWN)),
             (TXT_VPN_CA_VALID, str(counts.valid) if counts is not None else TXT_VPN_UNKNOWN),
@@ -296,7 +377,7 @@ def _instance_report(row: Instance) -> _Report:
             (TXT_VPN_CA_REVOKED, str(row.certificates.revoked)),
         ))
     if row.issues:
-        fields.extend((TXT_VPN_DIAG, _ISSUES[issue]) for issue in row.issues)
+        fields.extend((TXT_VPN_DIAG, _issue(issue)) for issue in row.issues)
     return _InstanceReport(row, fields)
 
 
@@ -313,29 +394,32 @@ def _startup_report(inventory: Inventory) -> _Report:
 def _diagnostics_report(inventory: Inventory) -> _Report:
     issues: list[tuple[str, str]] = []
     if not inventory.layout.systemd_available:
-        issues.append((TXT_VPN_STATE, _ISSUES[Issue.SYSTEMD_UNAVAILABLE]))
+        issues.append((TXT_VPN_STATE, _issue(Issue.SYSTEMD_UNAVAILABLE)))
     if not inventory.layout.binary:
-        issues.append((TXT_VPN_BINARY, TXT_VPN_MISSING))
+        issues.append((TXT_VPN_BINARY, text_color(TXT_VPN_MISSING, en_color.BRIGHT_RED)))
     bound = {row.config for row in inventory.instances}
-    issues.extend((TXT_VPN_CONFIG_UNBOUND, str(path)) for path in inventory.layout.config_files if path not in bound)
-    issues.extend((row.unit, _ISSUES[issue]) for row in inventory.instances for issue in row.issues)
+    issues.extend((TXT_VPN_CONFIG_UNBOUND, text_color(str(path), en_color.BRIGHT_YELLOW)) for path in inventory.layout.config_files if path not in bound)
+    issues.extend((row.unit, _issue(issue)) for row in inventory.instances for issue in row.issues)
+    for row in inventory.instances:
+        if row.certificates and row.certificates.expired:
+            warning = TXT_VPN_EXPIRED_INDEX.format(count=row.certificates.expired)
+            issues.append((row.unit, text_color(warning, en_color.BRIGHT_YELLOW)))
     if not issues:
-        issues.append((TXT_VPN_STATE, TXT_VPN_NO_ISSUES))
+        issues.append((TXT_VPN_STATE, text_color(TXT_VPN_NO_ISSUES, en_color.BRIGHT_GREEN)))
     return _Report(TXT_VPN_DIAG, issues)
 
 
 class menu(c_menu):
-    """Read-only OpenVPN instances exposed through the normal SysApps discovery."""
+    """OpenVPN inventory and explicitly confirmed client operations."""
 
-    _VERSION_: str = "0.4.0"
+    _VERSION_: str = "0.5.0"
     inventory: Inventory
 
     def onEnterMenu(self) -> None:
         self.inventory = inspect_inventory()
 
     def onShowMenu(self) -> None:
-        self.title = c_menu_block_items([
-            TXT_VPN_MENU,
+        self.title = _header(TXT_VPN_MENU, [
             (TXT_VPN_MODE, TXT_VPN_GUARDED),
             (TXT_VPN_INSTANCES, str(len(self.inventory.instances))),
         ])
@@ -345,9 +429,9 @@ class menu(c_menu):
         ]
         self.menu.extend((
             None,
-            c_menu_item(TXT_VPN_LAYOUT, "i", _startup_report(self.inventory)),
-            c_menu_item(TXT_VPN_DIAG, "d", _diagnostics_report(self.inventory)),
-            c_menu_item(TXT_VPN_REFRESH, "r", self._refresh),
+            c_menu_item(text_color(TXT_VPN_LAYOUT, en_color.BRIGHT_CYAN), "i", _startup_report(self.inventory)),
+            c_menu_item(text_color(TXT_VPN_DIAG, en_color.BRIGHT_CYAN), "d", _diagnostics_report(self.inventory)),
+            c_menu_item(text_color(TXT_VPN_REFRESH, en_color.BRIGHT_BLUE), "r", self._refresh),
         ))
 
     def _refresh(self, item: c_menu_item) -> onSelReturn:

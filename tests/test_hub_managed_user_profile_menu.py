@@ -85,6 +85,8 @@ class ManagedUserProfileHubMenuTests(unittest.TestCase):
                 return_value=fake_admin,
             ),
         ):
+            screen.filterText = "ops server-b"
+            self.assertEqual([row.hostname for row in screen._load()[1]], ["server-b"])
             screen.filterText = "template-sync"
             _, filtered = screen._load()
             self.assertEqual(len(filtered), 1)

@@ -5,7 +5,7 @@ from libs.JBLibs.helper import loadLng
 loadLng()
 
 from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, c_menu_title_label
-from libs.JBLibs.input import anyKey, get_input, reset
+from libs.JBLibs.input import anyKey
 from libs.JBLibs.term import TerminalKey, cls, en_color, text_color
 
 from .database import HubDatabase
@@ -49,7 +49,7 @@ class HubManagedUserProfilesMenu(c_menu):
         self.keyBind(TerminalKey.PAGE_DOWN.value, self.pageDown)
         self.keyBind(TerminalKey.HOME.value, self.toTop)
         self.keyBind(TerminalKey.END.value, self.toBottom)
-        self.keyBind(TerminalKey.F3.value, self.setFilter)
+        self.bind_filter(TXT_HUB_MANAGED_PROFILE_FILTER_PROMPT, TXT_HUB_MANAGED_PROFILE_FILTER_NOTE)
 
     @staticmethod
     def _actor() -> HubManagedUserProfileActor:
@@ -67,11 +67,11 @@ class HubManagedUserProfilesMenu(c_menu):
         actor = self._actor()
         profiles = admin.list_profiles(actor)
         rows = list(admin.list_host_states(actor))
-        needle = self.filterText.casefold().strip()
+        needle = self.pattern
         if needle:
             rows = [
                 row for row in rows
-                if needle in " ".join((
+                if needle.search(" ".join((
                     row.hostname,
                     row.machine_id,
                     row.username,
@@ -79,7 +79,7 @@ class HubManagedUserProfilesMenu(c_menu):
                     row.profile_key,
                     row.drift_state,
                     row.audit_error,
-                )).casefold()
+                )))
             ]
         return profiles, rows
 
@@ -188,7 +188,7 @@ class HubManagedUserProfilesMenu(c_menu):
             c_menu_item(
                 TXT_HUB_MANAGED_PROFILE_SET_FILTER,
                 "f",
-                self.setFilter,
+                self.set_filter,
             ),
         ])
         self.afterMenu = [
@@ -223,21 +223,9 @@ class HubManagedUserProfilesMenu(c_menu):
         _, rows = self._load()
         self._set_page(self._max_page(len(rows)), len(rows))
 
-    def setFilter(self, item: c_menu_item) -> None:
-        reset()
-        value = get_input(
-            TXT_HUB_MANAGED_PROFILE_FILTER_PROMPT,
-            accept_empty=True,
-            clearScreen=True,
-            titleNote=TXT_HUB_MANAGED_PROFILE_FILTER_NOTE,
-        )
-        if value is None:
-            return None
-        self.filterText = value.strip()
+    def on_filter_changed(self) -> None:
         self.page = 0
-        self._selectedItem = None
-        self.menuRecycle = True
-        return None
+        super().on_filter_changed()
 
     def showDetail(self, item: c_menu_item) -> None:
         row = item.data

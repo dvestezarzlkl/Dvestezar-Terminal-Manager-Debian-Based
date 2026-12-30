@@ -531,6 +531,8 @@ class SshSecurityMenuTests(unittest.TestCase):
             screen.filterText = "root"
             rows = screen._collect()
             self.assertEqual([row[0].username for row in rows], ["root"])
+            screen.filterText = "M:publickey dve"
+            self.assertEqual([row[0].username for row in screen._collect()], ["dvestezar"])
             screen.filterText = "M:publickey"
             rows = screen._collect()
             self.assertEqual(len(rows), 2)
