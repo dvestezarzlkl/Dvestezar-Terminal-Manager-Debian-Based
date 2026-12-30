@@ -1,8 +1,8 @@
 # Changelog
 
-## v2.26.21-rc.2
+## v2.26.21-rc.3
 
-- CI používá pro testy updateru zapisovatelný adresář logů na dočasném runneru stejně jako testy Hubu. RC.1 skončilo před vytvořením tagu.
+- CI používá pro testy updateru zapisovatelný adresář logů na dočasném runneru stejně jako testy Hubu. Ověřuje celý runtime z requirements.txt. RC.1 a RC.2 skončily před vytvořením tagu.
 - Scheduler #3843 automaticky připraví přesný commit, JBLibs a případně nové Python prostředí. Ověří původ, po neúspěšné aktivaci vrátí a zkontroluje předchozí verzi.
 - Přechod z 2.26.17 zachovává instalační soubory a přímé spuštění menu této verze. Stroje s 2.26.20 vyčkají na druhé vydání. Pořadí a přejímka jsou v docs/scheduler-runtime.md.
 - Ruční Update zobrazuje ověření instalace a následný průběh synchronizace Hubu včetně sběru PHP.
