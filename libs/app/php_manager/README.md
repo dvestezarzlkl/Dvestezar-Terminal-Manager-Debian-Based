@@ -624,17 +624,25 @@ receipt or panel change must be investigated before trying again.
 
 ### Switching PHP for a single website
 
-1. Refresh the local module through **PHP Manager → p → i** when upgrading
-   from the registration-only module or 2.26.20-rc.14. For ISPConfig 3.4.1
-   use PHP Manager 0.23.1 or later for the locked site read. Keep the dedicated local account and
-   its existing permission. **p → t** verifies login and PHP listing.
+1. After upgrading to PHP Manager 0.24.0, refresh the local ISPConfig
+   module through **PHP Manager → p → i**. Keep the dedicated local account
+   and its existing permission. **p → t** verifies login and PHP listing.
 2. Open **i → w → website → p**. The first screen lists the current
    registration and database assignments. Only active FPM vhosts with a
    standard ISPConfig web directory and per-user Unix socket are eligible.
-   Both registrations must be active and owned on this host. Review sites
-   with active shell users or cron jobs separately in ISPConfig.
-3. Choose a build. Check the hostname, domain, site ID, old and new PHP
-   versions, registration IDs and target service. Esc or declining leaves
+   Review sites with active shell users or cron jobs separately in ISPConfig.
+   Both registrations must be active on this server. At least one must
+   belong to a locally managed PHP installation. The other can be a
+   registered distribution or Surý package, even for the same PHP series.
+   The system default without a registration and APT-to-APT changes are
+   outside this operation.
+3. Check the source, PHP version, registration ID and FPM service in the
+   target table. APT requires installed dpkg evidence, canonical CLI and
+   FPM paths, /run/php, and a running package master. A unit redirected
+   to managed PHP by a host-wide migration is excluded. No packages,
+   registrations, system defaults or other websites are changed.
+   Verify the hostname, domain, site ID and both versions before accepting.
+   Esc or declining leaves
    both the website and its files untouched. After confirmation SysApps
    creates an exclusive, randomly named PHP file under the selected web
    directory. It only returns version, SAPI and PID over loopback, expires
@@ -651,7 +659,8 @@ receipt or panel change must be investigated before trying again.
    it too. To undo a successful change open **i → w → website → p → r**
    and confirm the proposed return. The root-only local receipt in
    /etc/jb_sys_apps/ispconfig-php/site-ID.json identifies the exact
-   assignment and its public datalog marker. A conflicting edit, missing
-   history or lost ownership precludes a blind rollback. Check the panel
+   assignment, its public datalog marker and the full package version
+   for a mixed change. A different package revision, conflicting edit,
+   missing history or lost ownership invalidates the undo. Check the panel
    queue, registration and actual website if recovery cannot be verified.
    Keep the receipt until resolved. Never copy it between servers.

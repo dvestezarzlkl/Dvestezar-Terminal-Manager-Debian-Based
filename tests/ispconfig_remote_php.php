@@ -159,3 +159,34 @@ refused(fn() => $submit($back), 'api_conflict');
 $db->web['untouched'] = 'before';
 if ($submit($back)['record_id'] !== 13 || $db->writes !== 2) { throw new Exception('rollback'); }
 echo "ISPConfig single-site change, scope, revision, datalog and undo OK\n";
+
+$db->cursor = 7;
+$apt = ['server_php_id'=>10, 'active'=>'y', 'client_id'=>0, 'php_fpm_init_script'=>'/etc/init.d/php8.3-fpm',
+    'php_fpm_ini_dir'=>'/etc/php/8.3/fpm', 'php_fpm_pool_dir'=>'/etc/php/8.3/fpm/pool.d',
+    'php_fpm_socket_dir'=>'/run/php', 'php_cli_binary'=>'/usr/bin/php8.3'];
+$db->rows[] = $apt;
+$records = $api->sysapps_php_list('ok');
+$down = ['record_id'=>10, 'revision'=>$records[2]['revision'], 'event'=>7, 'previous_marker'=>$back['marker'],
+    'marker'=>'sysapps-'.str_repeat('c',32)] + $job;
+$package = ['id'=>10, 'series'=>'8.3', 'version'=>'8.3.30-3+ubuntu24.04.1+deb.sury.org+1'];
+refused(fn() => $submit($down), 'api_conflict');
+refused(fn() => $submit(['package'=>['id'=>9]+$package]+$down), 'api_target_unverified');
+foreach (['series'=>'8.2', 'version'=>'8.2.37-1', 'id'=>13] as $k => $v) {
+    refused(fn() => $submit(['package'=>[$k=>$v]+$package]+$down), 'api_conflict');
+}
+$down['package'] = $package;
+foreach (['php_fpm_pool_dir', 'php_cli_binary', 'php_fpm_socket_dir', 'php_fpm_init_script'] as $k) {
+    $db->rows[2][$k] = '/other';
+    refused(fn() => $submit(['revision'=>$api->sysapps_php_list('ok')[2]['revision']]+$down), 'api_conflict');
+    $db->rows[2] = $apt;
+}
+if ($submit($down)['record_id'] !== 10 || $db->writes !== 3) { throw new Exception('managed to package'); }
+$db->cursor = 8;
+$up = ['source'=>10, 'record_id'=>13, 'revision'=>$job['source_revision'], 'source_revision'=>$down['revision'],
+    'event'=>8, 'previous_marker'=>$down['marker'], 'marker'=>'sysapps-'.str_repeat('d',32), 'rollback'=>true]+$down;
+$db->rows[] = ['server_php_id'=>9]+$apt;
+refused(fn() => $submit(['record_id'=>9, 'revision'=>$api->sysapps_php_list('ok')[3]['revision']]+$up), 'api_conflict');
+array_pop($db->rows);
+if ($submit($up)['record_id'] !== 13 || $db->writes !== 4 || $db->web['untouched'] !== 'before'
+    || $api->sysapps_php_list('ok') !== $records) { throw new Exception('package to managed'); }
+echo "ISPConfig managed / APT guards, isolated website switch and undo OK\n";

@@ -12,11 +12,10 @@ import subprocess
 import tempfile
 import time
 
-from libs.JBLibs.systemdService import c_service
+from libs.JBLibs.systemdService import c_service, c_service_status
 
 from .fpm_service import validate_fpm_config
 from .managed_modules import verify_modules
-from .managed_inventory import ManagedPhp
 from .managed_install import (
     ManagedInstallError, RuntimeProfile, _check_cli, _MASKED_RUNTIME_ENV,
 )
@@ -155,12 +154,14 @@ def smoke_pool(binary: Path, ini: Path, root: Path) -> None:
                 process.wait()
 
 
-def running_master(build: ManagedPhp, service: c_service, enabled: bool | None = None) -> int:
+def running_master(binary: Path, service: c_service, enabled: bool | None = None,
+                   *, status: c_service_status | None = None) -> int:
     """Check the active service and the actual executable before trusting a worker PID."""
-    status = service.status()
+    if status is None:
+        status = service.status()
     if (status is None or not service.running(status) or status.MainPID <= 1
             or (enabled is not None and service.enabled(status) != enabled)
-            or not (build.prefix / "sbin/php-fpm").samefile(f"/proc/{status.MainPID}/exe")):
+            or not binary.samefile(f"/proc/{status.MainPID}/exe")):
         raise ManagedInstallError("service_start")
     return status.MainPID
 
@@ -169,7 +170,7 @@ def check_running(plan: RuntimeProfile, service: c_service, enabled: bool,
                   sockets: tuple[str, ...], probe: WebProbe | None) -> int:
     """Check identity, boot policy, runtime sockets and, when selected, HTTP via the vhost."""
     build = plan.build
-    master = running_master(build, service, enabled)
+    master = running_master(build.prefix / "sbin/php-fpm", service, enabled)
     verify_modules(plan, build.prefix, build.prefix / "etc", build.prefix / "etc/php.ini")
     _check_cli(plan, build.prefix)
     _check_fpm_version(plan, build.prefix / "sbin/php-fpm")

@@ -109,8 +109,89 @@ class SiteTests(unittest.TestCase):
             with self.assertRaisesRegex(ISPConfigApiError, "api_site_unsupported"):
                 switch.review_site(replace(self.site, **changes))
         del self.builds[13]
-        with self.assertRaisesRegex(ISPConfigApiError, "api_foreign"):
+        with self.assertRaisesRegex(ISPConfigApiError, "api_site_source"):
             self.change()
+
+    def use_package(self, record: int) -> switch.PackagedFpm:
+        build = switch.PackagedFpm("8.2", "8.2.30", "php8.2-fpm.service", Path("/usr/sbin/php-fpm8.2"),
+                                   "8.2.30-1+deb.sury.org+1", "sury")
+        self.builds[record] = replace(self.builds[record], build=build)
+        return build
+
+    def test_same_series_package_to_managed_and_back(self) -> None:
+        package = self.use_package(14)
+        change = self.change()
+        self.assertEqual(change.managed_slot, self.builds[13].build)
+        switch.apply_site(change)
+        receipt = json.loads(self.saved.data)
+        self.assertEqual(receipt["package"], {"id": 14, "series": "8.2", "version": package.deb_version})
+        undo = self.change()
+        self.assertTrue(undo.rollback)
+        self.assertEqual(undo.managed_slot, self.builds[13].build)
+        self.assertEqual(undo.request("fresh")["package"], receipt["package"])
+        self.assertEqual(switch.apply_site(undo).site, self.site)
+        self.assertEqual(self.saved.kind, "missing")
+        self.assertEqual(self.checked, [13, 14, 13])
+
+    def test_deb_revision_change_invalidates_preview_and_undo(self) -> None:
+        package = self.use_package(13)
+        switch.apply_site(self.change())
+        undo = self.change()
+        self.assertTrue(undo.rollback)
+        self.builds[13] = replace(self.builds[13], build=replace(package, deb_version="8.2.30-2"))
+        self.assertFalse(self.change().rollback)
+        with self.assertRaisesRegex(ISPConfigApiError, "api_conflict"):
+            switch.apply_site(undo)
+        self.assertEqual(self.sent, [14])
+
+    def test_no_package_only_transaction(self) -> None:
+        self.use_package(13)
+        self.use_package(14)
+        with self.assertRaisesRegex(ISPConfigApiError, "api_site_no_target"):
+            self.change()
+        with self.assertRaisesRegex(ISPConfigApiError, "api_target_unverified"):
+            switch.SiteChange(self.state, self.builds[13], self.builds[14], self.config).request("marker")
+        self.assertFalse(self.sent)
+
+    def test_automatic_recovery_to_or_from_package(self) -> None:
+        for record in (13, 14):
+            original = self.builds[record]
+            self.use_package(record)
+            self.fail = "http"
+            with self.subTest(package=record), patch.object(switch.time, "sleep"):
+                with self.assertRaisesRegex(ISPConfigApiError, "api_site_restored"):
+                    switch.apply_site(self.change())
+                self.assertEqual(self.sent[-2:], [14, 13])
+                self.assertEqual(self.checked[-1], 13)
+                self.assertEqual(self.state.site, self.site)
+                self.assertEqual(self.saved.kind, "missing")
+            self.builds[record] = original
+
+    def test_only_verified_package_master_and_canonical_route(self) -> None:
+        apt = self.use_package(14)
+        fields = switch.RegistrationFields("PHP 8.2", "y", 1, 0, 100, None, None, "php8.2-fpm",
+                                           "/etc/php/8.2/fpm", "/etc/php/8.2/fpm/pool.d", "/run/php",
+                                           "/usr/bin/php8.2", None)
+        row = dict(sapi="fpm", status="observed", executed=True, provenance="sury", version="8.2.30",
+                   canonical_binary=str(apt.binary), provenance_evidence=[
+                       dict(kind="installed_package", source="dpkg", package="php8.2-fpm",
+                            installed_version=apt.deb_version, status="install ok installed")])
+        view = switch.InstallationView("8.2", ("8.2.30",), [row], [], [])
+        service = SimpleNamespace(origin="apt", binary=apt.binary, service=object(), status=object())
+        with patch.object(switch, "verify_fpm", return_value=service), \
+                patch.object(switch, "running_master", return_value=123) as check:
+            self.assertEqual(switch._package(view, fields), apt)
+            check.assert_called_once_with(apt.binary, service.service, status=service.status)
+            self.assertIsNone(switch._package(view, replace(fields, php_fpm_socket_dir="/run/other")))
+            self.assertIsNone(switch._package(replace(view, binaries=[row, row]), fields))
+            for invalid in (dict(version="8.2.29"), dict(canonical_binary="/opt/other"),
+                            dict(executed=False), dict(provenance_evidence=[])):
+                self.assertIsNone(switch._package(replace(view, binaries=[{**row, **invalid}]), fields))
+            service.origin = "apt-transition"
+            self.assertIsNone(switch._package(view, fields))
+            service.origin = "apt"
+            check.side_effect = ManagedInstallError("service_start")
+            self.assertIsNone(switch._package(view, fields))
 
     def test_preflight_failure_and_rejection(self) -> None:
         self.fail = "preflight"

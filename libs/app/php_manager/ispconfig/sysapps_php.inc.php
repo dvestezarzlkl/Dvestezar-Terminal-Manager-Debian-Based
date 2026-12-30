@@ -231,6 +231,26 @@ final class remoting_sysapps_php extends remoting
         return $this->site($this->authorize($session_id), (int)$domain_id, false);
     }
 
+    /** Accept an explicit APT endpoint only in a mixed, locally approved transaction. */
+    private function siteEndpoint(array $row, int $id, ?array $package): bool
+    {
+        $service = $row['php_fpm_init_script'];
+        if ($package === null || ($package['id'] ?? null) !== $id) {
+            return preg_match('/^phpsys-php[0-9]{2,4}-fpm$/D', $service) === 1;
+        }
+        $series = $package['series'] ?? '';
+        if (!preg_match('/^[1-9][0-9]?\.[0-9]{1,2}$/D', $series)
+            || !preg_match('/^(?:[0-9]+:)?' . preg_quote($series, '/') . '\.[0-9]+(?:[-+~]|$)/D', $package['version'] ?? '')) {
+            return false;
+        }
+        $unit = 'php' . $series . '-fpm';
+        $ini = '/etc/php/' . $series . '/fpm';
+        return in_array($service, [$unit, $unit . '.service', '/etc/init.d/' . $unit], true)
+            && $row['php_fpm_ini_dir'] === $ini && $row['php_fpm_pool_dir'] === $ini . '/pool.d'
+            && $row['php_fpm_socket_dir'] === '/run/php'
+            && $row['php_cli_binary'] === '/usr/bin/php' . $series;
+    }
+
     private function switchSite(array $job): array
     {
         global $app;
@@ -238,6 +258,10 @@ final class remoting_sysapps_php extends remoting
         $id = $job['site_id'];
         $from = $job['source'];
         $to = $job['record_id'];
+        $package = $job['package'] ?? null;
+        if ($package !== null && (!is_array($package) || !in_array($package['id'] ?? null, [$from, $to], true))) {
+            throw new SoapFault('target', 'api_target_unverified');
+        }
         if (!is_int($id) || !is_int($from) || !is_int($to) || min($id, $from, $to) < 1 || $from === $to
             || !preg_match('/^sysapps-[0-9a-f]{32}$/D', $job['marker'])) {
             throw new SoapFault('target', 'api_target_unverified');
@@ -257,7 +281,7 @@ final class remoting_sysapps_php extends remoting
         foreach ([$from => $job['source_revision'], $to => $job['revision']] as $key => $revision) {
             $row = $rows[$key] ?? null;
             if (!$row || $row['active'] !== 'y' || !hash_equals($row['revision'], $revision)
-                || !preg_match('/^phpsys-php[0-9]{2,4}-fpm$/D', $row['php_fpm_init_script'])) {
+                || !$this->siteEndpoint($row, $key, $package)) {
                 throw new SoapFault('changed', 'api_conflict');
             }
             if ((int)$row['client_id'] !== 0 && (!$this->uniqueRow(

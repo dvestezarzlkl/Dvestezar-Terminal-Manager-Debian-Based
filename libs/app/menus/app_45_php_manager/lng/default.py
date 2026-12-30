@@ -105,12 +105,15 @@ TXT_PHP_REMOVE_OK = "Managed PHP {version} was removed. Backup {archive}"
 TXT_PHP_REMOVE_ERROR = "Could not remove managed PHP."
 TXT_PHP_REMOVE_PANEL = "Reassign any websites first. In ISPConfig, remove the listed registration under System → Additional PHP Versions and refresh the PHP Manager inventory with F5."
 TXT_PHP_SITE_PLAN = "Change PHP or undo the last change through the ISPConfig API"
-TXT_PHP_SITE_REVIEW = "Checking the website, registration ownership and ISPConfig queue…"
+TXT_PHP_SITE_REVIEW = "Checking the site, registrations, APT packages, FPM services and ISPConfig queue…"
+TXT_PHP_SITE_ACTION = "Action"
+TXT_PHP_SITE_MANAGED = "Managed"
+TXT_PHP_SITE_APT = "APT / distribution"
 TXT_PHP_SITE_SWITCH = "Switch website PHP"
 TXT_PHP_SITE_UNDO = "Undo last change"
 TXT_PHP_SITE_CURRENT = "Current PHP"
 TXT_PHP_SITE_TARGET = "Target PHP"
-TXT_PHP_SITE_SCOPE = "ISPConfig will change only this site's PHP assignment and regenerate its configuration."
+TXT_PHP_SITE_SCOPE = "Only this website's PHP will change. Other sites, packages and registrations remain intact."
 TXT_PHP_SITE_PROBE = "A temporary probe in the web directory checks the PHP version and FPM process via local HTTP."
 TXT_PHP_SITE_RECOVERY = "On failure, the previous PHP selection will be restored unless the website changed meanwhile."
 TXT_PHP_SITE_CONFIRM = "{action} for {domain} to PHP {version}?"
@@ -209,9 +212,10 @@ TXT_PHP_REMOVE_ERRORS = {
 }
 
 TXT_PHP_API_MESSAGES = {
-    "api_site_unsupported": "Requires an active vhost with a managed FPM registration, Unix socket and standard ISPConfig directory.",
+    "api_site_unsupported": "Requires an active vhost with a registered FPM version, Unix socket and standard ISPConfig directory.",
     "api_site_dependents": "Active cron jobs or shell accounts require separate review in ISPConfig.",
-    "api_site_no_target": "No other active managed PHP registration is available.",
+    "api_site_source": "Cannot verify current PHP. Check the registration and running FPM. An APT unit redirected to managed PHP is not a package runtime.",
+    "api_site_no_target": "No other verified FPM registration available. A package site requires a SysApps-managed destination.",
     "api_site_pending": "An earlier website job is pending or failed. Check the ISPConfig queue.",
     "api_site_probe": "Could not verify the original PHP over local HTTP and FPM.",
     "api_site_access": "Could not verify website files or the change receipt. Check ISPConfig.",

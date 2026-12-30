@@ -13,7 +13,9 @@ from libs.app.php_manager.ispconfig_inventory import ISPConfigInventory, Website
 from libs.app.php_manager.ispconfig_registration import Registration
 
 from libs.app.php_manager.ispconfig_api import ISPConfigApiError
-from libs.app.php_manager.ispconfig_site import SiteChange, apply_site, review_site, supports_site
+from libs.app.php_manager.ispconfig_site import (
+    PackagedFpm, SiteChange, SiteRuntime, apply_site, review_site, supports_site,
+)
 from libs.app.php_manager.managed_install import ManagedInstallError
 from libs.app.runtime_lock import runtime_operation
 
@@ -25,14 +27,22 @@ loadLng()
 T = TypeVar("T")
 
 
-def _choose(title: str, fields: dict[str, TableField], rows: Sequence[tuple[str, ...]],
-            values: Sequence[T]) -> T | None:
+def _choose(title: str | c_menu_block_items, fields: dict[str, TableField], rows: Sequence[tuple[str, ...]],
+            values: Sequence[T], *, undo: T | None = None) -> T | None:
     rendered, _ = render_table_rows(rows, fields)
     heading, *body = rendered
-    items: list[c_menu_item | select_item] = [c_menu_item(text_color(heading, en_color.BRIGHT_CYAN), still=True)]
-    items.extend(select_item(label, str(index), value)
-                 for index, (label, value) in enumerate(zip(body, values, strict=True), start=1))
-    result = select(title, items, itemsOnPage=20, processingText="")
+    items: list[c_menu_item | select_item | None] = [c_menu_item(text_color(heading, en_color.BRIGHT_CYAN), still=True)]
+    number = 1
+    for label, value in zip(body, values, strict=True):
+        if undo is not None and value is undo:
+            items.append(select_item(label, "r", value))
+        else:
+            items.append(select_item(label, str(number), value))
+            number += 1
+    if isinstance(title, str):
+        result = select(title, items, itemsOnPage=20, processingText="")
+    else:
+        result = select(None, items, title=title, itemsOnPage=14, processingText="")
     return result.item.data if result is not None and result.item is not None else None
 
 
@@ -46,31 +56,46 @@ def _client(record: Registration) -> str:
     return TXT_PHP_ISP_ALL_CLIENTS if record.client_id == 0 else str(record.client_id)
 
 
+def _origin(runtime: SiteRuntime) -> str:
+    build = runtime.build
+    if isinstance(build, PackagedFpm):
+        return "APT / Surý" if build.origin == "sury" else TXT_PHP_SITE_APT
+    return TXT_PHP_SITE_MANAGED
+
+
+def _runtime_label(runtime: SiteRuntime) -> str:
+    return f"{_origin(runtime)}  ·  PHP {runtime.build.version}  ·  #{runtime.record_id}"
+
+
 def _site_title(plan: SiteChange) -> c_menu_block_items:
     site = plan.state.site
     return c_menu_block_items([
         (TXT_PHP_SITE_SWITCH, "c"),
         (TXT_PHP_PANEL_DOMAIN, f"{site.domain}  ·  #{site.id}"),
         (TXT_PHP_PANEL_SERVER, f"{plan.source.host}  ·  #{plan.state.server}"),
-        (TXT_PHP_SITE_CURRENT, f"PHP {plan.source.build.version}  ·  #{plan.source.record_id}"),
+        (TXT_PHP_SITE_CURRENT, _runtime_label(plan.source)),
     ])
 
 
 def _choose_runtime(plans: tuple[SiteChange, ...]) -> SiteChange | None:
-    items: list[select_item | c_menu_item | None] = []
-    for index, plan in enumerate(plans, 1):
-        action = TXT_PHP_SITE_UNDO if plan.rollback else TXT_PHP_SITE_SWITCH
-        build = plan.target.build
-        label = f"{action}  ·  PHP {build.version}  ·  #{plan.target.record_id}  ·  {build.unit}"
-        items.append(select_item(label, "r" if plan.rollback else str(index), plan))
-    result = select(None, items, title=_site_title(plans[0]), processingText="")
-    return result.item.data if result is not None and result.item is not None else None
+    fields = {
+        "action": TableField(TXT_PHP_SITE_ACTION),
+        "origin": TableField(TXT_PHP_PANEL_SOURCE),
+        "version": TableField("PHP"),
+        "registration": TableField("ID"),
+        "unit": TableField(TXT_PHP_PANEL_SERVICE),
+    }
+    rows = [(TXT_PHP_SITE_UNDO if plan.rollback else TXT_PHP_SITE_SWITCH,
+             _origin(plan.target), plan.target.build.version, f"#{plan.target.record_id}", plan.target.build.unit)
+            for plan in plans]
+    undo = next((p for p in plans if p.rollback), None)
+    return _choose(_site_title(plans[0]), fields, rows, plans, undo=undo)
 
 
 def _confirm_site(plan: SiteChange) -> bool:
     header = _site_title(plan)
     header.append((TXT_PHP_SITE_TARGET, text_color(
-        f"PHP {plan.target.build.version}  ·  #{plan.target.record_id}", en_color.BRIGHT_GREEN)))
+        _runtime_label(plan.target), en_color.BRIGHT_GREEN)))
     header.append((TXT_PHP_PANEL_SERVICE, plan.target.build.unit))
     printBlock(header, c_menu_block_items([TXT_PHP_SITE_SCOPE, TXT_PHP_SITE_PROBE, TXT_PHP_SITE_RECOVERY]),
                charObal="|")

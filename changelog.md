@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.20-rc.16
+
+- PHP Manager 0.24.0 přepíná jeden web mezi balíkovým PHP-FPM a vlastním PHP v obou směrech (#3555). V PHP Manageru obnovte modul ISPConfig přes p → i, pak otevřete i → w → web → p.
+- Výběr ukazuje původ PHP, verzi, ID registrace a službu. Balíková služba musí spouštět skutečnou binárku APT. Dříve přesměrovaná služba se jako balíkové PHP nenabízí.
+- Po změně se ověří fronta ISPConfigu, socket a odpověď webu včetně procesu FPM. Při chybě se zkusí ověřený návrat. Volba r vrací poslední změnu jen při shodě webu, obou registrací a revize balíku.
+
 ## v2.26.20-rc.15
 
 - PHP Manager 0.23.1 opravuje zápis změny PHP webu v ISPConfigu 3.4.1 (#3555). V PHP Manageru obnovte modul přes p → i. Při kontrole webu, klienta a skupiny se používá dotaz s jednoznačným výsledkem, který nepřidá neplatný LIMIT za FOR UPDATE.

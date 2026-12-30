@@ -105,12 +105,15 @@ TXT_PHP_REMOVE_OK = "Vlastní PHP {version} odebráno. Záloha {archive}"
 TXT_PHP_REMOVE_ERROR = "Odebrání vlastního PHP selhalo."
 TXT_PHP_REMOVE_PANEL = "V ISPConfigu nejprve přeřaďte případné weby. V System → Additional PHP Versions odeberte uvedenou registraci a obnovte inventuru v nabídce PHP Manager → d → r."
 TXT_PHP_SITE_PLAN = "Změnit PHP nebo vrátit poslední změnu přes ISPConfig API"
-TXT_PHP_SITE_REVIEW = "Ověřuji web, vlastnictví registrací a stav fronty ISPConfigu…"
+TXT_PHP_SITE_REVIEW = "Ověřuji web, registrace, balíky APT, služby FPM a frontu ISPConfigu…"
+TXT_PHP_SITE_ACTION = "Akce"
+TXT_PHP_SITE_MANAGED = "Vlastní"
+TXT_PHP_SITE_APT = "APT / distribuce"
 TXT_PHP_SITE_SWITCH = "Změnit PHP webu"
 TXT_PHP_SITE_UNDO = "Vrátit poslední změnu"
 TXT_PHP_SITE_CURRENT = "Nynější PHP"
 TXT_PHP_SITE_TARGET = "Cílové PHP"
-TXT_PHP_SITE_SCOPE = "ISPConfig změní jen přiřazení PHP tohoto webu a přegeneruje jeho konfiguraci."
+TXT_PHP_SITE_SCOPE = "Změní se pouze PHP vybraného webu. Ostatní weby, balíky a registrace zůstanou beze změny."
 TXT_PHP_SITE_PROBE = "Dočasná sonda v adresáři web ověří místním HTTP verzi PHP a proces FPM."
 TXT_PHP_SITE_RECOVERY = "Při selhání se vrátí původní PHP, pokud mezitím web nikdo nezměnil."
 TXT_PHP_SITE_CONFIRM = "{action} pro {domain} na PHP {version}?"
@@ -209,9 +212,10 @@ TXT_PHP_REMOVE_ERRORS = {
 }
 
 TXT_PHP_API_MESSAGES = {
-    "api_site_unsupported": "Změna vyžaduje aktivní vhost s vlastní registrací PHP-FPM, Unix socketem a běžným adresářem ISPConfigu.",
+    "api_site_unsupported": "Vyberte aktivní web s registrovaným PHP-FPM, Unix socketem a běžným adresářem ISPConfigu.",
     "api_site_dependents": "Web má aktivní cron nebo shellový účet. Před změnou prověřte navázané služby v ISPConfigu.",
-    "api_site_no_target": "Chybí další aktivní vlastní PHP se spravovanou registrací v ISPConfigu.",
+    "api_site_source": "Nynější PHP nelze bezpečně určit. Ověřte registraci a běžící FPM. Služba APT přesměrovaná na vlastní PHP není balíkové PHP.",
+    "api_site_no_target": "Chybí další ověřená registrace FPM. Při přechodu z APT musí být cílem vlastní PHP pod správou SysApps.",
     "api_site_pending": "Předchozí úloha pro web čeká nebo selhala. Zkontrolujte frontu ISPConfigu.",
     "api_site_probe": "Původní PHP webu se nepodařilo ověřit přes místní HTTP a FPM.",
     "api_site_access": "Nelze ověřit soubory webu nebo doklad změny. Zkontrolujte stav v ISPConfigu.",

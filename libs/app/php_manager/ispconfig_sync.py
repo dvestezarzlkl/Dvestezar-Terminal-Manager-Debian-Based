@@ -86,8 +86,11 @@ def _revision(row: dict[str, object]) -> str:
 
 
 def _match(form: RegistrationForm, settings: ApiSettings) -> dict[str, object] | None:
+    return _match_records(form, _records(_remote(settings, "sysapps_php_list")))
+
+
+def _match_records(form: RegistrationForm, records: list[dict[str, object]]) -> dict[str, object] | None:
     fields = _fields(form)
-    records = _records(_remote(settings, "sysapps_php_list"))
     matches = []
     for row in records:
         if str(row.get("server_id")) != str(fields["server_id"]):

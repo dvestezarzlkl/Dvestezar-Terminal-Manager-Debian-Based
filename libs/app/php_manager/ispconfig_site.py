@@ -18,13 +18,15 @@ from libs.JBLibs.systemdService import c_service
 from libs.app.runtime_lock import touch_runtime_operation
 
 from .discovery import discover_php
-from .installation_usage import read_installation_usage
+from .fpm_service import verify_fpm
+from .installation_usage import InstallationView, read_installation_usage
 from .ispconfig_addon import STATE, extension_installed
-from .ispconfig_api import ApiSettings, ISPConfigApiError, _remote, _settings
-from .ispconfig_form import registration_form
+from .ispconfig_api import ApiSettings, ISPConfigApiError, _records, _remote, _settings
+from .ispconfig_form import RegistrationFields, _identity, registration_form
 from .ispconfig_inventory import Website, read_ispconfig_inventory
+from .ispconfig_registration import _unit
 from .ispconfig_sync import (
-    _match, _owner_file, _revision, _state_directory, _verify_fields, locally_owned, submit_approved, verify_owner,
+    _match_records, _owner_file, _revision, _state_directory, _verify_fields, locally_owned, submit_approved, verify_owner,
 )
 from .managed_health import WebProbe, _wait_socket, running_master
 from .managed_install import ManagedInstallError, managed_slot_lock
@@ -46,8 +48,20 @@ class SiteState:
 
 
 @dataclass(frozen=True)
+class PackagedFpm:
+    """A read-only destination. Never install, adopt or modify the distribution registration."""
+
+    series: str
+    version: str
+    unit: str
+    binary: Path
+    deb_version: str
+    origin: str
+
+
+@dataclass(frozen=True)
 class SiteRuntime:
-    build: ManagedPhp
+    build: ManagedPhp | PackagedFpm
     record_id: int
     host: str
     instance: str
@@ -62,15 +76,29 @@ class SiteChange:
     settings: ApiSettings = field(repr=False)
     rollback: bool = False
 
+    @property
+    def managed_slot(self) -> ManagedPhp:
+        for endpoint in (self.source, self.target):
+            if isinstance(endpoint.build, ManagedPhp):
+                return endpoint.build
+        raise ISPConfigApiError("api_target_unverified")
+
     def request(self, marker: str) -> dict[str, object]:
         state, source, target = self.state, self.source, self.target
-        return {
+        request: dict[str, object] = {
             "action": "site", "host": target.host, "instance": target.instance, "server": state.server,
             "series": target.build.series, "record_id": target.record_id, "revision": target.revision,
             "site_id": state.site.id, "domain": state.site.domain, "site_revision": state.revision,
             "source": source.record_id, "source_revision": source.revision,
             "event": state.event, "previous_marker": state.marker, "marker": marker, "rollback": self.rollback,
         }
+        for endpoint in (source, target):
+            apt = endpoint.build
+            if isinstance(apt, PackagedFpm):
+                if "package" in request:
+                    raise ISPConfigApiError("api_target_unverified")
+                request["package"] = {"id": endpoint.record_id, "series": apt.series, "version": apt.deb_version}
+        return request
 
 
 def _read(settings: ApiSettings, site: Website) -> SiteState:
@@ -86,34 +114,93 @@ def _read(settings: ApiSettings, site: Website) -> SiteState:
                      _revision(row), row["event"], row["marker"], row["done"], row["failed"])
 
 
+def _package(view: InstallationView, fields: RegistrationFields) -> PackagedFpm | None:
+    """Require the installed package, its unmodified FPM route and the real running executable."""
+    series = view.series
+    package = f"php{series}-fpm"
+    if (fields.php_fpm_init_script != package or fields.php_cli_binary != f"/usr/bin/php{series}"
+            or fields.php_fpm_ini_dir != f"/etc/php/{series}/fpm"
+            or fields.php_fpm_pool_dir != f"/etc/php/{series}/fpm/pool.d"
+            or fields.php_fpm_socket_dir != "/run/php"):
+        return None
+    binaries = [b for b in view.binaries if b.get("sapi") == "fpm"]
+    if len(binaries) != 1:
+        return None
+    row = binaries[0]
+    evidence = row.get("provenance_evidence", [])
+    if (row.get("status") != "observed" or row.get("provenance") not in ("sury", "distribution")
+            or row.get("executed") is not True or not isinstance(evidence, list) or len(evidence) != 1
+            or not isinstance(evidence[0], dict) or evidence[0].get("kind") != "installed_package"
+            or evidence[0].get("source") != "dpkg" or evidence[0].get("package") != package
+            or evidence[0].get("status") != "install ok installed"):
+        return None
+    version = row.get("version")
+    deb = evidence[0].get("installed_version")
+    if (not isinstance(version, str) or not re.fullmatch(re.escape(series) + r"\.[0-9]+", version)
+            or not isinstance(deb, str) or not re.match(r"^(?:[0-9]+:)?" + re.escape(version) + r"(?:[-+~]|$)", deb)):
+        return None
+    unit = package + ".service"
+    verified = verify_fpm(view, unit)
+    # A previous whole-service transition can keep the APT unit name while serving another binary.
+    if not verified or verified.origin != "apt" or row.get("canonical_binary") != str(verified.binary):
+        return None
+    try:
+        running_master(verified.binary, verified.service, status=verified.status)
+    except (ManagedInstallError, OSError):
+        return None
+    return PackagedFpm(series, version, unit, verified.binary, deb, row["provenance"])
+
+
 def _runtimes(state: SiteState, settings: ApiSettings) -> dict[int, SiteRuntime]:
     panel = read_ispconfig_inventory()
     if not panel or panel.server_id != state.server or state.site not in panel.websites:
         raise ISPConfigApiError("api_conflict")
     builds = {b.series: b for b in read_managed_builds()}
+    records = _records(_remote(settings, "sysapps_php_list"))
     result: dict[int, SiteRuntime] = {}
     for usage in read_installation_usage(discover_php(), panel):
-        series = usage.installation.series
-        build = builds.get(series)
-        if not usage.installation.managed or not build:
+        view = usage.installation
+        if usage.registration.state != "registered":
             continue
         form = registration_form(usage)
         fields = form.fields
-        if (form.state != "registered" or not form.instance or not form.record_id or form.differences
-                or fields.active != "y" or fields.server_id != panel.server_id
-                or fields.php_cli_binary != str(build.prefix / "bin/php")
-                or fields.php_fpm_init_script != build.unit.removesuffix(".service")
-                or fields.php_fpm_socket_dir != str(build.socket.parent)
-                or fields.php_fpm_pool_dir != str(build.prefix / "etc/php-fpm.d")
-                or fields.php_jk_section != section_name(series) or not locally_owned(form, series)):
+        if (form.state != "registered" or not form.record_id or form.differences
+                or fields.active != "y" or fields.server_id != panel.server_id):
             continue
-        row = _match(form, settings)
-        if not row or form.record_id in result:
+        if form.record_id in result:
             raise ISPConfigApiError("api_conflict")
-        _verify_fields(form, row, form.record_id)
-        revision = _revision(row)
-        verify_owner(form, snapshot_managed_path(_owner_file(build), max_file_bytes=1024), revision)
-        result[form.record_id] = SiteRuntime(build, form.record_id, form.host, form.instance, revision)
+        if view.managed:
+            build = builds.get(view.series)
+            if (not build or not form.instance or fields.php_cli_binary != str(build.prefix / "bin/php")
+                    or fields.php_fpm_init_script != build.unit.removesuffix(".service")
+                    or fields.php_fpm_socket_dir != str(build.socket.parent)
+                    or fields.php_fpm_pool_dir != str(build.prefix / "etc/php-fpm.d")
+                    or fields.php_jk_section != section_name(view.series) or not locally_owned(form, view.series)):
+                continue
+            row = _match_records(form, records)
+            if not row:
+                raise ISPConfigApiError("api_conflict")
+            _verify_fields(form, row, form.record_id)
+            revision = _revision(row)
+            verify_owner(form, snapshot_managed_path(_owner_file(build), max_file_bytes=1024), revision)
+            runtime = SiteRuntime(build, form.record_id, form.host, form.instance, revision)
+        else:
+            apt = _package(view, fields)
+            if not apt:
+                continue
+            instance = _identity(fields.php_fpm_init_script, fields.php_cli_binary)
+            # /run/php is shared by many distribution versions. Bind the exact ID and service instead.
+            matches = [r for r in records if str(r.get("server_php_id")) == str(form.record_id)
+                       or _unit(str(r.get("php_fpm_init_script"))) == fields.php_fpm_init_script]
+            if not instance or len(matches) != 1:
+                continue
+            row = matches[0]
+            script = str(row.get("php_fpm_init_script"))
+            if script not in (fields.php_fpm_init_script, apt.unit, "/etc/init.d/" + str(fields.php_fpm_init_script)):
+                continue
+            _verify_fields(form, {**row, "php_fpm_init_script": _unit(script)}, form.record_id)
+            runtime = SiteRuntime(apt, form.record_id, form.host, instance, _revision(row))
+        result[form.record_id] = runtime
     return result
 
 
@@ -141,7 +228,7 @@ def supports_site(site: Website) -> bool:
 
 
 def review_site(site: Website) -> tuple[SiteChange, ...]:
-    """Offer only active, locally owned PHP installations. Recheck the same inputs under lock on Apply."""
+    """Offer verified FPM routes with at least one locally owned registration. Recheck the same inputs under lock on Apply."""
     if not supports_site(site):
         raise ISPConfigApiError("api_site_unsupported")
     if not extension_installed():
@@ -153,11 +240,11 @@ def review_site(site: Website) -> tuple[SiteChange, ...]:
     builds = _runtimes(state, settings)
     current = builds.get(site.registration_id)
     if current is None:
-        raise ISPConfigApiError("api_foreign")
+        raise ISPConfigApiError("api_site_source")
     saved = _receipt(site)
     choices: list[SiteChange] = []
     for target in builds.values():
-        if target != current:
+        if target != current and (isinstance(current.build, ManagedPhp) or isinstance(target.build, ManagedPhp)):
             plan = SiteChange(state, current, target, settings)
             if _undo_matches(plan, saved):
                 choices.append(replace(plan, rollback=True))
@@ -165,7 +252,9 @@ def review_site(site: Website) -> tuple[SiteChange, ...]:
                 choices.append(plan)
     if not choices:
         raise ISPConfigApiError("api_site_pending" if not state.done or state.failed else "api_site_no_target")
-    return tuple(choices)
+    return tuple(sorted(choices, key=lambda p: (
+        not p.rollback, isinstance(p.target.build, PackagedFpm), tuple(-int(v) for v in p.target.build.series.split(".")),
+    )))
 
 
 @contextmanager
@@ -204,15 +293,17 @@ def _probe(state: SiteState) -> Iterator[WebProbe]:
                 os.close(fd)
 
 
-def _master(build: ManagedPhp) -> int:
-    return running_master(build, c_service(build.unit))
+def _master(build: ManagedPhp | PackagedFpm) -> int:
+    binary = build.binary if isinstance(build, PackagedFpm) else build.prefix / "sbin/php-fpm"
+    return running_master(binary, c_service(build.unit))
 
 
 def _check(state: SiteState, runtime: SiteRuntime, probe: WebProbe) -> None:
     import pwd
 
     build = runtime.build
-    _wait_socket(build.socket.parent / (state.user + ".sock"))
+    directory = Path("/run/php") if isinstance(build, PackagedFpm) else build.socket.parent
+    _wait_socket(directory / (state.user + ".sock"))
     probe.verify_runtime(build.version, _master(build), None, worker_uid=pwd.getpwnam(state.user).pw_uid)
 
 
@@ -266,7 +357,7 @@ def _marker() -> str:
 
 def apply_site(plan: SiteChange) -> SiteState:
     """Keep a root-only undo record before the write. Never replay a write after a lost response."""
-    with managed_slot_lock(plan.source.build):
+    with managed_slot_lock(plan.managed_slot):
         site = plan.state.site
         if plan not in review_site(site):
             raise ISPConfigApiError("api_conflict")
