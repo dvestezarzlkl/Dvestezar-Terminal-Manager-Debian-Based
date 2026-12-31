@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.26.22-rc.2
+## v2.26.22
 
 - Ověření přechodu funguje i se starším run.sh, který spouští Python bez exec. Kontroluje konkrétní spouštěč, cíl aktualizace a vlastníka obou zámků před převodem i po něm (#3843).
 
