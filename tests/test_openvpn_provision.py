@@ -18,7 +18,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from libs.JBLibs.systemdService import c_service_status
 from libs.app.menus.app_46_openvpn_manager import client_provision as provision
 from libs.app.menus.app_46_openvpn_manager import client_lifecycle as lifecycle
-from libs.app.menus.app_46_openvpn_manager import inventory, issuance_files, revocation
+from libs.app.menus.app_46_openvpn_manager import inventory, issuance_files, profile_mail, renewal, revocation
 from libs.app.menus.app_46_openvpn_manager.management import ManagementError
 
 
@@ -290,6 +290,207 @@ class WebminClientProvisioningTest(unittest.TestCase):
             self.apply_review(self.review(remove=True))
             self.assertEqual(self.crl.read_bytes(), before)
             self.assertFalse(self.client_key.exists())
+
+    def renewal_review(self) -> lifecycle.Review:
+        instance = self.refresh(self.unit_name, self.roots)
+        client = next(c for c in instance.clients.rows if c.common_name == self.cn)
+        return lifecycle.review_client(instance, client, remove=False, roots=self.roots, renewing=True)
+
+    def rotate(self, review: lifecycle.Review) -> provision.IssuanceResult:
+        return renewal.renew_client(review, replace(self.draft, validity_days=730), self.cn,
+                                    roots=self.roots, refresh=self.refresh)
+
+    def test_renew_preserves_ccd_routes_history_metadata_and_unrelated_clients(self) -> None:
+        self.setup_revoke()
+        path = self.ccd / self.cn
+        path.write_bytes(path.read_bytes() + b"# site\niroute 192.0.2.0 255.255.255.0\npush \"route 192.0.2.0 255.255.255.0\"\n")
+        before = (path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns)
+        old_key = self.client_key.read_bytes()
+        defaults = self.issued.profile_path.parent.parent / ".sysapps-client-defaults.json"
+        defaults.write_bytes(defaults.read_bytes().replace(b"vpn.example.test", b"other.example.test"))
+        with patch.object(renewal, "management_session") as session:
+            control = session.return_value.__enter__.return_value
+            control.sessions.return_value = ()
+            result = self.rotate(self.renewal_review())
+            control.disconnect.assert_called_once_with(self.cn)
+            self.assertEqual(result.serial, "100B")
+            self.assertNotEqual(old_key, self.client_key.read_bytes())
+            self.assertEqual(result.client, renewal.existing_profile(self.target(), self.renewal_review().client))
+            self.assertIn(b"remote vpn.example.test", result.inline_profile_path.read_bytes())
+            self.assertIn(b"other.example.test", defaults.read_bytes())
+            self.assertEqual(self.rotate(self.renewal_review()).serial, "100C")
+            self.assertEqual([r.serial_number for r in x509.load_pem_x509_crl(self.crl.read_bytes())], [0x100A, 0x100B])
+            self.assertTrue(self.index.read_bytes().startswith(self.before_index))
+            self.assertEqual(self.serial.read_bytes(), b"100D\n")
+            self.assertEqual(self.crlnumber.read_bytes(), b"0403\n")
+            self.assertEqual(before, (path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns))
+            self.assertTrue((self.authority / "issued/100A.pem").exists())
+            self.assertFalse(issuance_files.pending_path(self.target().ca).exists())
+
+    def test_renew_wrong_cn_conflict_race_and_revoked_are_rejected(self) -> None:
+        self.setup_revoke()
+        review = self.renewal_review()
+        with self.assertRaises(lifecycle.ClientChanged):
+            renewal.renew_client(review, self.draft, self.cn.upper(), roots=self.roots, refresh=self.refresh)
+        (self.ccd / "collision").write_bytes((self.ccd / self.cn).read_bytes())
+        with self.assertRaises(lifecycle.ClientChanged):
+            self.rotate(review)
+        (self.ccd / "collision").unlink()
+        with patch.object(renewal, "management_session") as session:
+            control = session.return_value.__enter__.return_value
+            control.sessions.return_value = ()
+            sign = renewal.issue_staged
+
+            def mutate(*args: object, **kwargs: object) -> provision.IssuedClient:
+                result = sign(*args, **kwargs)
+                with (self.ccd / self.cn).open("ab") as stream:
+                    stream.write(b"# operator change\n")
+                return result
+
+            with patch.object(renewal, "issue_staged", side_effect=mutate), self.assertRaises(lifecycle.ClientChanged):
+                self.rotate(review)
+            control.disconnect.assert_not_called()
+        self.assertEqual(self.serial.read_bytes(), b"100B\n")
+        with patch.object(lifecycle, "management_session") as session:
+            session.return_value.__enter__.return_value.sessions.return_value = ()
+            self.apply_review(self.review())
+        with self.assertRaises(lifecycle.ClientChanged):
+            self.rotate(self.renewal_review())
+
+    def test_renew_failure_before_crl_restores_entire_bundle_then_after_crl_only_finishes(self) -> None:
+        self.setup_revoke()
+        paths = (self.index, self.crl, self.crlnumber, self.serial, self.client_key, self.issued.inline_profile_path)
+        before = [p.read_bytes() for p in paths]
+        original = issuance_files._write
+
+        def fail_crl(change: issuance_files.Change) -> None:
+            if change.before.path == self.crl:
+                raise OSError("test interrupted publication")
+            original(change)
+
+        with patch.object(renewal, "management_session") as session:
+            control = session.return_value.__enter__.return_value
+            control.sessions.return_value = ()
+            with patch.object(issuance_files, "_write", side_effect=fail_crl), self.assertRaises(OSError):
+                self.rotate(self.renewal_review())
+            self.assertTrue(before == [p.read_bytes() for p in paths])
+            self.assertFalse((self.authority / "issued/100B.pem").exists())
+            control.disconnect.assert_not_called()
+            control.disconnect.side_effect = ManagementError
+            with self.assertRaises(issuance_files.PendingIssuanceError):
+                self.rotate(self.renewal_review())
+            self.assertEqual(self.serial.read_bytes(), b"100C\n")
+            pending = issuance_files.load_pending(self.target().ca)
+            self.assertTrue(pending.renewal)
+            with self.assertRaises(issuance_files.PendingIssuanceError):
+                renewal.recover_renewal(self.target(), pending, "wrong", self.roots)
+            control.disconnect.side_effect = None
+            self.assertTrue(renewal.recover_renewal(self.target(), pending, self.cn, self.roots))
+            self.assertEqual([r.serial_number for r in x509.load_pem_x509_crl(self.crl.read_bytes())], [0x100A])
+            self.assertIsNone(issuance_files.load_pending(self.target().ca))
+
+    def test_only_confirmed_current_inline_profile_is_emailed(self) -> None:
+        self.setup_revoke()
+        review = self.review()
+        instance, client = review.target.instance, review.client
+        with patch.object(profile_mail.mail_hlp, "send_mail", return_value=(True, None)) as smtp:
+            for bad in ("", "a@example.test,b@example.test", "a@example.test\nBcc: other@example.test"):
+                with self.assertRaises(lifecycle.ClientChanged):
+                    profile_mail.preview_delivery(instance, client, bad, roots=self.roots)
+            preview = profile_mail.preview_delivery(instance, client, "vpn@example.test", roots=self.roots)
+            self.assertNotIn("PRIVATE KEY", repr(preview))
+            smtp.assert_not_called()
+            self.assertTrue(profile_mail.send_profile(preview, "test", "body", roots=self.roots, refresh=self.refresh))
+            self.assertEqual(smtp.call_args.args, (["vpn@example.test"], "test", "body"))
+            attachment, = smtp.call_args.kwargs["attachments"]
+            self.assertEqual(attachment.filename, self.cn + "-inline.ovpn")
+            self.assertTrue(attachment.read_bytes() == self.issued.inline_profile_path.read_bytes())
+            self.issued.inline_profile_path.write_text("changed")
+            with self.assertRaises(lifecycle.ClientChanged):
+                profile_mail.send_profile(preview, "test", "body", roots=self.roots, refresh=self.refresh)
+            smtp.assert_called_once()
+
+    def test_renew_expired_webmin_without_sysapps_profile(self) -> None:
+        self.setup_revoke()
+        now = datetime.now(timezone.utc)
+        path = self.authority / f"{self.cn}.crt"
+        active = x509.load_pem_x509_certificate(path.read_bytes())
+        key = serialization.load_pem_private_key((self.authority / "ca.key").read_bytes(), password=None)
+        expired = (x509.CertificateBuilder().subject_name(active.subject).issuer_name(active.issuer)
+                   .serial_number(active.serial_number).public_key(active.public_key())
+                   .not_valid_before(now - timedelta(days=366)).not_valid_after(now - timedelta(days=1))
+                   .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+                   .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+                   .sign(key, hashes.SHA256()))
+        for file in (path, self.authority / "issued/100A.pem"):
+            file.write_bytes(expired.public_bytes(serialization.Encoding.PEM))
+        entry = self.index.read_bytes().splitlines()[-1].split(b"\t")
+        entry[:2] = [b"E", expired.not_valid_after_utc.strftime("%y%m%d%H%M%SZ").encode("ascii")]
+        self.index.write_bytes(self.before_index + b"\t".join(entry) + b"\n")
+        bundle = self.issued.profile_path.parent
+        for file in bundle.iterdir():
+            file.unlink()
+        bundle.rmdir()
+        review = self.renewal_review()
+        previous = renewal.existing_profile(review.target, review.client)
+        self.assertEqual(previous.address, self.draft.address)
+        with patch.object(renewal, "management_session") as session:
+            session.return_value.__enter__.return_value.sessions.return_value = ()
+            result = renewal.renew_client(review, previous, self.cn, roots=self.roots, refresh=self.refresh)
+        self.assertEqual(result.serial, "100B")
+        self.assertTrue(result.inline_profile_path.is_file())
+        self.assertEqual([r.serial_number for r in x509.load_pem_x509_crl(self.crl.read_bytes())], [0x100A])
+
+    def test_menu_renew_and_mail_choices_confirmation_and_cancel(self) -> None:
+        from types import SimpleNamespace
+        from libs.app.menus.app_46_openvpn_manager import menu as ui, provision_menu as dialogs
+        self.setup_revoke()
+        review = self.review()
+        instance, client = review.target.instance, review.client
+        report = ui._client_report(client, instance, True)
+        actions = {i.choice: i for i in report.menu if i and i.choice}
+        self.assertTrue({"u", "m", "r", "d"}.issubset(actions))
+        with patch.object(dialogs, "review_client", return_value=self.renewal_review()), \
+                patch.object(dialogs, "get_input", return_value=None), patch.object(dialogs, "renew_client") as apply:
+            actions["u"].onSelect(actions["u"])
+            apply.assert_not_called()
+        for choice, expected, accepted in (("a", "admin@example.test", True), ("m", "vpn@example.test", True),
+                                           ("m", "vpn@example.test", False)):
+            selected = SimpleNamespace(item=SimpleNamespace(choice=choice))
+            with patch.object(dialogs.mail_hlp, "isConfigured", return_value=True), \
+                    patch.object(dialogs.mail_hlp, "get_fallback_admin_mail", return_value="admin@example.test"), \
+                    patch.object(dialogs, "select", return_value=selected), \
+                    patch.object(dialogs, "get_input", return_value="vpn@example.test"), \
+                    patch.object(dialogs, "preview_delivery", side_effect=lambda *a, **k:
+                                 profile_mail.preview_delivery(*a, roots=self.roots, **k)), \
+                    patch.object(dialogs, "confirm", return_value=accepted) as confirm, \
+                    patch.object(dialogs, "send_profile", return_value=True) as send:
+                actions["m"].onSelect(actions["m"])
+                self.assertIn(expected, confirm.call_args.args[0])
+                self.assertIn(self.cn, confirm.call_args.args[0])
+                self.assertNotIn("PRIVATE KEY", confirm.call_args.args[0])
+                if accepted:
+                    self.assertEqual(send.call_args.args[0].recipient, expected)
+                else:
+                    send.assert_not_called()
+
+    def test_mail_preview_cannot_outlive_a_rotation_or_revoke(self) -> None:
+        self.setup_revoke()
+        review = self.review()
+        preview = profile_mail.preview_delivery(review.target.instance, review.client, "a@example.test", roots=self.roots)
+        with patch.object(profile_mail.mail_hlp, "send_mail") as smtp:
+            with patch.object(renewal, "management_session") as session:
+                session.return_value.__enter__.return_value.sessions.return_value = ()
+                self.rotate(self.renewal_review())
+            with self.assertRaises(lifecycle.ClientChanged):
+                profile_mail.send_profile(preview, "test", "body", roots=self.roots, refresh=self.refresh)
+            with patch.object(lifecycle, "management_session") as session:
+                session.return_value.__enter__.return_value.sessions.return_value = ()
+                self.apply_review(self.review())
+            revoked = self.review()
+            with self.assertRaises(lifecycle.ClientChanged):
+                profile_mail.preview_delivery(revoked.target.instance, revoked.client, "a@example.test", roots=self.roots)
+            smtp.assert_not_called()
 
     def test_interruption_after_crl_publish_keeps_ban_and_can_reconcile(self) -> None:
         self.setup_revoke()

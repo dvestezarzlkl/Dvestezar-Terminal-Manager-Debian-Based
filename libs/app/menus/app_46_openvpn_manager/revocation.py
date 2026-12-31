@@ -106,7 +106,7 @@ def _verified_index(
 
 
 def prepare_revocation(
-    target: Target, cn: str, records: tuple[CertificateRecord, ...], passphrase: str,
+    target: Target, cn: str, records: tuple[CertificateRecord, ...], passphrase: str, *, renewing: bool = False,
 ) -> RevocationFiles:
     """Sign in isolation and check the issuer, time, serials and monotonic CRL number."""
     ca, path = target.ca, target.server.crl
@@ -137,6 +137,8 @@ def prepare_revocation(
     revoked = {r.serial_number for r in old}
     pending = [r for r in records if r.state is not CertificateState.REVOKED]
     indexed = {int(r.serial, 16) for r in current if r.state is CertificateState.REVOKED}
+    if renewing and (revoked != indexed or not pending):
+        raise CAError("renewal cannot restore revoked access or reconcile divergent revocations")
     if not revoked <= indexed | selected:
         raise CAError("CRL contains other revocations missing from the CA index")
     if not pending and revoked == indexed and old.next_update_utc and old.last_update_utc <= now < old.next_update_utc:
@@ -153,7 +155,8 @@ def prepare_revocation(
         for record in pending:
             cert = _client_certificate(target, issuer, cn, record)
             (stage / "client.crt").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-            run_staged_ca(ca, stage, passphrase, "-revoke", "client.crt", "-crl_reason", "cessationOfOperation")
+            reason = "superseded" if renewing else "cessationOfOperation"
+            run_staged_ca(ca, stage, passphrase, "-revoke", "client.crt", "-crl_reason", reason)
             touch_runtime_operation()
         run_staged_ca(ca, stage, passphrase, "-gencrl", "-out", "new.crl")
         new_index = (stage / "index.txt").read_bytes()

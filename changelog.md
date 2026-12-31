@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.23-rc.2
+
+- OpenVPN Manager 0.6.0 (#3853) přidává v detailu klienta obnovu certifikátu a klíče se stejným CN, IP a beze změny CCD. Kontroluje CA a CRL, odpojí jen zvoleného klienta a chrání stav při přerušení zápisu.
+- Volba `m` po kontrole a potvrzení odešle jediný profil `.ovpn` přes SMTP SysApps na hlavní adresu správce nebo jednu zadanou adresu. Přehled klientů po obnově zobrazuje aktuální certifikát a detail zachová historii.
+
 ## v2.26.23-rc.1
 
 - Při obnově prostředí zachována oprava inicializace pip z lokálního balíku a kontrola spouštěčů po přechodu ze staršího plánovače (#3843).

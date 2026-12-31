@@ -8,10 +8,10 @@ from libs.JBLibs.input import select, select_item
 from libs.JBLibs.table import TableField, render_table_rows
 from libs.JBLibs.term import en_color, get_terminal_size, text_color
 
-from .client_inventory import CertificateState, Client
-from .client_provision import client_metadata
+from .client_inventory import CertificateState, Client, current_record
+from .client_provision import IssuanceResult, client_metadata
 from .client_lifecycle import Result
-from .provision_menu import add_client_dialog, client_action_dialog, configuration_fields
+from .provision_menu import add_client_dialog, client_action_dialog, configuration_fields, mail_dialog, renew_dialog
 from .inventory import (
     CAHealth, Instance, Inventory, Issue, Role, check_ca, inspect_inventory, inspect_named_instance,
 )
@@ -154,6 +154,8 @@ def _certificate_label(records: object) -> str:
         return TXT_VPN_UNKNOWN
     if not records:
         return TXT_VPN_NO_CERTIFICATE
+    if (active := current_record(records)) is not None:
+        return f"{_CERT_STATES[active.state]} {active.serial}"
     if len(records) != 1:
         return TXT_VPN_CERT_COUNT.format(count=len(records))
     return f"{_CERT_STATES[records[0].state]} {records[0].serial}"
@@ -173,8 +175,11 @@ def _ccd_label(client: Client, verified: bool) -> str:
 
 
 def _client_cert_color(value: object, text: str) -> str:
-    if isinstance(value, tuple) and len(value) == 1:
-        return _cert_color(value[0].state, text)
+    if isinstance(value, tuple):
+        if (active := current_record(value)) is not None:
+            return _cert_color(active.state, text)
+        if value and all(record.state is CertificateState.REVOKED for record in value):
+            return _cert_color(CertificateState.REVOKED, text)
     # No single status applies to several historical certificates of one CN.
     return text_color(text, en_color.BRIGHT_CYAN if value else en_color.BRIGHT_YELLOW)
 
@@ -263,13 +268,25 @@ def _client_report(client: Client, instance: Instance, ccd_verified: bool) -> _R
         report.menu[0] = c_menu_item(text_color(TXT_VPN_GUARDED, en_color.BRIGHT_YELLOW))
 
         def action(item: c_menu_item) -> onSelReturn:
-            outcome = client_action_dialog(instance, client, remove=item.choice == "d")
-            if isinstance(outcome.data, Result):
+            if item.choice == "m":
+                return mail_dialog(instance, client)
+            if item.choice == "u":
+                outcome = renew_dialog(instance, client)
+            elif item.choice in {"r", "d"}:
+                outcome = client_action_dialog(instance, client, remove=item.choice == "d")
+            else:
+                return onSelReturn()
+            if isinstance(outcome.data, (Result, IssuanceResult)):
                 outcome.endMenu = True
             return outcome
 
+        report.menu.append(None)
+        current = current_record(client.certificates)
+        if current and client.ccd and client.ccd.fixed_ip:
+            report.menu.append(c_menu_item(text_color(TXT_VPN_RENEW, en_color.BRIGHT_CYAN), "u", action))
+            if current.state is CertificateState.VALID:
+                report.menu.append(c_menu_item(text_color(TXT_VPN_MAIL, en_color.BRIGHT_CYAN), "m", action))
         report.menu.extend((
-            None,
             c_menu_item(text_color(TXT_VPN_REVOKE, en_color.BRIGHT_YELLOW), "r", action),
             c_menu_item(text_color(TXT_VPN_REMOVE, en_color.BRIGHT_RED), "d", action),
         ))
@@ -322,7 +339,7 @@ class _InstanceReport(_Report):
             overview = instance.clients
             report = _client_report(result.item.data, instance, overview is not None and overview.ccd_verified)
             report.run()
-            if isinstance(report.lastReturn, onSelReturn) and isinstance(report.lastReturn.data, Result):
+            if isinstance(report.lastReturn, onSelReturn) and isinstance(report.lastReturn.data, (Result, IssuanceResult)):
                 return onSelReturn(ok=report.lastReturn.ok)
             instance = inspect_named_instance(self.unit)
 
@@ -412,7 +429,7 @@ def _diagnostics_report(inventory: Inventory) -> _Report:
 class menu(c_menu):
     """OpenVPN inventory and explicitly confirmed client operations."""
 
-    _VERSION_: str = "0.5.0"
+    _VERSION_: str = "0.6.0"
     inventory: Inventory
 
     def onEnterMenu(self) -> None:

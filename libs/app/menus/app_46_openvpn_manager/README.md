@@ -31,7 +31,7 @@ Po potvrzení se použije ověřený stávající soubor Webmin CA, index a vlas
 serial. Podpis a ověření certifikátu proběhnou v chráněném stagingu.
 Vydání zachová původní Webmin soubory a přidá klientský certifikát, klíč,
 profil a pevnou CCD adresu. K dispozici je profil s oddělenými PEM soubory
-a jednosouborový profil. ZIP je vypnutý a klíče a profily jsou lokální.
+a jednosouborový profil. ZIP je vypnutý. Žádná akce certifikační autority sama neodesílá e-mail.
 Potvrzená adresa serveru se uloží jako výchozí pro tuto instanci.
 
 SysApps zajišťuje zámek pro vlastní zápisy a kontrolu změn CA během
@@ -40,6 +40,46 @@ Nedokončený zápis má chráněný záznam pro vrácení. Ruční obnova vyža
 opsání přesného CN. Přidání je ověřitelné novým připojením k běžící
 instanci. Zelená zvýrazňuje první volnou IP a výchozí platnost jeden rok.
 Před vystavením zkontrolujte také pobočku, popis a cílovou adresu serveru.
+
+### Obnova certifikátu se stejnou adresou
+
+V **OpenVPN Manager → server → l Klienti → číslo klienta → u Obnovit certifikát (Renew)**
+ověřte adresu VPN serveru, předchozí sériové číslo a pevnou IP. Potvrďte
+adresu Enterem nebo ji změňte jen pro tento profil. Vyberte 1, 2 nebo 10 let
+podle zbývající platnosti CA. Předchozí délka se nabídne první, pokud je
+stále možná. U původních klientů Webminu bez uložené volby je výchozí rok.
+Opsáním celého CN včetně velikosti písmen schválíte výměnu.
+
+- Renew vyžaduje aktivní CCD s jednoznačnou pevnou IPv4 a jediný neodvolaný
+  certifikát. Může být i prošlý. Po odebrání nebo odvolání přístup sám nevrátí.
+  Platí stejné požadavky na CA, lokální management a CRL jako při odvolání.
+- Zůstane CN, název, pobočka, popis, IP a celý soubor CCD včetně komentářů,
+  tras a voleb push. Obnova neuvolňuje adresu a nepřepisuje výchozí adresu serveru.
+- Vznikne nový klíč a certifikát s novým sériovým číslem. Historii ukazuje
+  detail. V přehledu zůstane vidět současný certifikát. Po ověření zápisu
+  se zveřejní CRL a odpojí se jen obnovený klient. Služba se nerestartuje.
+  **Původní profil už nepřipojíte.** Do klienta importujte nový soubor
+  `/etc/openvpn/clients/<instance>/<CN>/<CN>-inline.ovpn`.
+- Při selhání před zveřejněním CRL vrátí SysApps vlastní změny. Jestliže
+  zůstane nedokončená operace, otevřete u stejného serveru **n Přidat klienta**
+  a ověřte CN. Před zveřejněním CRL se obnoví původní soubory. Po zveřejnění
+  se ověří nový stav a dokončí odpojení. Staré odvolání zůstává v platnosti.
+  Při vnější změně souborů správce automatické přepsání odmítne.
+
+### Odeslání jednoho profilu
+
+V detailu klienta zvolte **m Odeslat profil klienta e-mailem (.ovpn)**.
+Po nastavení SMTP v SysApps vyberte **a** pro hlavní adresu správce
+(`MAIL_FALLBACK_ADMIN`), pokud je nastavená, nebo **m** pro jednu adresu
+jen pro tuto zprávu. Ruční zadání nemění nastavení. Zkontrolujte CN,
+sériové číslo, adresu serveru, název souboru a příjemce. Až po potvrzení
+se odešle jediná příloha bez ZIPu a bez kopií dalším adresátům.
+
+**Soubor obsahuje nešifrovaný soukromý klíč klienta.** Odesílejte jej jen
+ověřenému příjemci. SysApps před odesláním znovu kontroluje certifikát, CA,
+CRL, shodu klientského klíče a přesný obsah profilu. Změněný profil,
+neplatný certifikát nebo nedokončený zápis odeslání zastaví. Hláška o přijetí
+zprávy potvrzuje převzetí serverem SMTP. Doručení do schránky ověřte zvlášť.
 
 ### Odvolání certifikátů a odebrání klienta
 
@@ -76,7 +116,7 @@ Nepoužívejte současně zápis do téže CA z Webminu.
 
 ### Navazující návrh záloh a inventury
 
-Tato část popisuje návrh pro #3853. RC.6 ještě nenabízí obnovu ani zápis
+Tato část popisuje návrh pro #3853. Zatím chybí obnova zálohy i zápis
 inventury OpenVPN do Hubu.
 
 - Společná správa archivů 7z pro Node-RED a OpenVPN má využít JBLibs

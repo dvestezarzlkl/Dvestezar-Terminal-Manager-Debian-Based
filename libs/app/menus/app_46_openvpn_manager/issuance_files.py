@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
-from typing import Iterator
+from typing import Callable, Iterator
 
 from libs.JBLibs.managed_fs import (
     ManagedFsError, ManagedPathSnapshot, ensure_managed_file, restore_managed_path, snapshot_managed_path,
@@ -27,7 +27,7 @@ class PendingIssuanceError(RuntimeError):
 
 @dataclass(frozen=True)
 class SnapshotChange:
-    before: ManagedPathSnapshot
+    before: ManagedPathSnapshot = field(repr=False)
     kind: str
     mode: int
     digest: str
@@ -35,7 +35,7 @@ class SnapshotChange:
 
 @dataclass(frozen=True)
 class Change:
-    before: ManagedPathSnapshot
+    before: ManagedPathSnapshot = field(repr=False)
     mode: int
     data: bytes | None = field(repr=False)
 
@@ -52,6 +52,7 @@ class PendingIssuance:
     common_name: str
     serial_filename: str
     changes: tuple[SnapshotChange, ...]
+    renewal: bool = False
 
 
 def pending_path(ca: WebminCA) -> Path:
@@ -97,7 +98,7 @@ def _serialize(pending: PendingIssuance) -> bytes:
         }
 
     return json.dumps({
-        "version": 1, "unit": pending.unit, "common_name": pending.common_name,
+        "version": 2 if pending.renewal else 1, "unit": pending.unit, "common_name": pending.common_name,
         "serial_filename": pending.serial_filename, "changes": [row(change) for change in pending.changes],
     }, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
@@ -112,7 +113,7 @@ def load_pending(ca: WebminCA) -> PendingIssuance | None:
     try:
         value = json.loads(record.data)
         rows = value["changes"]
-        if (value["version"] != 1 or not re.fullmatch(r"openvpn(?:[-@][a-zA-Z0-9_.@-]*)?\.service", value["unit"])
+        if (value["version"] not in (1, 2) or not re.fullmatch(r"openvpn(?:[-@][a-zA-Z0-9_.@-]*)?\.service", value["unit"])
                 or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", value["common_name"])
                 or not re.fullmatch(r"[a-fA-F0-9]{1,40}\.pem", value["serial_filename"])
                 or not isinstance(rows, list) or not 1 <= len(rows) <= 24):
@@ -142,7 +143,8 @@ def load_pending(ca: WebminCA) -> PendingIssuance | None:
             )
             changes.append(SnapshotChange(snapshot, kind, mode, row["digest"]))
             seen.add(path)
-        return PendingIssuance(value["unit"], value["common_name"], value["serial_filename"], tuple(changes))
+        return PendingIssuance(value["unit"], value["common_name"], value["serial_filename"],
+                               tuple(changes), value["version"] == 2)
     except (KeyError, TypeError, ValueError) as error:
         raise PendingIssuanceError("unverified CA recovery record") from error
 
@@ -202,7 +204,27 @@ def _write(change: Change) -> None:
         ensure_managed_file(path, change.data, mode=change.mode)
 
 
+def _published(pending: PendingIssuance) -> bool:
+    """Version 2 publishes its signed CRL last. Never undo that access decision."""
+    if not pending.renewal:
+        return False
+    seal = pending.changes[-1]
+    actual = snapshot_output(seal.before.path)
+    if actual == seal.before:
+        return False
+    if not _written(seal, actual):
+        raise PendingIssuanceError("CRL changed externally during renewal")
+    return True
+
+
+def _verify_outputs(pending: PendingIssuance) -> None:
+    if any(not _written(change, snapshot_output(change.before.path)) for change in pending.changes):
+        raise PendingIssuanceError("CA issuance output did not verify")
+
+
 def _rollback(ca: WebminCA, pending: PendingIssuance) -> None:
+    if _published(pending):
+        raise PendingIssuanceError("renewal published, finish verification and disconnect")
     needing_restore = []
     for change in reversed(pending.changes):
         current = snapshot_output(change.before.path)
@@ -222,22 +244,38 @@ def _rollback(ca: WebminCA, pending: PendingIssuance) -> None:
 
 def commit_issuance(
     ca: WebminCA, unit: str, cn: str, serial_filename: str, changes: tuple[Change, ...],
+    *, crl: Change | None = None, before_publish: Callable[[], None] | None = None,
+    finish: Callable[[], None] | None = None,
 ) -> None:
-    """Persist recovery before writing and reverse partial failures without overwriting newer files."""
+    """Journal reversible files first. A renewal's last, irreversible write is the CRL."""
+    if crl is not None:
+        if (not before_publish or not finish or crl.before.kind != "file"
+                or not crl.data or crl.data == crl.before.data):
+            raise PendingIssuanceError("invalid renewal commit")
+        changes = (*changes, crl)
+    if len({c.before.path for c in changes}) != len(changes):
+        raise PendingIssuanceError("overlapping issuance targets")
     if load_pending(ca) is not None:
         raise PendingIssuanceError("a previous issuance needs recovery")
     if any(snapshot_output(change.before.path) != change.before for change in changes):
         raise PendingIssuanceError("a planned file changed before issuance")
-    pending = PendingIssuance(unit, cn, serial_filename, tuple(change.recovery() for change in changes))
+    pending = PendingIssuance(unit, cn, serial_filename, tuple(change.recovery() for change in changes),
+                              renewal=crl is not None)
     marker = pending_path(ca)
     ensure_managed_file(marker, _serialize(pending), mode=0o600)
     if load_pending(ca) != pending:
         raise PendingIssuanceError("CA recovery record did not verify")
     try:
         for change in changes:
+            if change is crl and before_publish is not None:
+                for prior in pending.changes[:-1]:
+                    if not _written(prior, snapshot_output(prior.before.path)):
+                        raise PendingIssuanceError("renewal file changed before publication")
+                before_publish()
             _write(change)
-        if any(not _written(change, snapshot_output(change.before.path)) for change in pending.changes):
-            raise PendingIssuanceError("CA issuance output did not verify")
+        _verify_outputs(pending)
+        if finish is not None:
+            finish()
         restore_managed_path(ManagedPathSnapshot(path=marker, kind="missing"))
     except BaseException:
         _rollback(ca, pending)
@@ -246,7 +284,8 @@ def commit_issuance(
 
 def recover_issuance(
     ca: WebminCA, expected: PendingIssuance, typed_cn: str, allowed_paths: set[Path],
-) -> None:
+    *, finish: Callable[[], None] | None = None,
+) -> bool:
     """An explicit local rollback must match the exact CN and approved paths."""
     if typed_cn != expected.common_name:
         raise PendingIssuanceError("exact client common name was not confirmed")
@@ -255,4 +294,12 @@ def recover_issuance(
     with issuance_lock(ca):
         if load_pending(ca) != expected:
             raise PendingIssuanceError("CA recovery record changed")
+        if _published(expected):
+            if finish is None:
+                raise PendingIssuanceError("missing renewal verification")
+            _verify_outputs(expected)
+            finish()
+            restore_managed_path(ManagedPathSnapshot(path=pending_path(ca), kind="missing"))
+            return True
         _rollback(ca, expected)
+        return False

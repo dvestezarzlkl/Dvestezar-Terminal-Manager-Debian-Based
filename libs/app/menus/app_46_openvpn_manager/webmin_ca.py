@@ -21,7 +21,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID, ObjectIdentifier
 
 from libs.JBLibs.managed_fs import ManagedFsError, ManagedPathSnapshot, snapshot_managed_path
 
-from .client_inventory import certificate_records
+from .client_inventory import CertificateState, certificate_records
 from .inventory import Instance, Roots, _public_certificate, _under_roots
 
 
@@ -261,6 +261,7 @@ def run_staged_ca(ca: WebminCA, stage: Path, passphrase: str, *arguments: str) -
 def issue_staged(
     ca: WebminCA, stage: Path, cn: str, validity_days: int,
     index: ManagedPathSnapshot, serial: ManagedPathSnapshot, passphrase: str = "",
+    *, replacing_serial: str | None = None,
 ) -> IssuedClient:
     """Sign using the existing CA key. OpenSSL writes only in the private staging directory."""
     if index.path != ca.index or serial.path != ca.serial_file or not re.fullmatch(rb"[0-9a-fA-F]{1,40}", serial.data.strip()):
@@ -283,8 +284,13 @@ def issue_staged(
         raise CAError("configured certificate is not a verified CA") from error
 
     old_records = certificate_records(index.data.decode("utf-8"), now)
-    if any(record.common_name is not None and record.common_name.casefold() == cn.casefold() for record in old_records):
-        raise CAError("client common name already has a certificate history")
+    history = [r for r in old_records if r.common_name and r.common_name.casefold() == cn.casefold()]
+    if replacing_serial is None:
+        if history:
+            raise CAError("client common name already has a certificate history")
+    elif (not any(r.serial == replacing_serial for r in history)
+          or any(r.common_name != cn or r.state is not CertificateState.REVOKED for r in history)):
+        raise CAError("renewal requires an exact, staged revocation")
     if any(int(record.serial, 16) == expected for record in old_records):
         raise CAError("CA serial already exists")
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -326,7 +332,7 @@ def issue_staged(
     staged_index = (stage / "index.txt").read_bytes()
     next_serial = (stage / "serial").read_bytes()
     new_rows = certificate_records(staged_index.decode("utf-8"), now)
-    if (new_rows[:-1] != old_records or len(new_rows) != len(old_records) + 1
+    if (not staged_index.startswith(index.data) or new_rows[:-1] != old_records or len(new_rows) != len(old_records) + 1
             or new_rows[-1].common_name != cn or int(new_rows[-1].serial, 16) != expected
             or int(next_serial.strip(), 16) != expected + 1):
         raise CAError("OpenSSL CA index or next serial does not match the approved operation")

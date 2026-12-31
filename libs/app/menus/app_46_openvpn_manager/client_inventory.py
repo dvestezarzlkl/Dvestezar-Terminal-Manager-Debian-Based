@@ -31,6 +31,12 @@ class CertificateRecord:
     state: CertificateState
 
 
+def current_record(records: tuple[CertificateRecord, ...] | None) -> CertificateRecord | None:
+    """A previous revoked serial must not hide the single remaining certificate."""
+    candidates = [r for r in records or () if r.state is not CertificateState.REVOKED]
+    return candidates[0] if len(candidates) == 1 else None
+
+
 @dataclass(frozen=True)
 class CCDProfile:
     path: Path

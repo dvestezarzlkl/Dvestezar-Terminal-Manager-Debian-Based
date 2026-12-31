@@ -232,11 +232,17 @@ def validity_options(target: Target) -> tuple[int, ...]:
     return tuple(days for days in (365, 730, 3650) if timedelta(days=days, minutes=1) <= remaining)
 
 
-def _validate_draft(target: Target, draft: ClientDraft, roots: Roots) -> None:
+def validate_profile(target: Target, draft: ClientDraft) -> None:
     fields = ((draft.name, 64), (draft.branch, 120), (draft.description, 160))
     if (not draft.name.strip() or any(len(value) > limit or (value and not value.isprintable()) for value, limit in fields)
             or not valid_cn(draft.common_name) or not valid_host(draft.server_host)
-            or draft.validity_days not in validity_options(target) or not isinstance(draft.address, IPv4Address)):
+            or not isinstance(draft.address, IPv4Address)):
+        raise ProvisionError("invalid client profile")
+
+
+def _validate_draft(target: Target, draft: ClientDraft, roots: Roots) -> None:
+    validate_profile(target, draft)
+    if draft.validity_days not in validity_options(target):
         raise ProvisionError("invalid name, common name, endpoint, metadata or validity")
     if not available_addresses(target, roots).accepts(draft.address):
         raise ProvisionError("the fixed address is outside the available range or already used")
@@ -260,7 +266,8 @@ def _tls_material(target: Target) -> tuple[str | None, bytes | None]:
 
 
 def _profile_contents(
-    target: Target, draft: ClientDraft, issued: IssuedClient, tls_name: str | None, tls_data: bytes | None,
+    target: Target, draft: ClientDraft, issuer: bytes, certificate: bytes, private_key: bytes,
+    tls_name: str | None, tls_data: bytes | None,
 ) -> tuple[bytes, bytes]:
     cn, settings = draft.common_name, target.server
     lines = ["client", "dev tun", f"proto {_PROTOCOLS[settings.protocol]}",
@@ -280,7 +287,7 @@ def _profile_contents(
     prefix = ("\n".join(lines) + "\n").encode("ascii")
     standalone = prefix + f"ca ca.crt\ncert {cn}.crt\nkey {cn}.key\n".encode("ascii")
     inline = prefix
-    for label, material in (("ca", issued.issuer), ("cert", issued.certificate), ("key", issued.private_key)):
+    for label, material in (("ca", issuer), ("cert", certificate), ("key", private_key)):
         inline += f"<{label}>\n".encode("ascii") + material + f"</{label}>\n".encode("ascii")
     if tls_name is not None and tls_data is not None and settings.tls_type is not None:
         direction = settings.tls_direction
@@ -312,6 +319,7 @@ def _allowed_paths(target: Target, cn: str, serial: str) -> set[Path]:
 def _plan_files(
     target: Target, draft: ClientDraft, issued: IssuedClient,
     index: ManagedPathSnapshot, serial: ManagedPathSnapshot, tls_name: str | None, tls_data: bytes | None,
+    *, replacing: tuple[ManagedPathSnapshot, ...] | None = None,
 ) -> tuple[Change, ...]:
     cn = draft.common_name
     bundle = target.clients / cn
@@ -319,11 +327,12 @@ def _plan_files(
 
     def create(path: Path, data: bytes | None, mode: int = 0o600) -> None:
         snapshot = snapshot_output(path)
-        if snapshot.kind != "missing":
+        if snapshot.kind != "missing" and (replacing is None or snapshot not in replacing):
             raise ProvisionError("a client, certificate, serial copy or CCD path already exists")
         output.append(Change(snapshot, mode, data))
 
-    standalone, inline = _profile_contents(target, draft, issued, tls_name, tls_data)
+    standalone, inline = _profile_contents(target, draft, issued.issuer, issued.certificate,
+                                           issued.private_key, tls_name, tls_data)
     # The Webmin key files and CA index are published under the same rollback record.
     authority = target.ca.index.parent
     create(target.ca.issued_dir / issued.serial_filename, issued.certificate)
@@ -340,7 +349,10 @@ def _plan_files(
             output.append(Change(snapshot, 0o700, None))
         else:
             trusted_directory(path)
-    create(bundle, None, 0o700)
+    if replacing is not None and snapshot_output(bundle).kind != "missing":
+        trusted_directory(bundle)
+    else:
+        create(bundle, None, 0o700)
     metadata = _json({
         "version": 1, "name": draft.name, "common_name": cn, "branch": draft.branch,
         "description": draft.description, "fixed_ip": str(draft.address), "serial": issued.serial,
@@ -351,6 +363,9 @@ def _plan_files(
         create(bundle / name, data)
     if tls_name and tls_data:
         create(bundle / tls_name, tls_data)
+    if replacing is not None:
+        # A renewal never schedules the CCD or instance defaults for writing.
+        return tuple(output)
     defaults = target.clients / _DEFAULTS
     previous = snapshot_output(defaults)
     output.append(Change(previous, 0o600, _json({"version": 1, "server_host": draft.server_host, "zip": False})))
@@ -401,6 +416,8 @@ def recover_client(target: Target, pending: PendingIssuance, typed_cn: str) -> N
     """Restore only the recorded files for this instance after exactly matching CN."""
     if pending.unit != target.instance.unit:
         raise ProvisionError("recover this issuance from its original VPN instance")
+    if pending.renewal:
+        raise ProvisionError("use the dedicated renewal recovery")
     replaceable = {target.ca.index, target.ca.serial_file, target.clients / _DEFAULTS}
     if any(change.before.kind != "missing" and change.before.path not in replaceable for change in pending.changes):
         raise ProvisionError("recovery attempts to overwrite existing client material")

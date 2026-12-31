@@ -47,6 +47,7 @@ class Review:
     ccd: ManagedPathSnapshot | None = field(repr=False)
     config_sha: str
     ca_sha: str
+    renewing: bool = False
 
 
 @dataclass(frozen=True)
@@ -55,8 +56,8 @@ class Result:
     removed: bool
 
 
-def _removal_files(target: Target, cn: str) -> tuple[ManagedPathSnapshot, ...]:
-    """Only exact Webmin client filenames. Never recursively delete an unknown bundle."""
+def _client_files(target: Target, cn: str) -> tuple[ManagedPathSnapshot, ...]:
+    """Snapshot exact Webmin client filenames. Never replace or delete an unknown bundle."""
     protected = {
         target.ca.private_key, target.ca.certificate, target.ca.serial_file, target.ca.index,
         target.ca.profile, target.ca.crl_number, target.server.crl, target.server.tls_key,
@@ -91,10 +92,12 @@ def _removal_files(target: Target, cn: str) -> tuple[ManagedPathSnapshot, ...]:
     return tuple(files)
 
 
-def review_client(instance: Instance, client: Client, *, remove: bool, roots: Roots = Roots()) -> Review:
+def review_client(
+    instance: Instance, client: Client, *, remove: bool, roots: Roots = Roots(), renewing: bool = False,
+) -> Review:
     """Prepare a preview without altering the CA, management interface or credentials."""
     cn = client.common_name
-    if not valid_cn(cn) or not client.certificates or cn.casefold() in {"ca", "default"}:
+    if (renewing and remove) or not valid_cn(cn) or not client.certificates or cn.casefold() in {"ca", "default"}:
         raise ClientChanged
     target = load_target(instance, roots, require_fresh_status=False)
     server = target.server
@@ -120,9 +123,9 @@ def review_client(instance: Instance, client: Client, *, remove: bool, roots: Ro
         if client.ccd.path != expected:
             raise RemovalConflict
         ccd = read_ca_file(expected, 32768)
-    files = _removal_files(target, cn) if remove else ()
+    files = _client_files(target, cn) if remove or renewing else ()
     return Review(target, client, remove, files, ccd, read_ca_file(instance.config).sha256,
-                  read_ca_file(target.ca.certificate).sha256)
+                  read_ca_file(target.ca.certificate).sha256, renewing)
 
 
 def _current(
@@ -135,7 +138,7 @@ def _current(
     client = next((c for c in instance.clients.rows if c.common_name == cn), None)
     if client is None or client.certificates != review.client.certificates or client.ccd != review.client.ccd:
         raise ClientChanged
-    fresh = review_client(instance, client, remove=review.remove, roots=roots)
+    fresh = review_client(instance, client, remove=review.remove, roots=roots, renewing=review.renewing)
     if (fresh.target.ca != expected.ca or fresh.target.ccd != expected.ccd
             or fresh.target.server != expected.server or fresh.target.clients != expected.clients
             or fresh.files != review.files or fresh.ccd != review.ccd
@@ -148,7 +151,7 @@ def _remove(review: Review) -> None:
     target, client = review.target, review.client
     cn = client.common_name
     directory = target.clients / cn
-    if _removal_files(target, cn) != review.files:
+    if _client_files(target, cn) != review.files:
         raise RemovalConflict
     for snapshot in review.files:
         if snapshot_output(snapshot.path) != snapshot:
@@ -168,7 +171,7 @@ def _remove(review: Review) -> None:
         os.rename(client.ccd.path, archive / cn)
         if read_ca_file(archive / cn, 32768).sha256 != review.ccd.sha256:
             raise RemovalConflict
-    if _removal_files(target, cn) or snapshot_output(target.ccd / cn).kind != "missing":
+    if _client_files(target, cn) or snapshot_output(target.ccd / cn).kind != "missing":
         raise RemovalConflict
 
 
@@ -178,7 +181,7 @@ def revoke_client(
 ) -> Result:
     """Validate twice under the CA writer lock and keep a committed CRL on disconnect failure."""
     cn = review.client.common_name
-    if not valid_cn(cn) or cn != typed_cn:
+    if review.renewing or not valid_cn(cn) or cn != typed_cn:
         raise ClientChanged
     ca = review.target.ca
     with issuance_lock(ca):
