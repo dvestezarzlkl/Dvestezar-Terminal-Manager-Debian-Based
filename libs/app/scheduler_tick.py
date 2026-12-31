@@ -131,7 +131,7 @@ def verify_installed(root: Path, sha: str, version: str, *, require_hub: bool = 
         # this process. Persist before it clears its interrupted-install marker.
         pending = load_pending()
         if pending is not None and pending.target_sha == sha and pending.version == version:
-            if version in ("2.26.22-rc.1", "2.26.22"):
+            if version in ("2.26.22-rc.2", "2.26.22"):
                 # The old installer calls the online finalizer while holding
                 # both locks. Staging and the fresh offline check are read-only.
                 if not require_hub:

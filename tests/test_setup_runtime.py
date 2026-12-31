@@ -167,7 +167,37 @@ class PhysicalRuntimeTests(unittest.TestCase):
     def test_foreign_lock_refused(self) -> None:
         with patch.object(setup, "try_acquire_interactive_lock", return_value=(None, None)):
             with self.assertRaises(runtime.ScheduledRuntimeError):
-                setup.setup_locks()
+                setup.setup_locks(self.root, setup.PendingInstall(setup._DIRECT, "b" * 40, "2.26.22", 1))
+
+    def test_only_exact_legacy_wrapper_can_link_verifier_to_lock_owner(self) -> None:
+        pending = setup.PendingInstall(setup._DIRECT, "b" * 40, "2.26.22", 1)
+        owner = SimpleNamespace(metadata_valid=True, identity=SimpleNamespace(pid=41, uid=0))
+        expected = f"/bin/bash {self.root}/run.sh --scheduler-verify {pending.target_sha} {pending.version}"
+        proc = SimpleNamespace(uid=0, ppid=41, command=expected, start_ticks=99)
+        with (patch.object(setup, "try_acquire_interactive_lock", return_value=(None, owner)),
+              patch.object(setup, "_scheduled_owner", return_value=True),
+              patch.object(setup, "owner_still_matches", return_value=True) as matches,
+              patch.object(setup, "_lock_path", return_value=self.root),
+              patch.object(setup, "_flock_owner_pid", return_value=41) as hub,
+              patch.object(os, "getppid", return_value=42) as parent,
+              patch.object(setup, "inspect_process", return_value=proc),
+              patch.object(os.path, "samefile", return_value=True) as bash,
+              patch.object(Path, "lstat", return_value=SimpleNamespace(st_mode=0o100755, st_uid=0)) as meta):
+            check = setup.setup_locks(self.root, pending)
+            check()
+            for attr, value in (("ppid", 40), ("start_ticks", 100), ("uid", 1),
+                                ("command", expected + " --offline"), ("command", expected.replace("22", "23"))):
+                with self.subTest(attr=attr, value=value), patch.object(proc, attr, value):
+                    with self.assertRaises(runtime.ScheduledRuntimeError):
+                        check()
+            for mock, value in ((hub, 42), (matches, False), (bash, False),
+                                (meta, SimpleNamespace(st_mode=0o100777, st_uid=0))):
+                with patch.object(mock, "return_value", value), self.assertRaises(runtime.ScheduledRuntimeError):
+                    check()
+            parent.return_value = 41
+            setup.setup_locks(self.root, pending)()
+            with self.assertRaises(runtime.ScheduledRuntimeError):
+                check()
 
     def test_stage_refuses_foreign_sha_and_extra_data(self) -> None:
         self.existing(True)

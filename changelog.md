@@ -1,6 +1,8 @@
 # Changelog
 
-## v2.26.22-rc.1
+## v2.26.22-rc.2
+
+- Ověření přechodu funguje i se starším run.sh, který spouští Python bez exec. Kontroluje konkrétní spouštěč, cíl aktualizace a vlastníka obou zámků před převodem i po něm (#3843).
 
 - Přechod z 2.26.20 a 2.26.21 zachovává instalační soubory a závislosti 2.26.20. U nově připravené transakce 2.26.21 vrátí původní fyzický adresář venv310 do kořene. Starší odkaz převede na fyzické prostředí. Ověření proběhne před potvrzením instalace (#3843).
 - Další automatické aktualizace připravují prostředí mimo .git. Zrušeny pomocné odkazy log a etc_jb_sys_apps, UART používá cfg.LOG_DIR. Obnoveno přímé spuštění Screen a instalační volba pro dpkg-repack.

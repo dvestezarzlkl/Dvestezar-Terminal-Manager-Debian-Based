@@ -4,10 +4,13 @@ from __future__ import annotations
 from collections.abc import Callable
 import os
 from pathlib import Path
+import stat
 
 from libs.app.hub.release_compatibility import _git
 from libs.app.hub.sync_lock import _lock_path
-from libs.app.runtime_lock import _flock_owner_pid, _scheduled_owner, owner_still_matches, try_acquire_interactive_lock
+from libs.app.runtime_lock import (
+    _flock_owner_pid, _scheduled_owner, inspect_process, owner_still_matches, try_acquire_interactive_lock,
+)
 from libs.app.scheduler_state import PendingInstall, load_pending
 from libs.app.scheduled_release import _requirements
 from libs.app.scheduled_runtime import (
@@ -20,23 +23,40 @@ _DIRECT = "ecb4706f91eccb59d422f2d3166af71b270961ae"
 _STAGED = frozenset({"37e3fd3a23cf86101a4e928e83775a42e25ae000", "8bb2989a080ad001508ec7e9e0704a1e5e666237"})
 
 
-def setup_locks() -> Callable[[], None]:
+def _verifier_parent(root: Path, pending: PendingInstall, scheduler: int) -> tuple[int, int]:
+    """Old run.sh waits in Bash instead of exec'ing Python. Accept only that one hop."""
+    parent = os.getppid()
+    if parent == scheduler and scheduler > 1:
+        return parent, 0
+    process = inspect_process(parent)
+    wrapper = root / "run.sh"
+    expected = f"/bin/bash {wrapper} --scheduler-verify {pending.target_sha} {pending.version}"
+    if (scheduler <= 1 or process is None or process.uid != 0 or process.ppid != scheduler
+            or process.command != expected or not os.path.samefile(f"/proc/{parent}/exe", "/bin/bash")):
+        raise ScheduledRuntimeError("Unverified scheduler launcher.")
+    meta = wrapper.lstat()
+    if not stat.S_ISREG(meta.st_mode) or meta.st_uid != 0 or meta.st_mode & 0o022:
+        raise ScheduledRuntimeError("Unsafe scheduler launcher.")
+    return parent, process.start_ticks
+
+
+def setup_locks(root: Path, pending: PendingInstall) -> Callable[[], None]:
     """The calling scheduler must remain the owner of both locks."""
     lock, owner = try_acquire_interactive_lock()
     if lock is not None:
         lock.close()
         raise ScheduledRuntimeError("No parent scheduler.")
-    parent = os.getppid()
-    if (owner is None or not owner.metadata_valid or parent <= 1 or owner.identity.pid != parent
-            or not _scheduled_owner(owner) or not owner_still_matches(owner)
-            or _flock_owner_pid(_lock_path().lstat()) != parent):
+    if (owner is None or not owner.metadata_valid or owner.identity.uid != 0 or not _scheduled_owner(owner)):
         raise ScheduledRuntimeError("Unverified parent scheduler.")
+    scheduler = owner.identity.pid
+    launcher = _verifier_parent(root, pending, scheduler)
 
     def recheck() -> None:
-        if (os.getppid() != parent or not owner_still_matches(owner)
-                or _flock_owner_pid(_lock_path().lstat()) != parent):
+        if (_verifier_parent(root, pending, scheduler) != launcher or not owner_still_matches(owner)
+                or _flock_owner_pid(_lock_path().lstat()) != scheduler):
             raise ScheduledRuntimeError("Parent scheduler lost its locks.")
 
+    recheck()
     return recheck
 
 
@@ -86,7 +106,7 @@ def finish_legacy_install(root: Path, pending: PendingInstall, verify: Callable[
     pins = _requirements(root, pending.target_sha)
     if _requirements(root, pending.before_sha) != pins:
         raise ScheduledRuntimeError("The bridge requires unchanged packages.")
-    recheck = setup_locks()
+    recheck = setup_locks(root, pending)
     rt = ScheduledRuntime(root)
     stage: Path | None = None
     restored: os.stat_result | None = None
