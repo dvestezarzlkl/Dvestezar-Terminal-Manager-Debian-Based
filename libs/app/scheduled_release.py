@@ -18,6 +18,7 @@ RUNTIME_INPUTS = (
     "setup.sh", "venv_install_step.py", "requirements.txt", ".gitmodules",
     "pluginy.jsonc", "libs/app/menus/app_33_sftpmanagr/cifs_reconcile_service.py",
     "venv_run.py", "libs/app/scheduler_state.py", "libs/app/hub/scheduler.py",
+    "libs/app/setup_runtime.py", "libs/app/scheduled_runtime.py",
 )
 _REQUIREMENTS = "requirements.txt"
 _PIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*==[A-Za-z0-9][A-Za-z0-9.+!_-]*")
@@ -70,7 +71,8 @@ def verify_scheduled_target(root: Path, *, before: str, target: str) -> str | No
             listing = _git(root, "ls-tree", target, "--", path)
             if not listing.startswith((b"100644 blob ", b"100755 blob ")):
                 raise ScheduledCompatibilityError("Invalid runtime input.")
-        if changed & {"setup.sh", "venv_install_step.py", _REQUIREMENTS}:
+        if changed & {"setup.sh", "venv_install_step.py", "libs/app/setup_runtime.py",
+                      "libs/app/scheduled_runtime.py", _REQUIREMENTS}:
             pins = _requirements(root, target)
             if changed == {_REQUIREMENTS} and _git(root, "ls-tree", before, "--", _REQUIREMENTS):
                 if pins == _requirements(root, before):

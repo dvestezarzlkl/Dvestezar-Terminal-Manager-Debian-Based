@@ -16,6 +16,22 @@ After the final origin and worktree check, the scheduler records its pending tra
 
 **Release acceptance.** Start the unmodified installed scheduler in a disposable checkout, with a private Git remote and an isolated Hub. Offer the exact candidate by channel, hold then release the Hub lock, and require the target HEAD, exact library, verified runtime, cleared pending marker and a matching new Hub receipt. Exercise an intentionally failing setup followed by a retry. Check the release from each still-deployed client version, including clients which skipped a tag. A zero systemd exit status alone is insufficient.
 
+## Physical Python environment
+
+The installed updater controls the transition. In 2.26.22 the bootstrap files and exact package pins must match 2.26.20. Changing the standalone installer in this release would exclude those clients. They continue to run setup against the installed Python. The installer in this transition cannot repair an already interrupted install or missing pip on its own.
+
+| Updater before installation | What happens when installing 2.26.22 |
+| --- | --- |
+| 2.26.20 with a physical directory | The updater reuses that directory. The fresh verifier checks the installed packages against the release. |
+| 2.26.21 with a physical directory | The old process temporarily stages in `.git` and switches to its own link. During final verification the new code puts the original directory back and checks it in a fresh process. |
+| Either version with a recognised old link | The verifier creates a physical environment at the permanent path, copies verified packages offline and rebinds console scripts. It preserves any pre-existing historical target. |
+
+Only the exact matching pending install from a known parent can complete a link conversion. The online verifier checks the parent PID, both locks, release identity and unchanged pins. Preparation and offline verification never convert the path. On failure it returns the entries to the old updater for recovery. Only the current validated 2.26.21 staging directory is retired on success. Never delete old Git directories by pattern.
+
+After 2.26.22 the scheduler uses a private temporary directory beside `venv310`, outside Git. If dependencies change or the runtime needs replacement, it prepares and tests wheels, installs them offline at the permanent path and checks the result before discarding the prior entry. An unexpected replacement prevents cleanup. A healthy supported environment stays on its current Python. The system interpreter, live configuration and logs remain at their system locations. The name `venv310` is historical.
+
+An update starts with the **installed** updater. Older 2.26.20 and 2.26.21 clients make different bootstrap decisions. Verify the actual final path with `test -d venv310 && test ! -L venv310`, `venv310/bin/python -I -m pip check`, a fresh process, exact Git identities and a new Hub receipt. A release reporting success with a symlink is ineligible for promotion. When repairing an interrupted install, finish with `sys_apps --update`. Never delete a pending marker manually.
+
 ## Development channel transition
 
 Local `prerelease` values and already queued attempts normalize to `release`. A development build can still promote to a newer stable tag after verifying its origin on `main`. While the legacy branch exists, a development tag must be reachable from both branches to support old updaters. The new updater trusts `release` whenever it exists and refuses to fall back after an ancestry or verification failure.

@@ -127,20 +127,25 @@ def verify_installed(root: Path, sha: str, version: str, *, require_hub: bool = 
         from libs.app.hub.runtime import hub_runtime
         if require_hub and cfg.HUB_ENABLED and not hub_runtime.refresh_status().ready:
             return False
-        from libs.app.scheduled_runtime import prepare_verified_staged_runtime
-
-        if require_hub:
-            try:
-                if prepare_verified_staged_runtime(root):
-                    verifier_log.info("scheduler verify result=ok phase=staged-runtime")
-                    return True
-            except (OSError, RuntimeError, ValueError):
-                verifier_log.warning("scheduler verify failed phase=staged-runtime")
-                return False
         # A previous-version scheduler verifies the freshly installed code in
         # this process. Persist before it clears its interrupted-install marker.
         pending = load_pending()
         if pending is not None and pending.target_sha == sha and pending.version == version:
+            if version in ("2.26.22-rc.1", "2.26.22"):
+                # The old installer calls the online finalizer while holding
+                # both locks. Staging and the fresh offline check are read-only.
+                if not require_hub:
+                    return True
+                if (root / "venv310").is_symlink():
+                    from libs.app.setup_runtime import finish_legacy_install
+                    if not updater._verify_scheduled_base():
+                        return False
+                    verifier_log.info("scheduler finalize phase=physical-venv version=%s", version)
+                    finish_legacy_install(root, pending, lambda: verify_runtime_for_post_update(root, sha, version))
+                    verifier_log.info("scheduler finalize result=ok phase=physical-venv")
+                else:
+                    from libs.app.setup_runtime import verify_physical_install
+                    verify_physical_install(root, sha)
             from libs.app.post_update_sync import mark
             try:
                 mark(sha)
@@ -148,7 +153,8 @@ def verify_installed(root: Path, sha: str, version: str, *, require_hub: bool = 
                 log.warning("scheduler post-update hub request error code=write-failed")
         verifier_log.info("scheduler verify result=ok phase=installed-runtime")
         return True
-    except Exception:
+    except Exception as exc:
+        log.warning("scheduler verify result=failed phase=installed-runtime kind=%s", type(exc).__name__)
         return False
 
 
