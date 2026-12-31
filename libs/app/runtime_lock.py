@@ -268,7 +268,8 @@ def inspect_lock_owner(path: Path = LOCK_PATH) -> RuntimeLockOwner | None:
 
 def _is_sys_apps_identity(identity: ProcessIdentity) -> bool:
     command = identity.command.lower()
-    return "venv_run.py" in command or "sys_apps" in command
+    return ("venv_run.py" in command or "sys_apps" in command
+            or command.endswith("/venv310/bin/python -m libs.app.cli --update"))
 
 
 def owner_still_matches(owner: RuntimeLockOwner, path: Path = LOCK_PATH) -> bool:

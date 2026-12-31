@@ -21,7 +21,7 @@ def setup_locks() -> Iterator[None]:
     lock, owner = try_acquire_interactive_lock()
     if lock is None:
         parent = os.getppid()
-        if (owner is None or parent <= 1 or owner.identity.pid != parent
+        if (owner is None or not owner.metadata_valid or parent <= 1 or owner.identity.pid != parent
                 or not owner_still_matches(owner) or _flock_owner_pid(_lock_path().lstat()) != parent):
             raise ScheduledRuntimeError("SysApps právě používá jiný proces.")
         yield
@@ -44,6 +44,8 @@ def install(root: Path) -> None:
             if not runtime._run("git", "diff", "--quiet", "HEAD", "--", "requirements.txt"):
                 raise ScheduledRuntimeError("Místní requirements.txt se liší od instalované verze.")
             binary = _stable_interpreter(root)
+            if runtime.live.is_symlink() and not os.environ.get("SYS_APPS_PYTHON_BIN"):
+                binary = runtime.usable_python() or binary
             print(f"Ověřuji závislosti pro {binary} mimo aktivní prostředí...", flush=True)
             runtime.prepare_venv(pins, binary)
             print(f"Vytvářím fyzický adresář {runtime.live} z ověřených balíků...", flush=True)

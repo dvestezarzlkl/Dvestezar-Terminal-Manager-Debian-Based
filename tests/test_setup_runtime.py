@@ -5,10 +5,12 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from libs.app import scheduled_runtime as runtime
 from libs.app import setup_runtime as setup
+from libs.app.runtime_lock import _is_sys_apps_identity
 
 
 class PhysicalRuntimeTests(unittest.TestCase):
@@ -118,6 +120,11 @@ class PhysicalRuntimeTests(unittest.TestCase):
         with patch.object(setup, "try_acquire_interactive_lock", return_value=(None, None)):
             with self.assertRaises(runtime.ScheduledRuntimeError), setup.setup_locks():
                 self.fail("Foreign process acquired the transaction")
+
+    def test_exact_cli_in_an_installation_named_app(self) -> None:
+        command = "/opt/app/venv310/bin/python -m libs.app.cli --update"
+        self.assertTrue(_is_sys_apps_identity(SimpleNamespace(command=command)))
+        self.assertFalse(_is_sys_apps_identity(SimpleNamespace(command=command + "-other")))
 
     def test_uart_log_uses_application_directory(self) -> None:
         from libs.app.menus.app_35_uart import uart_loopback

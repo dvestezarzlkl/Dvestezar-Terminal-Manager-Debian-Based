@@ -152,6 +152,17 @@ class ScheduledRuntime:
         if not self.verify_dependencies():
             raise ScheduledRuntimeError("Candidate dependency validation failed.")
 
+    def usable_python(self) -> Path | None:
+        """Return the external base of a healthy installed environment, if any."""
+        python = self.live / "bin/python"
+        if (self.original is None or not (self.live / "bin/activate").is_file()
+                or not self._run(str(python), "-I", "-c",
+                                 "import ssl,sqlite3,sys,venv;sys.exit(sys.prefix==sys.base_prefix or sys.version_info[:2] < (3,10))")
+                or not self._run(str(python), "-I", "-m", "pip", "check")):
+            return None
+        external = python.resolve(strict=True)
+        return external if not external.is_relative_to(self.root) else None
+
     def prepare_venv(self, requirements: str, binary: Path) -> None:
         """Use exactly the same wheels for the test and final environments."""
         self.replace_venv = True
@@ -169,8 +180,8 @@ class ScheduledRuntime:
 
     def prepare(self, sha: str, version: str, library_sha: str, requirements: str | None) -> None:
         """Exercise target code offline against its own checkout and exact gitlink."""
-        healthy = self._run(str(self.live / "bin/python"), "-I", "-m", "pip", "check")
-        if requirements is None and (not healthy or self.live.is_symlink()):
+        usable = self.usable_python()
+        if requirements is None and (usable is None or self.live.is_symlink()):
             try:
                 requirements = _requirements(self.root, sha)
             except (ValueError, ScheduledCompatibilityError, ReleaseCompatibilityError) as exc:
@@ -178,9 +189,9 @@ class ScheduledRuntime:
         if requirements is not None:
             if not shutil.which("7z") or not shutil.which("mount.cifs") or not self._run("node", "-v"):
                 raise ScheduledRuntimeError("Existing setup prerequisites are unavailable.")
-            binary = _stable_interpreter(self.root)
-            if not healthy and self._run("/usr/bin/python3", "-I", "-c",
-                                         "import ssl,sqlite3,sys,venv;sys.exit(sys.version_info[:2] < (3,10))"):
+            binary = usable or _stable_interpreter(self.root)
+            if not usable and self._run("/usr/bin/python3", "-I", "-c",
+                                        "import ssl,sqlite3,sys,venv;sys.exit(sys.version_info[:2] < (3,10))"):
                 binary = Path("/usr/bin/python3")
             print(f"Připravuji fyzický venv310 s {binary.resolve()} a ověřuji závislosti.", flush=True)
             self.prepare_venv(requirements, binary)
