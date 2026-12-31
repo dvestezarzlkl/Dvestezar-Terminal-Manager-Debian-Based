@@ -161,8 +161,14 @@ class PhysicalRuntimeTests(unittest.TestCase):
                 rt._install_legacy_payload(self.target)
             launcher.write_text(f"#!{self.target}/bin/python\npass\n")
             rt._install_legacy_payload(self.target)
+            (self.live / "bin/pip").unlink()
+            launcher.rename(launcher.with_name("pip3"))
+            launcher.symlink_to("pip3")
+            launcher.with_name("pip3").write_text(f"#!{self.live}/bin/python\npass\n")
+            rt._install_legacy_payload(self.target)
         self.assertEqual((self.live / "bin/pip").read_text(), f"#!{self.live}/bin/python\npass\n")
-        self.assertEqual(launcher.read_text(), f"#!{self.target}/bin/python\npass\n")
+        self.assertEqual(launcher.readlink(), Path("pip3"))
+        self.assertTrue((self.live / "bin/pip3").is_file())
 
     def test_foreign_lock_refused(self) -> None:
         with patch.object(setup, "try_acquire_interactive_lock", return_value=(None, None)):

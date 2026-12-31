@@ -1,5 +1,9 @@
 # SysApps scheduler — #3843
 
+For 2.26.22 include both forms of the installed launcher in acceptance tests. Current run.sh uses exec. An older root-owned run.sh runs Python as a child of Bash. The final verifier accepts exactly one intervening Bash process for the same checkout, SHA and version. The original scheduler must hold both locks throughout. Test both a physical venv310 and a legacy link before promoting a release.
+
+The 2.26.22 verifier finalizes the original .20 and .21 transactions. From .22 to .23 the scheduler prepares a physical environment outside Git and setup validates it at its final location. Replacing the directory can change its inode. Repeat the check with the historical Bash wrapper and verify that the final Python prefix, pip launcher and activated environment point to the checkout's venv310.
+
 The existing managed jb-sysapps-hub.timer uses a 5-minute calendar tick, with jitter and persistence. The existing service runs --scheduler-tick, not a menu. The explicit manual Hub-only service runs --hub-sync and never checks/installs releases. Setup reconciles owned units, not foreign systemd units. Legacy implicit enabled Hub mode is migrated to timer; explicit startup/off remains intact. Release-check cadence is local (15m default, 30m, 1h, 2h, 6h, 12h, 24h); Hub cadence is local (30m, 1h default, 2h, 6h, 12h, 24h). Hub OFF is independent of release checks.
 
 HOME > Scheduler exposes separate local check and auto-install toggles, both intervals, next release check, next Hub sync and last attempt/success/status. ON/OFF values use the shared JBLibs colors. No remote settings package may enable these local controls. State and pending marker are root-owned 0600 files under /etc/jb_sys_apps. Corrupt state blocks unattended mutation; no stored credentials or raw subprocess output.

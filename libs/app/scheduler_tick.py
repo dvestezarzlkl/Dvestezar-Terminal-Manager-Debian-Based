@@ -138,7 +138,8 @@ def verify_installed(root: Path, sha: str, version: str, *, require_hub: bool = 
                 log.warning("scheduler post-update hub request error code=write-failed")
         verifier_log.info("scheduler verify result=ok phase=installed-runtime")
         return True
-    except Exception:
+    except Exception as exc:
+        log.warning("scheduler verify result=failed phase=installed-runtime kind=%s", type(exc).__name__)
         return False
 
 

@@ -2,6 +2,8 @@
 
 ## v2.26.23-rc.1
 
+- Při obnově prostředí zachována oprava inicializace pip z lokálního balíku a kontrola spouštěčů po přechodu ze staršího plánovače (#3843).
+
 - Setup i plánovaný Update používají fyzický `venv310` v kořeni. Ověřují funkčnost pip a připnuté balíky. Dočasná příprava a obnova při chybě probíhají mimo `.git`. Nové prostředí se vytvoří pro dostupný Python 3.10+ (#3843).
 - Oprava spuštěná přes `sys_apps --update` pozná vlastníka obou zámků i při jiném názvu instalačního adresáře (#3843).
 - První setup doplní povinný submodul JBLibs také po obyčejném klonování. Před výměnou kontroluje totožnost původního adresáře a při aktivaci použije výhradně předem připravené balíky (#3843).
@@ -14,13 +16,10 @@
 
 ## v2.26.22
 
-- Scheduler #3843 sjednocuje automatický přechod z 2.26.20 i přechodové verze 2.26.21. Ověří přesný tag, JBLibs, setup a prostředí v samostatném procesu. Instalace a následné doručení do Hubu mají oddělené výsledky.
-- Obnoveno automatické spuštění interaktivního menu v GNU Screen a volitelná instalace dpkg-repack přes setup.sh.
+- Ověření přechodu funguje i se starším run.sh, který spouští Python bez exec. Kontroluje konkrétní spouštěč, cíl aktualizace a vlastníka obou zámků před převodem i po něm (#3843).
 
-## v2.26.22-rc.1
-
-- Scheduler #3843 sjednocuje automatický přechod z 2.26.20 i přechodové verze 2.26.21. Ověří přesný tag, JBLibs, setup a prostředí v samostatném procesu. Instalace a následné doručení do Hubu mají oddělené výsledky.
-- Obnoveno automatické spuštění interaktivního menu v GNU Screen a volitelná instalace dpkg-repack přes setup.sh.
+- Přechod z 2.26.20 a 2.26.21 zachovává instalační soubory a závislosti 2.26.20. U nově připravené transakce 2.26.21 vrátí původní fyzický adresář venv310 do kořene. Starší odkaz převede na fyzické prostředí. Ověření proběhne před potvrzením instalace (#3843).
+- Další automatické aktualizace připravují prostředí mimo .git. Zrušeny pomocné odkazy log a etc_jb_sys_apps, UART používá cfg.LOG_DIR. Obnoveno přímé spuštění Screen a instalační volba pro dpkg-repack.
 
 ## v2.26.21
 

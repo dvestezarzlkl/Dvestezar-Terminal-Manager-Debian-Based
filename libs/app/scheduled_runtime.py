@@ -145,7 +145,7 @@ class ScheduledRuntime:
         self._require(
             python, "-I", "-c",
             "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));runpy.run_module('pip',run_name='__main__')",
-            str(wheel), "install", "--no-index", "--no-deps", str(wheel),
+            str(wheel), "install", "--no-index", "--no-deps", "--ignore-installed", str(wheel),
         )
 
     def _install_pins(self) -> None:
@@ -222,12 +222,14 @@ class ScheduledRuntime:
             dest = self.live / "bin" / launcher.name
             if os.path.lexists(dest):
                 continue
+            if launcher.name == "pip" and launcher.is_symlink() and launcher.readlink() == Path("pip3"):
+                launcher = launcher.with_name("pip3")
             info = launcher.lstat()
             if (not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_mode & 0o022
                     or info.st_size > 1048576):
                 raise ScheduledRuntimeError("Unsafe prepared launcher.")
             first, _, body = launcher.read_bytes().partition(b"\n")
-            if first != b"#!" + os.fsencode(source / "bin/python"):
+            if first not in (b"#!" + os.fsencode(path / "bin/python") for path in (source, self.live)):
                 raise ScheduledRuntimeError("Unexpected prepared launcher interpreter.")
             dest.write_bytes(b"#!" + os.fsencode(self.python) + b"\n" + body)
             dest.chmod(info.st_mode & 0o755)
