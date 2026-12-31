@@ -85,6 +85,7 @@ class ScheduledRuntime:
         self.live = root / "venv310"
         _trusted_dir(root)
         self.original = installed_environment(root)
+        self._entry = self.live.lstat() if self.original is not None else None
         self.area = Path(tempfile.mkdtemp(prefix=".sysapps-runtime-", dir=root))
         self.venv = self.area / "venv"
         self.python = self.venv / "bin/python"
@@ -176,6 +177,10 @@ class ScheduledRuntime:
         self._seed(self.venv)
         self._require(str(self.python), "-I", "-m", "pip", "download", "--only-binary=:all:",
                       "--no-deps", "--dest", str(self.wheels), "-r", str(self.manifest), timeout=600)
+        # A local or remote --find-links value would otherwise be consulted
+        # even with --no-index. Only use the material we just prepared.
+        self.env.pop("PIP_FIND_LINKS", None)
+        self.env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_INDEX="1")
         self._install_pins()
 
     def prepare(self, sha: str, version: str, library_sha: str, requirements: str | None) -> None:
@@ -218,7 +223,8 @@ class ScheduledRuntime:
         """Recreate at the canonical path so scripts and activation point there."""
         if not self.replace_venv:
             return
-        if installed_environment(self.root) != self.original:
+        if (installed_environment(self.root) != self.original or
+                (self._entry is not None and not os.path.samestat(self._entry, self.live.lstat()))):
             raise ScheduledRuntimeError("The installed environment changed during preparation.")
         if self.original is not None:
             self.live.rename(self.previous)

@@ -423,7 +423,7 @@ chmod +x 'setup.sh' 'sys_apps.sh' 'run.sh' 'update_from_git.sh'
 
 ## Aktivace venv
 
-Pokud jsme prošli instalací a máme nainstalovaný python3.10 a venv, tak je pro terminál potřeba aktivovat venv
+Pro ruční práci v terminálu lze po instalaci aktivovat prostředí aplikace.
 
 ```sh
 source venv310/bin/activate

@@ -179,7 +179,7 @@ select_python310() {
     if [ -L "$VENV_DIR" ]; then
         echo "Dosavadní odkaz $VENV_DIR vyžaduje převod na fyzický adresář."
     elif [ -e "$VENV_DIR" ]; then
-        echo "Kontroluji Python, pip a závislosti v $VENV_DIR..."
+        echo "Kontroluji Python, pip a závislosti prostředí $VENV_DIR..."
         if [ -f "$VENV_DIR/bin/activate" ] && is_usable_python310 "$VENV_DIR/bin/python" &&
             "$VENV_DIR/bin/python" -I -c 'import sys; sys.exit(sys.prefix == sys.base_prefix)' &&
             "$VENV_DIR/bin/python" -I -m pip check >/dev/null 2>&1; then
@@ -209,7 +209,7 @@ select_python310() {
 
     if is_usable_python310 /usr/bin/python3; then
         PYTHON_BIN=/usr/bin/python3
-        echo "Používám systémový $PYTHON_BIN ($("$PYTHON_BIN" -V))."
+        echo "Dostupný systémový Python je $PYTHON_BIN ($("$PYTHON_BIN" -V))."
         return 0
     fi
 
@@ -242,6 +242,10 @@ if [ "$VENV_READY" != true ]; then
     fi
     if [ ! -e "$VENV_DIR" ] && [ ! -L "$VENV_DIR" ]; then
         install_available_packages
+    fi
+    # A fresh non-recursive clone does not yet have the shared library.
+    if [ ! -f libs/JBLibs/__init__.py ]; then
+        "$PYTHON_BIN" -E -s -B -c 'from venv_install_step import check_sudo, update_submodules; check_sudo(); update_submodules()'
     fi
     if [ "$RUN_APP" = false ]; then
         exec "$PYTHON_BIN" -E -s -B -m libs.app.setup_runtime

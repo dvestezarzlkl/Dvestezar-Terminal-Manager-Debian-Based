@@ -101,6 +101,16 @@ class PhysicalRuntimeTests(unittest.TestCase):
         self.assertTrue(rt.previous.is_dir())
         self.assertTrue(self.live.is_dir())
 
+    def test_changed_directory_prevents_activation(self) -> None:
+        self.existing(False)
+        rt = runtime.ScheduledRuntime(self.root)
+        rt.replace_venv = True
+        self.live.rename(self.root / "aside")
+        self.existing(False)
+        with self.assertRaisesRegex(runtime.ScheduledRuntimeError, "changed"):
+            rt.activate()
+        self.assertFalse(rt.previous.exists())
+
     def test_seed_refuses_ambiguous_or_untrusted_wheels(self) -> None:
         wheel = self.root / "pip-24.0-py3-none-any.whl"
         wheel.touch(mode=0o644)
