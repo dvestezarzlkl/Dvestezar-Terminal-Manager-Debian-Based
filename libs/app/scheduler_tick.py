@@ -127,16 +127,6 @@ def verify_installed(root: Path, sha: str, version: str, *, require_hub: bool = 
         from libs.app.hub.runtime import hub_runtime
         if require_hub and cfg.HUB_ENABLED and not hub_runtime.refresh_status().ready:
             return False
-        from libs.app.scheduled_runtime import prepare_verified_staged_runtime
-
-        if require_hub:
-            try:
-                if prepare_verified_staged_runtime(root):
-                    verifier_log.info("scheduler verify result=ok phase=staged-runtime")
-                    return True
-            except (OSError, RuntimeError, ValueError):
-                verifier_log.warning("scheduler verify failed phase=staged-runtime")
-                return False
         # A previous-version scheduler verifies the freshly installed code in
         # this process. Persist before it clears its interrupted-install marker.
         pending = load_pending()

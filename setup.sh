@@ -56,7 +56,7 @@ is_usable_python310() {
     local candidate="$1"
 
     [ -x "$candidate" ] || return 1
-    "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' \
+    "$candidate" -I -c 'import sys, ssl, sqlite3; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' \
         >/dev/null 2>&1
 }
 
@@ -77,17 +77,13 @@ apt_package_installed() {
 install_available_packages() {
     local pkg
 
-    if [ "$PYTHON_BIN" != "$OPT_PYTHON_BIN" ]; then
-        for pkg in python3.10-venv python3.10-distutils python3.10-dev; do
-            if apt_package_installed "$pkg"; then
-                echo "Balík $pkg je již nainstalován."
-            elif apt_package_available "$pkg"; then
-                echo "Instaluji dostupný balík: $pkg"
-                sudo apt-get install -y --no-install-recommends "$pkg"
-            else
-                echo "Balík $pkg není v aktuálních zdrojích APT; přeskočeno."
-            fi
-        done
+    if [ "$PYTHON_BIN" != "$OPT_PYTHON_BIN" ] &&
+        ! "$PYTHON_BIN" -I -c 'import venv, ensurepip' >/dev/null 2>&1; then
+        pkg="$("$PYTHON_BIN" -I -c 'import sys; print("python%d.%d-venv" % sys.version_info[:2])')"
+        if ! apt_package_installed "$pkg" && apt_package_available "$pkg"; then
+            echo "Instaluji podporu venv pro zvolený Python ($pkg)."
+            sudo apt-get install -y --no-install-recommends "$pkg"
+        fi
     fi
 
     for pkg in lsof gdisk initramfs-tools openssl; do
@@ -180,11 +176,19 @@ install_opt_python310() {
 select_python310() {
     local candidate=""
 
-    if is_usable_python310 "$APP_ROOT/$VENV_DIR/bin/python"; then
-        PYTHON_BIN="$APP_ROOT/$VENV_DIR/bin/python"
-        VENV_READY=true
-        echo "Používám existující funkční venv: $PYTHON_BIN"
-        return 0
+    if [ -L "$VENV_DIR" ]; then
+        echo "Dosavadní odkaz $VENV_DIR vyžaduje převod na fyzický adresář."
+    elif [ -e "$VENV_DIR" ]; then
+        echo "Kontroluji Python, pip a závislosti v $VENV_DIR..."
+        if [ -f "$VENV_DIR/bin/activate" ] && is_usable_python310 "$VENV_DIR/bin/python" &&
+            "$VENV_DIR/bin/python" -I -c 'import sys; sys.exit(sys.prefix == sys.base_prefix)' &&
+            "$VENV_DIR/bin/python" -I -m pip check >/dev/null 2>&1; then
+            PYTHON_BIN="$APP_ROOT/$VENV_DIR/bin/python"
+            VENV_READY=true
+            echo "Používám ověřené prostředí $PYTHON_BIN"
+            return 0
+        fi
+        echo "Prostředí $VENV_DIR neprošlo kontrolou Pythonu, pip nebo závislostí."
     fi
 
     if [ -n "$PYTHON_BIN" ]; then
@@ -199,12 +203,13 @@ select_python310() {
             echo "Používám Python z SYS_APPS_PYTHON_BIN: $PYTHON_BIN"
             return 0
         fi
+        echo "Zvolený SYS_APPS_PYTHON_BIN nevyhovuje. Původní prostředí zůstává beze změny." >&2
+        return 1
     fi
 
-    candidate="$(command -v python3.10 2>/dev/null || true)"
-    if is_usable_python310 "$candidate"; then
-        PYTHON_BIN="$candidate"
-        echo "Používám systémově dostupný Python 3.10+: $PYTHON_BIN"
+    if is_usable_python310 /usr/bin/python3; then
+        PYTHON_BIN=/usr/bin/python3
+        echo "Používám systémový $PYTHON_BIN ($("$PYTHON_BIN" -V))."
         return 0
     fi
 
@@ -231,11 +236,18 @@ select_python310() {
 select_python310
 
 if [ "$VENV_READY" != true ]; then
-    install_available_packages
-    if ! "$PYTHON_BIN" -c 'import venv' >/dev/null 2>&1; then
-        echo "Chyba: vybraný Python nemá modul venv; virtuální prostředí nelze vytvořit."
+    if [ "${SYS_APPS_PREPARED_VENV:-}" = 1 ]; then
+        echo "Připravené prostředí neprošlo kontrolou." >&2
         exit 1
     fi
+    if [ ! -e "$VENV_DIR" ] && [ ! -L "$VENV_DIR" ]; then
+        install_available_packages
+    fi
+    if [ "$RUN_APP" = false ]; then
+        exec "$PYTHON_BIN" -E -s -B -m libs.app.setup_runtime
+    fi
+    "$PYTHON_BIN" -E -s -B -m libs.app.setup_runtime
+    exec "./$RUN_WRAPPER"
 fi
 
 # A working venv skips the initial package pass. Cover upgrades as well.
@@ -243,14 +255,6 @@ fi
 if [ ! -x /usr/bin/screen ] && apt_package_available screen; then
     DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --no-remove --no-upgrade install screen \
         || echo "GNU Screen není dostupný. Interaktivní menu poběží přímo." >&2
-fi
-
-# Vytvoření virtuálního prostředí
-if [ "$VENV_READY" != true ]; then
-    echo "Vytvářím virtuální prostředí ($VENV_DIR)..."
-    "$PYTHON_BIN" -m venv "$VENV_DIR"
-else
-    echo "Virtuální prostředí $VENV_DIR je funkční."
 fi
 
 # Aktivace venv a spuštění instalačního Python skriptu

@@ -146,7 +146,7 @@ def run_requirements_install():
     if os.path.exists(req_file):
         print(f"Instaluji knihovny z {req_file}...")
         try:
-            subprocess.run(["pip", "install", "-r", req_file], check=True)
+            subprocess.run([sys.executable, "-I", "-m", "pip", "install", "-r", req_file], check=True)
             print("Knihovny byly úspěšně nainstalovány.")
         except subprocess.CalledProcessError as e:
             print("Chyba při instalaci knihoven přes pip:\n", e)

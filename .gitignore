@@ -4,6 +4,7 @@ __pycache__
 config.ini
 release/
 /venv310
+/.sysapps-runtime-*/
 run.sh
 assets/portInUse.json
 assets/tokens/*.cd

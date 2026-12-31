@@ -16,6 +16,16 @@ After the final origin and worktree check, the scheduler records its pending tra
 
 **Release acceptance.** Start the unmodified installed scheduler in a disposable checkout, with a private Git remote and an isolated Hub. Offer the exact candidate by channel, hold then release the Hub lock, and require the target HEAD, exact library, verified runtime, cleared pending marker and a matching new Hub receipt. Exercise an intentionally failing setup followed by a retry. Check the release from each still-deployed client version, including clients which skipped a tag. A zero systemd exit status alone is insufficient.
 
+## Physical Python environment
+
+The application runs from a real `venv310` directory at the root of the checkout. The name is historical. A healthy Python 3.10+ environment can stay on its current version. For a new environment or an unusable pip, setup checks the selected interpreter, its standard library and the pinned packages. The system interpreter is never replaced. Configuration and logs use their system locations directly.
+
+The installer and scheduler share one transaction. Before changing the active path, the installer tests the exact wheels in a disposable environment. Under the runtime and Hub locks it moves the prior entry into the private `.sysapps-runtime-*` directory beside `venv310`, creates the final environment at its permanent path, installs from the prepared wheels offline and verifies it. This keeps activation scripts and console entry points bound to the permanent directory. Success removes the transaction including the old entry. A failed installation restores the previous entry. An unexpected replacement prevents cleanup so the original can be recovered. The installer never follows a legacy link during removal.
+
+Only the old absolute `.git/sysapps-runtime-*/venv` link owned by root is eligible for conversion. Historical Git directories are left intact. Do not remove them by wildcard. A foreign link or an unknown directory requires inspection. Retained test copies belong on the test VM.
+
+An update starts with the **installed** updater. Older 2.26.20 and 2.26.21 clients make different bootstrap decisions. Verify the actual final path with `test -d venv310 && test ! -L venv310`, `venv310/bin/python -I -m pip check`, a fresh process, exact Git identities and a new Hub receipt. A release reporting success with a symlink is ineligible for promotion. When repairing an interrupted install, finish with `sys_apps --update`. Never delete a pending marker manually.
+
 ## Development channel transition
 
 Local `prerelease` values and already queued attempts normalize to `release`. A development build can still promote to a newer stable tag after verifying its origin on `main`. While the legacy branch exists, a development tag must be reachable from both branches to support old updaters. The new updater trusts `release` whenever it exists and refuses to fall back after an ancestry or verification failure.

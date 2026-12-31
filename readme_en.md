@@ -179,10 +179,12 @@ httpsCert = '/path/to/cert'
 - Python 3.10+  
 - Python dependencies: see [requirements.txt](requirements.txt)
 
-Install with:
+Run the installer as root. The physical `venv310` directory in the project root can use Python 3.10 or later. A healthy environment stays in place. New installations and repairs prefer the explicit `SYS_APPS_PYTHON_BIN`, then the system Python, then the isolated interpreter. See [runtime checks and recovery](docs/scheduler-runtime.md#physical-python-environment).
 
 ```sh
-pip install -r requirements.txt
+sudo ./setup.sh --no-run
+test -d venv310 && test ! -L venv310
+./venv310/bin/python -I -m pip check
 ```
 
 ### APT Applications

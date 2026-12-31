@@ -1018,7 +1018,7 @@ class ApplicationUpdater:
             return False
         try:
             staged = ScheduledRuntime(self.root)
-        except OSError:
+        except (OSError, ScheduledRuntimeError):
             self.report.scheduled_status = "blocked-policy"
             self.report.error = "Candidate runtime preparation failed."
             return False

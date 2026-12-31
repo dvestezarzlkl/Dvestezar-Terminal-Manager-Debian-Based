@@ -9,6 +9,7 @@ from typing import Callable, Iterable
 import serial
 
 from libs.JBLibs.term import restoreAndClearDown, savePos
+from libs.app import cfg
 
 BAUDRATES = (9600, 19200, 38400, 57600, 115200, 230400, 460800,
              500000, 576000, 921600, 1000000, 1500000, 2000000)
@@ -161,7 +162,7 @@ def test_baudrate(port: str, baudrate: int, *, bytesize: int = 8,
 
 
 def _log_path() -> Path:
-    log_dir = Path.cwd() / "log"
+    log_dir = Path(cfg.LOG_DIR)
     log_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
     return log_dir / f"{stamp}_uart_loopback_test.log"

@@ -163,16 +163,12 @@ Spouštíme pomocí `run.sh` - spouští aplikaci, tento soubor ale neexistuje d
 
 ### `setup.sh`
 
-Hlavní instalační soubor `setup.py` který se spouští při prvním spuštění. Instaluje potřebné programy, knihovny, submoduly a další související věci vč. **node.js**, **zip** plus python knihovny potřebné pro aplikaci - zpracuje `requirements.txt`.
+Spusťte `sudo ./setup.sh --no-run` z kořene instalace. Setup vytvoří přímo v kořeni fyzický adresář `venv310`. Číslo v názvu je historické. Spouštěč `/usr/local/bin/sys_apps` zůstává odkazem na `sys_apps.sh`.
 
-!!! Tento soubor je potřeba spustit jako root nebo se sudo právy.
-
-- !!! POZOR (pokud není detekován py3.10) přidává repo pro python 3.10 do apt, takže pokud NECHCEME použít toto repo, tak si vše musíme obstarat a zajistit ručně  
-    - Používá repo `dd-apt-repository -y ppa:deadsnakes/ppa` pro python 3.10 - nainstaluje python 3.10, pip, venv a dev knihovny.
-- !!! Pozor (pokud není detekováno) node se instaluje globálně do systému z repo ve verzi 22.x - pokud nechceme tak se musíme postarat o instalaci node ručně aby v době spuštění setup.sh byl node dostupný. !!!
-- Tento soubor vytváří virtual env pro python 3.10 `venv310` a do něj instaluje potřebné knihovny podle `requirements.txt`
-
-Nakonec pokud neexistuje tak vytvoří symlink pro `sys_apps.sh` do `bin` adresáře, aby bylo možné spouštět aplikaci z terminálu bez nutnosti přepínat se do adresáře aplikace.
+- Funkční prostředí s Pythonem 3.10 nebo novějším, použitelným pip a konzistentními závislostmi se zachová. Pro novou instalaci nebo obnovu má přednost výslovný `SYS_APPS_PYTHON_BIN`, pak systémový `/usr/bin/python3`. Na starším systému slouží izolovaný Python v `/opt/python/3.10`. Setup nepřepisuje systémový Python a nepřidává PPA.
+- Setup předem zkontroluje balíky podle `requirements.txt`. Během výměny používá dočasné místo vedle `venv310`. Po úspěchu přípravu odstraní. Původní cíl známého starého odkazu v `.git` se nemaže. Cizí odkaz se odmítne.
+- Pokud chybí Node.js, instalátor může nainstalovat systémový Node.js 22. Chcete-li používat vlastní instalaci, zajistěte dostupnost příkazu `node` před spuštěním setupu.
+- Při přerušené aktualizaci po opravě prostředí spusťte `sudo sys_apps --update`. Teprve Update ověří instalaci a dokončí přerušenou operaci. [Podrobnosti](docs/scheduler-runtime.md#physical-python-environment).
 
 ### `update_from_git.sh`
 
@@ -267,24 +263,13 @@ Testováno na Ubuntu 20.04 LTS (s python 3.8) a Ubuntu 22.04 LTS (s python 3.10)
 
 ### Python
 
-Testováno na python 3.10 - virtual env
-- python3.10-venv
-- python3.10-pip
-- python3.10-dev
-
-### Python knihovny
-
-Postará se o to `setup.sh`, ale pokud to chceme ručně tak ...
-
-Viz [soubor - requirements.txt](requirements.txt)
-
-Lze instalovat pomocí souboru 'requirements.txt' pomocí příkazu
+Používá se Python 3.10 nebo novější. Instalaci balíků z [requirements.txt](requirements.txt) zajišťuje `setup.sh`. Verzi a stav prostředí ověříte přímo v kořeni aplikace.
 
 ```sh
-pip install -r requirements.txt
+test -d venv310 && test ! -L venv310
+./venv310/bin/python -V
+./venv310/bin/python -I -m pip check
 ```
-
-!!! Pozor, musíme být ve virtual env
 
 ### Aplikace z apt
 

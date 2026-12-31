@@ -21,7 +21,6 @@ import time
 from typing import Callable, Iterator, TypeVar
 
 from libs.app.lng.default import *
-from libs.JBLibs.helper import loadLng
 
 
 LOCK_PATH = Path("/tmp/jb_sys_apps.lock")
@@ -329,6 +328,7 @@ def acquire_interactive_lock_with_recovery(
 ) -> InteractiveRuntimeLock | None:
     """Acquire the interactive lock or offer guarded recovery of a verified owner."""
     from libs.JBLibs.c_menu import c_menu_block_items
+    from libs.JBLibs.helper import loadLng
     from libs.JBLibs.input import confirm, select, select_item
 
     # Localization is needed only for the interactive conflict UI. Keeping it
