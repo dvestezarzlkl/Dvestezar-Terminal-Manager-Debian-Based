@@ -192,8 +192,12 @@ class PhysicalRuntimeTests(unittest.TestCase):
                         check()
             for mock, value in ((hub, 42), (matches, False), (bash, False),
                                 (meta, SimpleNamespace(st_mode=0o100777, st_uid=0))):
-                with patch.object(mock, "return_value", value), self.assertRaises(runtime.ScheduledRuntimeError):
+                previous = mock.return_value
+                mock.return_value = value
+                with self.assertRaises(runtime.ScheduledRuntimeError):
                     check()
+                mock.return_value = previous
+                check()
             parent.return_value = 41
             setup.setup_locks(self.root, pending)()
             with self.assertRaises(runtime.ScheduledRuntimeError):
