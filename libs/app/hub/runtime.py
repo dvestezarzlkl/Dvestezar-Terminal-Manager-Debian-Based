@@ -13,7 +13,9 @@ from libs.app.php_manager.extension_templates import ExtensionCatalog, Extension
 from .core_provider import collect_host_snapshot
 from .database import HubDatabase
 from .models import (
+    OPENVPN_HUB_SCHEMA_VERSION,
     PHP_HUB_SCHEMA_VERSION,
+    HubOpenVpnObservation,
     HubContext,
     HubPhpHostInventory,
     HubProviderApplier,
@@ -425,6 +427,12 @@ class HubRuntime:
         ok, error = self.sync_provider_locked(key)
         if not ok:
             log.warning("Best-effort SysApps Hub sync skipped/failed for %s: %s", key, error)
+
+    def list_openvpn_inventory(self) -> tuple[HubOpenVpnObservation, ...]:
+        _, database = self._ready_database()
+        if self.status.schema_version < OPENVPN_HUB_SCHEMA_VERSION:
+            raise ValueError("OpenVPN inventory requires Hub schema 018.")
+        return database.list_openvpn_inventory()
 
     def list_php_inventory(self) -> tuple[HubPhpHostInventory, ...]:
         _, database = self._ready_database()

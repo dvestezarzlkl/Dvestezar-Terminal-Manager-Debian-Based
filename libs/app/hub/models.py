@@ -9,6 +9,7 @@ from libs.app.php_manager.extension_templates import ExtensionCatalog
 
 
 PHP_HUB_SCHEMA_VERSION = 17
+OPENVPN_HUB_SCHEMA_VERSION = 18
 
 
 class HubState(str, Enum):
@@ -476,6 +477,51 @@ class HubPhpCatalogStatus:
     revision: int
 
 
+@dataclass(frozen=True)
+class HubOpenVpnCertificate:
+    serial: str
+    state: str
+    expires_at: datetime
+    revoked_at: datetime | None
+    in_crl: bool | None
+
+
+@dataclass(frozen=True)
+class HubOpenVpnClient:
+    common_name: str
+    ccd_state: str
+    fixed_ip: str | None
+    online: bool | None
+    vpn_ips: tuple[str, ...]
+    certificates: tuple[HubOpenVpnCertificate, ...]
+
+
+@dataclass(frozen=True)
+class HubOpenVpnServer:
+    unit: str
+    running: bool
+    network: str | None
+    network_v6: str | None
+    protocol: str
+    port: int
+    topology: str | None
+    status_state: str
+    status_at: datetime | None
+    ca_state: str
+    ca_expires_at: datetime | None
+    crl_state: str
+    crl_expires_at: datetime | None
+    clients: tuple[HubOpenVpnClient, ...]
+
+
+@dataclass(frozen=True)
+class HubOpenVpnObservation:
+    host: str
+    observed_at: datetime
+    sync_ok: bool
+    server: HubOpenVpnServer
+
+
 HubProviderItem = (
     HubNodeRedInstance
     | HubDisk
@@ -487,6 +533,7 @@ HubProviderItem = (
     | HubSshSecurityAccount
     | HubManagedUserProfileObservation
     | HubBreakGlassObservation
+    | HubOpenVpnServer
     | HubPhpInventory
     | HubPhpCatalogStatus
 )

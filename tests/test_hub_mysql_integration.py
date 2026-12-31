@@ -33,6 +33,7 @@ from libs.app.hub.models import (
     HubFirewallVpnServer,
     HubHostSnapshot,
     HubManagedUserProfileObservation,
+    HubOpenVpnCertificate, HubOpenVpnClient, HubOpenVpnServer,
     HubPhpCatalogStatus,
     HubPhpInventory,
     HubPhpPackage,
@@ -83,8 +84,8 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 cursor.execute(f"DROP DATABASE IF EXISTS `{cls.settings.database}`")
             connection.commit()
         version = cls.database.initialize_or_upgrade_schema()
-        if version != 17:
-            raise AssertionError(f"Expected schema version 17, got {version}")
+        if version != 18:
+            raise AssertionError(f"Expected schema version 18, got {version}")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -92,6 +93,65 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             with connection.cursor() as cursor:
                 cursor.execute(f"DROP DATABASE IF EXISTS `{cls.settings.database}`")
             connection.commit()
+
+    def test_openvpn_017_to_018_isolation_and_atomic_replacement(self) -> None:
+        # Old firewall migrations use database-wide constraint names.
+        settings = replace(self.settings, database=f"{self.settings.database}_openvpn")
+        db = HubDatabase(settings)
+        with db.connect(include_database=False) as connection, connection.cursor() as cursor:
+            cursor.execute(f"CREATE DATABASE `{settings.database}`")
+
+        def cleanup() -> None:
+            with db.connect(include_database=False) as connection, connection.cursor() as cursor:
+                cursor.execute(f"DROP DATABASE `{settings.database}`")
+
+        self.addCleanup(cleanup)
+        old = self._historical_schema(settings, 17)
+        with db.connect() as connection:
+            self.assertEqual(old.apply(connection), 17)
+        self.assertTrue(db.check_status().ready)
+        first = self._host("vpn-a", "alpha")
+        second = self._host("vpn-b", "beta")
+        db.sync_core(first)
+        self.assertEqual(db.initialize_or_upgrade_schema(), 18)
+        self.assertEqual(db.initialize_or_upgrade_schema(), 18)
+        with db.connect() as connection:
+            self.assertFalse(old.check(connection).current)
+        db.sync_core(second)
+
+        now = datetime.now(timezone.utc)
+        user = HubOpenVpnClient("Branch", "present", "10.1.0.3", True, ("10.1.0.3", "fd00::3"), (
+            HubOpenVpnCertificate("03", "valid", now + timedelta(days=365), None, False),
+            HubOpenVpnCertificate("01", "revoked", now + timedelta(days=10), now, True),
+        ))
+        server = HubOpenVpnServer(
+            "openvpn@a.service", True, "10.1.0.0/24", "fd00::/64", "udp", 1194, "subnet",
+            "verified", now, "valid", now + timedelta(days=730), "valid", now + timedelta(days=30),
+            (user, HubOpenVpnClient("branch", "reserved", "10.1.0.5", False, (), ())),
+        )
+        other = replace(server, unit="openvpn@b.service", clients=())
+        key = "openvpn_inventory"
+        snapshot = HubProviderSnapshot(key, key, (server, other), 18)
+        for host in (first, second, first):
+            self.assertEqual(db.sync_provider(host.machine_id, snapshot).item_count, 2)
+        original = db.list_openvpn_inventory()
+        self.assertEqual([row.server for row in original], [server, other] * 2)
+        self.assertTrue(all(row.sync_ok for row in original))
+        empty = replace(snapshot, items=())
+        with patch.object(db, "_upsert_source", side_effect=ValueError("injected")):
+            with self.assertRaises(RuntimeError):
+                db.sync_provider(first.machine_id, empty)
+        self.assertEqual(db.list_openvpn_inventory(), original)
+        db.record_source_error(first.machine_id, key, "incomplete")
+        self.assertEqual([r.sync_ok for r in db.list_openvpn_inventory()], [False, False, True, True])
+        offline = replace(user, vpn_ips=(), online=None)
+        stale = replace(server, status_state="stale", clients=(offline,))
+        db.sync_provider(first.machine_id, replace(snapshot, items=(stale,)))
+        current = db.list_openvpn_inventory()
+        self.assertEqual([row.server for row in current], [stale, server, other])
+        self.assertTrue(current[0].sync_ok)
+        db.sync_provider(first.machine_id, empty)
+        self.assertEqual(db.list_openvpn_inventory(), original[2:])
 
     def test_php_inventory_and_catalog_sync(self) -> None:
         host = self._host("machine-php", "host-php")
@@ -680,7 +740,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                     ("host-a.example.test", "service.host-a.example.test"),
                 )
                 cursor.execute(f"SELECT MAX(version) FROM {migrations}")
-                self.assertEqual(cursor.fetchone()[0], 17)
+                self.assertEqual(cursor.fetchone()[0], 18)
 
     def test_upgrade_003_to_004_preserves_existing_hosts(self) -> None:
         old_settings = replace(
@@ -915,7 +975,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
             before = db.check_status()
             self.assertEqual(before.state, HubState.READY)
             self.assertEqual(before.schema_version, 4)
-            self.assertEqual(before.latest_schema_version, 17)
+            self.assertEqual(before.latest_schema_version, 18)
             self.assertEqual(before.message, "ready")
             db.sync_core(self._host("new-host", "new-host"))
 
@@ -946,7 +1006,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 connection.commit()
 
             # Upgrade real legacy membership, then verify the typed N:M writer.
-            self.assertEqual(db.initialize_or_upgrade_schema(), 17)
+            self.assertEqual(db.initialize_or_upgrade_schema(), 18)
             group_admin = HubHostGroupAdmin(db)
             group_actor = HubHostGroupActor("fixture", (HOST_GROUP_WRITE_PERMISSION,))
             initial = group_admin.get_memberships(group_actor, "new-host")
@@ -1017,7 +1077,7 @@ class HubMySqlIntegrationTests(unittest.TestCase):
                 check = HubSchemaManager(old_settings).check(connection)
                 self.assertFalse(check.current)
                 self.assertEqual(check.current_version, 3)
-                self.assertEqual(check.latest_version, 17)
+                self.assertEqual(check.latest_version, 18)
             db.initialize_or_upgrade_schema()
             migrations = table_identifier(old_settings, "schema_migrations")
             with db.connect() as connection:

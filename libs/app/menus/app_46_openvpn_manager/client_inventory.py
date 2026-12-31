@@ -29,6 +29,7 @@ class CertificateRecord:
     serial: str
     expires: datetime
     state: CertificateState
+    revoked_at: datetime | None = None
 
 
 def current_record(records: tuple[CertificateRecord, ...] | None) -> CertificateRecord | None:
@@ -116,7 +117,14 @@ def certificate_records(text: str, now: datetime) -> tuple[CertificateRecord, ..
         # stay in CA totals and are never guessed from a file name.
         names = re.findall(r"(?<!\\)/CN=([^/\\]+)(?=/|$)", fields[5])
         name = names[0] if len(names) == 1 and len(names[0]) <= 256 and names[0].isprintable() else None
-        records.append(CertificateRecord(name, fields[3].upper(), expiry, state))
+        revoked_at = None
+        if state is CertificateState.REVOKED and fields[2]:
+            # OpenSSL optionally suffixes the time with a reason and its arguments.
+            try:
+                revoked_at = _as_utc(fields[2].split(",", 1)[0])
+            except ValueError:
+                pass  # An unreadable timestamp never makes a revoked serial usable.
+        records.append(CertificateRecord(name, fields[3].upper(), expiry, state, revoked_at))
     return tuple(records)
 
 

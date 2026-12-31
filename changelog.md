@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.23-rc.4
+
+- OpenVPN Manager 0.8.0 (#3853) a Hub přidávají jednosměrnou inventuru serverů, sítí, klientů a všech sériových čísel certifikátů. Přehled `vpn` odliší aktivní VPN IP od rezervace CCD, neověřený stav od odpojení a odvolání v indexu CA od výskytu v podepsaném CRL.
+- Volitelné schéma 018 se zavádí centrálně až po aktualizaci všech klientů Hubu a kontrole zálohy. Na 017 zůstává Hub funkční, nový sběr se přeskočí před čtením VPN.
+
 ## v2.26.23-rc.3
 
 - OpenVPN Manager 0.7.0 (#3853) přidává šifrované zálohy 7z serverové instance, kontrolu, náhled rozdílů a potvrzenou obnovu s předchozí bezpečnostní kopií. Starší záloha nesmí vrátit odvolaný přístup, snížit čítače CA ani uvolnit rezervovanou IP.

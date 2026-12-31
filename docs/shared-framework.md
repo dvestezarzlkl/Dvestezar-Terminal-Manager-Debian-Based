@@ -25,6 +25,7 @@ chybí, doplň ji v její vlastní vrstvě a převeď dotčené spotřebitele.
 | Deklarativní stav systemd a rollback | `libs/app/systemd_desired_state_handler.py`, `read_reversible_unit_state`, `mutate_reversible_unit_state` | Desired-State handlery |
 | Sestavení běžných řádků správy služby | `libs/app/menu_service_controls.py` | Node-RED dodává vlastní překlady, PHP dodává vlastní potvrzení |
 | Názvy a data síťových seznamů | `libs/app/network_lists.py` a `menu_network_lists.py` | HOME, SSH, Firewall a Hub |
+| Inventura hostů, serverů a klientů | [Hub](sysapps-hub.md#openvpn-inventory-schema-018), `app_*/hub_provider.py`, typovaný `HubProviderSnapshot` a centrální zápis podle verze schématu | OpenVPN, SSH audit a PHP. Bez SQL v poskytovateli. |
 | Hláška zpracování volby | `processingText` na `c_menu_item`, `input.select` a `input.confirm` | Obnova inventury; vypnout jen u okamžitého překreslení |
 | Barvy, obrazovka, speciální klávesy | `JBLibs.term`: `text_color`, `en_color`, `cls`, `TerminalKey`; registrace přes `c_menu.keyBind` | Stavové řádky a stránkování SSH/Hub |
 | Potvrzení změny SSH z nové relace | `JBLibs.session_ack.build_ssh_ack_commands()` a společná obrazovka `wait_ssh_ack()` v SSH Manageru | Apply politiky, wizard, root a TOTP vypíšou samostatný příkaz pro cílový účet. Před Apply uživatelské politiky může operátor pro PowerShell vybrat soubor s klíčem. |

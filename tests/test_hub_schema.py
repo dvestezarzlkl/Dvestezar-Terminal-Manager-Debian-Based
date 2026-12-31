@@ -24,7 +24,7 @@ class HubSchemaTests(unittest.TestCase):
 
     def test_migrations_use_only_validated_prefix_placeholder(self):
         migrations = load_migrations()
-        self.assertEqual([item.version for item in migrations], list(range(1, 18)))
+        self.assertEqual([item.version for item in migrations], list(range(1, 19)))
         initial = migrations[0].render(self.settings.prefix)
         disks = migrations[1].render(self.settings.prefix)
         service_host = migrations[2].render(self.settings.prefix)
@@ -184,13 +184,13 @@ class HubSchemaTests(unittest.TestCase):
         self.assertTrue(pending_005_006.current)
         self.assertEqual(
             (pending_005_006.current_version, pending_005_006.latest_version),
-            (4, 17),
+            (4, 18),
         )
         pending_006 = manager.check(Connection({
             k: v for k, v in known.items() if k <= 5
         }))
         self.assertTrue(pending_006.current)
-        self.assertEqual((pending_006.current_version, pending_006.latest_version), (5, 17))
+        self.assertEqual((pending_006.current_version, pending_006.latest_version), (5, 18))
 
         missing_mandatory_004 = manager.check(Connection({
             k: v for k, v in known.items() if k <= 3
@@ -198,7 +198,7 @@ class HubSchemaTests(unittest.TestCase):
         self.assertFalse(missing_mandatory_004.current)
 
         unexpected_future = manager.check(Connection({
-            **known, 18: "0" * 64
+            **known, 19: "0" * 64
         }))
         self.assertFalse(unexpected_future.current)
         self.assertIn("Unsupported schema migrations", unexpected_future.error)
@@ -220,7 +220,7 @@ class HubSchemaTests(unittest.TestCase):
         connection = MagicMock()
         connection.cursor.return_value.__enter__.return_value = cursor
         cursor.fetchone.return_value = (1,)
-        for version in (13, 16):
+        for version in (13, 16, 17, 18):
             cursor.reset_mock()
             cursor.fetchone.return_value = (1,)
             cursor.fetchall.return_value = [
@@ -234,13 +234,13 @@ class HubSchemaTests(unittest.TestCase):
         connection.rollback.assert_not_called()
         self.assertFalse(contract.check_applied(None).current)
         self.assertFalse(contract.check_applied({k: v for k, v in known.items() if k <= 3}).current)
-        self.assertFalse(contract.check_applied({**known, 18: "0" * 64}).current)
+        self.assertFalse(contract.check_applied({**known, 19: "0" * 64}).current)
         self.assertFalse(contract.check_applied({**known, 13: "0" * 64}).current)
         self.assertFalse(contract.check_applied({k: v for k, v in known.items() if k != 13}).current)
         stricter = HubSchemaContract.from_policy(
             manager.migrations,
             '{"format":1,"required":[1,2,3,4,16],'
-            '"optional":[5,6,7,8,9,10,11,12,13,14,15,17]}',
+            '"optional":[5,6,7,8,9,10,11,12,13,14,15,17,18]}',
         )
         self.assertFalse(stricter.check_applied({k: v for k, v in known.items() if k <= 13}).current)
         self.assertTrue(stricter.check_applied(known).current)
@@ -265,7 +265,7 @@ class HubSchemaTests(unittest.TestCase):
             "libs.app.hub.database.HubDatabase.connect"
         ) as connect:
             connect.return_value.__enter__.return_value = connection
-            for version in (13, 16):
+            for version in (13, 16, 17, 18):
                 cursor.fetchall.return_value = [(k, v) for k, v in known.items() if k <= version]
                 verify_target_hub_compatibility(Path("."), sha="a" * 40, version="2.26.5")
             cursor.fetchall.return_value = [(k, v) for k, v in known.items() if k <= 3]

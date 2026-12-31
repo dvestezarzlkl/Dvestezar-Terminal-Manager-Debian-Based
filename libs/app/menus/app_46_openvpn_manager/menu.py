@@ -434,7 +434,7 @@ def _diagnostics_report(inventory: Inventory) -> _Report:
 class menu(c_menu):
     """OpenVPN inventory and explicitly confirmed client operations."""
 
-    _VERSION_: str = "0.7.0"
+    _VERSION_: str = "0.8.0"
     inventory: Inventory
 
     def onEnterMenu(self) -> None:

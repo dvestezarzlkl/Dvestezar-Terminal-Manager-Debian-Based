@@ -1,5 +1,36 @@
 # SysApps Hub
 
+## OpenVPN inventory (schema 018)
+
+[OpenVPN Manager](../libs/app/menus/app_46_openvpn_manager/README.md#inventura-v-hubu)
+registers a one-way `openvpn_inventory` provider. Hub → `vpn` reads reports
+across hosts. Regular, manual and headless sync share the same collector.
+Only server instances are included. No management commands or policy changes
+are sent. The firewall VPN catalog remains independent.
+
+- `openvpn_servers` is keyed by host ID and systemd unit. Networks come from
+  server directives. Times are UTC. Check both `observed_at` and `status_at`,
+  plus the last provider result in `sync_sources`. A failed sync preserves
+  the last successful observation. A verified empty scan clears only that host.
+- `openvpn_clients` adds the exact case-sensitive CN. Nullable `online` is
+  known only for a complete, fresh status matched by CN. `vpn_ips` contains
+  comma-separated virtual addresses at observation time. `fixed_ip` and
+  `ccd_state` distinguish an active profile from a retained reservation.
+  There is no inferred mapping from CN to a Hub machine or to a serial.
+- `openvpn_certificates` stores all observed client serials, index state,
+  expiry, optional revocation time and nullable signed CRL membership. Join by
+  host ID, unit and CN. Inspect the CRL validity window separately. The source
+  item count is the number of servers. All three tables and the provider
+  result are committed in one transaction. Reading incomplete CA or CCD data
+  must not erase the previous inventory.
+
+**Rollout order** — Deploy a release that knows 018 to every Hub-enabled client
+first. Keep the shared database at 017 during this step. The provider is skipped
+before local inspection on earlier schemas. Check the fleet, verify a current
+database backup and obtain approval before the standard, central schema upgrade.
+Older clients reject unknown ledger entries. After migration, verify the next
+sync for each reporting host and compare a sample with the local VPN status.
+
 ## PHP inventory and extension templates (schema 017)
 
 The Hub menu lists PHP by host with the observation time, observed runtime

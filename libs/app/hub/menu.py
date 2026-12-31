@@ -17,7 +17,8 @@ from libs.app.settings_package import (
 )
 
 from .config_package import export_encrypted_settings, import_encrypted_settings
-from .models import PHP_HUB_SCHEMA_VERSION, HubPhpHostInventory, HubState
+from .models import OPENVPN_HUB_SCHEMA_VERSION, PHP_HUB_SCHEMA_VERSION, HubPhpHostInventory, HubState
+from .menu_openvpn import show_openvpn_inventory
 from .runtime import hub_runtime
 from .sync_policy import effective_sync_mode
 from .scheduler import set_schedule, timer_status
@@ -236,6 +237,11 @@ class HubSettingsMenu(c_menu):
                 atRight=hub_runtime.status_text(),
             ),
             network_lists_menu_item(),
+            c_menu_item(
+                text_color(TXT_HUB_VPN_TITLE, en_color.BRIGHT_CYAN), "vpn", show_openvpn_inventory,
+                enabled=hub_runtime.status.ready and hub_runtime.status.schema_version >= OPENVPN_HUB_SCHEMA_VERSION,
+                atRight=TXT_HUB_VPN_REQUIRES if hub_runtime.status.schema_version < OPENVPN_HUB_SCHEMA_VERSION else "",
+            ),
             c_menu_item(
                 TXT_HUB_PHP_INVENTORY, "php", self.show_php_inventory,
                 enabled=hub_runtime.status.ready and hub_runtime.status.schema_version >= PHP_HUB_SCHEMA_VERSION,

@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from ipaddress import IPv4Address, IPv4Network
+from ipaddress import IPv4Address, IPv4Network, IPv6Network
 from itertools import islice
 import os
 from pathlib import Path
@@ -127,6 +127,7 @@ class ServerSettings:
     server_certificate: Path | None
     server_key: Path | None
     dh_parameters: Path | None = None
+    network_v6: IPv6Network | None = None
 
 
 @dataclass(frozen=True)
@@ -149,6 +150,8 @@ class Instance:
     ca_certificate: Path | None = None
     server: ServerSettings | None = None
     pid: int = 0
+    status_at: datetime | None = None
+    status_stale: bool = False
 
 
 @dataclass(frozen=True)
@@ -163,7 +166,7 @@ _UNIT = re.compile(r"openvpn(?:[-@][a-zA-Z0-9_.@-]*)?\.service")
 _STATUS_START = re.compile(r"\{\s*path=([^;]+?)\s*;\s*argv\[\]=(.+?)\s+;\s", re.S)
 _TOPOLOGIES = frozenset({"subnet", "net30", "p2p"})
 _ARGS = frozenset({
-    "cd", "config", "client", "mode", "server", "server-bridge", "topology",
+    "cd", "config", "client", "mode", "server", "server-ipv6", "server-bridge", "topology",
     "client-config-dir", "ccd-exclusive", "ca", "status", "status-version", "log", "log-append",
     "ifconfig-push", "iroute", "push", "cert", "username-as-common-name", "x509-username-field",
     "dev", "dev-type", "local", "proto", "port", "lport", "ifconfig",
@@ -482,6 +485,7 @@ def _server_settings(
         management=() if "management-client" in merged else merged.get("management", ()),
         server_certificate=file_option("cert"), server_key=file_option("key"),
         dh_parameters=None if merged.get("dh") == ("none",) else file_option("dh"),
+        network_v6=IPv6Network(merged["server-ipv6"][0]) if merged.get("server-ipv6") else None,
     )
 
 
@@ -490,7 +494,7 @@ def _inspect_paths(
     merged: dict[str, tuple[str, ...]], roots: Roots, now: datetime, failed: bool, pid: int = 0,
 ) -> Instance:
     issues: list[Issue] = [Issue.UNIT_FAILED] if failed else []
-    server = "server" in merged or "server-bridge" in merged or merged.get("mode") == ("server",)
+    server = bool({"server", "server-ipv6", "server-bridge"} & merged.keys()) or merged.get("mode") == ("server",)
     client = "client" in merged
     role = Role.UNKNOWN if server == client else (Role.SERVER if server else Role.CLIENT)
     if role is Role.UNKNOWN:
@@ -542,6 +546,8 @@ def _inspect_paths(
             issues.append(Issue.CA_UNVERIFIED)
 
     status_file = result_paths.get("status")
+    status_at = None
+    status_stale = False
     connections: tuple[Connection, ...] | None = None
     if role is Role.SERVER and running:
         try:
@@ -550,7 +556,9 @@ def _inspect_paths(
             interval = int(merged["status"][1]) if len(merged.get("status", ())) > 1 else 60
             content, mtime = _read_text(status_file)
             age = now.timestamp() - mtime
-            if interval <= 0 or age > 2 * interval or age < -5:
+            status_at = datetime.fromtimestamp(mtime, timezone.utc)
+            status_stale = interval > 0 and age > 2 * interval
+            if interval <= 0 or status_stale or age < -5:
                 raise ValueError("status file is not current")
             connections = connections_from_status(
                 content, int(_operand(merged, "status-version") or "1"), network,
@@ -585,6 +593,7 @@ def _inspect_paths(
         status_file=status_file, log_file=log, ccd=ccd, certificates=certificates,
         sessions=len(connections) if connections is not None else None,
         issues=tuple(dict.fromkeys(issues)), clients=clients, ca_certificate=ca, server=server, pid=pid,
+        status_at=status_at, status_stale=status_stale,
     )
 
 

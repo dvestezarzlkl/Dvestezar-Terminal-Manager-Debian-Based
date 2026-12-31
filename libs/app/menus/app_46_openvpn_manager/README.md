@@ -158,15 +158,33 @@ Při hlášce o neúplném návratu zkontrolujte kopii `before_restore`.
 Služba se automaticky nerestartuje. Obnovenou konfiguraci nejprve zkontrolujte
 a případné načtení nových nastavení naplánujte podle provozu.
 
-### Navazující návrh inventury
+### Inventura v Hubu
 
-- Hub má přijímat pouze provozní metadata. U instance službu, síť,
-  port, protokol, stav služby, expiraci CA, platnost CRL a čas měření.
-  U klienta CN, pevnou a přidělenou VPN IP, přítomnost CCD, stav spojení,
-  sériové číslo, konec platnosti a odvolání jednotlivých certifikátů.
-  Odlišit zastaralý status od odpojení a rezervovanou IP od používané.
-  Klíče, hesla, profily, obsah CCD, veřejná IP klienta a volné texty
-  zůstávají na serveru.
+V **SysApps Hub → vpn – Servery a klienti OpenVPN** vyberte server a potom
+klienta s konkrétním sériovým číslem. F3 filtruje tabulku, PgUp/PgDn mění
+stránku. F5 nad seznamem serverů načte poslední uložené snímky. Nové měření
+vznikne až při synchronizaci příslušného hostu. Pro ruční měření použijte
+na hostu obvyklé **Hub → s** nebo `sys_apps --hub-sync`.
+
+- Server ukazuje hostitele, službu, IPv4/IPv6 síť, protokol, port, topologii,
+  čas měření a čas stavového souboru, stav a expiraci CA a podepsaného CRL.
+  Po neúspěšné synchronizaci je vidět varování u posledního úspěšného snímku.
+- **VPN IP** pochází ze spojení v době měření. **Pevná IP** pochází z CCD.
+  Rezervace po odebrání klienta zůstává viditelná. Offline vyžaduje čerstvý,
+  úplný status a spolehlivou vazbu na CN. U starého nebo nečitelného statusu
+  či při jiné identitě je stav neověřený. Online patří ke CN, neprokazuje
+  přihlášení konkrétním sériovým číslem.
+- Jeden řádek odpovídá jednomu certifikátu. Po Renew může být u téhož CN
+  současně platný i odvolaný certifikát. Detail odděluje stav a datum odvolání
+  z indexu CA od výskytu sériového čísla v ověřeném CRL. Zobrazí se také
+  klient s CCD bez certifikátu. Časy jsou místní pro prohlížející terminál.
+- Přenos je jednosměrný. Na serveru zůstávají klíče, hesla, profily, obsah
+  CCD, veřejná IP protistrany, údaje konzole, popisy a cesty k souborům.
+  Samostatná klientská instance nepublikuje vzdálený server.
+
+Vyžaduje [volitelné schéma 018](../../../../docs/sysapps-hub.md#openvpn-inventory-schema-018).
+Na 017 je volba označená a nedostupná. Lokální správa VPN zůstává funkční.
+Aktualizace SysApps ani synchronizace neprovádí migraci databáze.
 
 Testy používají syntetické rozložení legacy `keys/<instance>`, `servers/<instance>/{ccd,logs}`, `clients/<instance>` a oddělené moderní adresáře. OpenSSL CA profily se v přehledu evidují jako soubory. Přesná interpretace libovolných CA skriptů, vzdálené operace a správa volných IP jsou samostatné části navazujícího vývoje.
 

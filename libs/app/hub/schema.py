@@ -38,6 +38,9 @@ _ALLOWED_TABLES = frozenset({
     "break_glass_grants",
     "break_glass_grant_targets",
     "host_php_inventory",
+    "openvpn_servers",
+    "openvpn_clients",
+    "openvpn_certificates",
     "php_extension_catalog",
 })
 

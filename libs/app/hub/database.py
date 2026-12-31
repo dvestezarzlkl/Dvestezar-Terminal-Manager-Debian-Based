@@ -37,6 +37,7 @@ from .models import (
     HubNetworkListsStatus,
     HubNetworkListsUpdate,
     HubNodeRedInstance,
+    HubOpenVpnObservation,
     HubPhpCatalogStatus,
     HubPhpHostInventory,
     HubPhpInventory,
@@ -437,9 +438,37 @@ class HubDatabase:
             return self._sync_managed_user_profiles_provider(machine_id, snapshot)
         if snapshot.dataset == "break_glass":
             return self._sync_break_glass_provider(machine_id, snapshot)
+        if snapshot.dataset == "openvpn_inventory":
+            return self._sync_openvpn_provider(machine_id, snapshot)
         if snapshot.dataset in {"php_inventory", "php_extension_templates"}:
             return self._sync_php_provider(machine_id, snapshot)
         raise ValueError(f"Unsupported Hub dataset: {snapshot.dataset}")
+
+    def _sync_openvpn_provider(
+        self, machine_id: str, snapshot: HubProviderSnapshot,
+    ) -> HubProviderSyncResult:
+        from .openvpn_store import replace_inventory
+
+        with self.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    host_id = self._host_id(cursor, machine_id)
+                    count = replace_inventory(cursor, self.settings, host_id, snapshot)
+                    self._upsert_source(cursor, host_id, snapshot.source_key, "ok", count)
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise RuntimeError("OpenVPN Hub inventory transaction failed.") from None
+        return HubProviderSyncResult(count)
+
+    def list_openvpn_inventory(self) -> tuple[HubOpenVpnObservation, ...]:
+        from .openvpn_store import read_inventory
+
+        try:
+            with self.connect() as connection, connection.cursor() as cursor:
+                return read_inventory(cursor, self.settings)
+        except Exception:
+            raise RuntimeError("Cannot read OpenVPN Hub inventory.") from None
 
     def _sync_php_provider(self, machine_id: str, snapshot: HubProviderSnapshot) -> HubProviderSyncResult:
         if snapshot.dataset != snapshot.source_key or len(snapshot.items) != 1:
