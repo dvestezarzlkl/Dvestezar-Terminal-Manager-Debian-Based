@@ -114,17 +114,52 @@ ověřte dostupnost managementu a stav CA. Otevřete aktuální detail a
 zopakujte stejnou akci. Původní CRL se automaticky nevrací.
 Nepoužívejte současně zápis do téže CA z Webminu.
 
-### Navazující návrh záloh a inventury
+### Zálohy a obnova serveru
 
-Tato část popisuje návrh pro #3853. Zatím chybí obnova zálohy i zápis
-inventury OpenVPN do Hubu.
+V **OpenVPN Manageru** vyberte serverovou instanci a stiskněte **b**.
+Volba vyžaduje rozpoznaný server Webmin se sítí typu `subnet`, čitelnou CA,
+podepsaným platným CRL a ověřitelným adresářem CCD. Na klientských jednotkách se nezobrazuje.
 
-- Společná správa archivů 7z pro Node-RED a OpenVPN má využít JBLibs
-  `archive_backup`. U VPN je třeba šifrovat i názvy souborů, kontrolovat
-  integritu, původ CA a konzistenci indexu, CRL, čítačů, profilů a CCD.
-  Před obnovou zobrazit rozdíly a vytvořit bezpečnostní kopii. Blokovat
-  obnovení staršího stavu, který by vrátil odvolaný přístup, snížil čítače
-  nebo uvolnil rezervovanou adresu.
+| Volba | Výsledek |
+|---|---|
+| `n` | Zadejte dvakrát heslo archivu, alespoň 12 znaků. Uložte ho odděleně. Záloha obsahuje i soukromé klíče. |
+| Číslo archivu → `p` | Po zadání hesla se ověří místní SHA-256, obsah, server, CA a živý stav. Náhled označuje `+` chybějící a `*` změněné soubory. |
+| `r` v náhledu | Zkontrolujte počet změn, opište celý název jednotky a potvrďte. Během obnovy se vytvoří ověřená kopie `before_restore` se stejným heslem. |
+| Číslo archivu → `d` | Opis celého názvu archivu potvrdí smazání zálohy i jejího souboru `.sha256`. |
+| Esc nebo `q` ve vstupu | Návrat před potvrzením bez obnovy. Pro hledání v delších seznamech používejte F3. |
+
+Společný [JBLibs archive_backup](../../../JBLibs/docs/storage.md) vytváří 7z
+se šifrovanými názvy a obsahem. Heslo jde do 7z standardním vstupem.
+Přehled čte `BACKUP_DIRECTORY/openvpn/<jednotka>/`, obvykle pod
+`/var/backups`. Adresáře záloh mají režim 0700, archiv a místní kontrolní
+soubor 0600. Ponechte je spolu v důvěryhodném úložišti správce.
+SHA-256 odhalí poškození souboru. Kdo může přepsat oba soubory, může změnit i součet.
+
+Zašifrovaný manifest obsahuje konfiguraci serveru, identitu CA a serveru,
+profil OpenSSL, index, vydané certifikáty, CRL, čítače, dostupné soubory
+TLS a DH, rezervace, CCD včetně vyřazených a známé soubory klientů.
+Logy, živá spojení, sockety a obsah jiných instancí se nezahrnují.
+Limit je 16 384 položek, 2 MiB na soubor a 64 MiB pro manifest. Dočasný
+manifest vzniká v chráněném adresáři v `/dev/shm`. Připravte tam místo i pro
+bezpečnostní kopii. Po dokončení se dočasný adresář odstraní.
+
+**Obnova vyžaduje původní ověřitelnou CA a funkční rozložení serveru.**
+Opraví změněnou konfiguraci stejné instance včetně portu, soubory aktivních
+klientů, jejich profily a CCD. Další místní soubory ponechá. Identitu serveru
+a CA, historii odvolání, čítače, vyřazené CCD a evidenci rezervací chrání
+před přepsáním. Chybějící CA vyžaduje samostatnou obnovu s ověřením poslední
+historie odvolání. Po Renew, Revoke nebo odebrání vytvořte čerstvou zálohu.
+Starší archiv s odlišným stavem CA se odmítne celý, i při shodě CN.
+
+Při potvrzení SysApps pod zámkem znovu ověří plán. Pokud se stav změnil,
+volbu zopakujte od náhledu. Během operace neměňte soubory z Webminu.
+Při chybě zápisu vrací SysApps již změněné soubory v opačném pořadí.
+Při hlášce o neúplném návratu zkontrolujte kopii `before_restore`.
+Služba se automaticky nerestartuje. Obnovenou konfiguraci nejprve zkontrolujte
+a případné načtení nových nastavení naplánujte podle provozu.
+
+### Navazující návrh inventury
+
 - Hub má přijímat pouze provozní metadata. U instance službu, síť,
   port, protokol, stav služby, expiraci CA, platnost CRL a čas měření.
   U klienta CN, pevnou a přidělenou VPN IP, přítomnost CCD, stav spojení,

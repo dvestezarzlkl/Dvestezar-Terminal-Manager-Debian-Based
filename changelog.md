@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.23-rc.3
+
+- OpenVPN Manager 0.7.0 (#3853) přidává šifrované zálohy 7z serverové instance, kontrolu, náhled rozdílů a potvrzenou obnovu s předchozí bezpečnostní kopií. Starší záloha nesmí vrátit odvolaný přístup, snížit čítače CA ani uvolnit rezervovanou IP.
+- JBLibs 1.3.9 sjednocuje vytvoření, výpis a kontrolu archivů jednotlivých instancí Node-RED a OpenVPN. Formát dosavadních záloh Node-RED zůstává zachovaný.
+
 ## v2.26.23-rc.2
 
 - OpenVPN Manager 0.6.0 (#3853) přidává v detailu klienta obnovu certifikátu a klíče se stejným CN, IP a beze změny CCD. Kontroluje CA a CRL, odpojí jen zvoleného klienta a chrání stav při přerušení zápisu.

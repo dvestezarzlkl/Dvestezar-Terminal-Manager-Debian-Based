@@ -126,6 +126,7 @@ class ServerSettings:
     management: tuple[str, ...]
     server_certificate: Path | None
     server_key: Path | None
+    dh_parameters: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -171,7 +172,7 @@ _ARGS = frozenset({
     "client-cert-not-required", "auth", "cipher", "data-ciphers", "ncp-ciphers",
     "data-ciphers-fallback", "tls-auth", "tls-crypt", "tls-crypt-v2", "key-direction",
     "compress", "comp-lzo", "auth-gen-token", "crl-verify", "management", "management-client",
-    "key", "chroot",
+    "key", "chroot", "dh",
 })
 
 
@@ -480,6 +481,7 @@ def _server_settings(
         crl=None if "chroot" in merged else file_option("crl-verify"),
         management=() if "management-client" in merged else merged.get("management", ()),
         server_certificate=file_option("cert"), server_key=file_option("key"),
+        dh_parameters=None if merged.get("dh") == ("none",) else file_option("dh"),
     )
 
 

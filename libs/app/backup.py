@@ -8,6 +8,7 @@ from datetime import datetime
 from . import cfg
 from .appHelper import getSysUsers
 
+from libs.JBLibs.archive_backup import create_directory_backup, list_directory_backups, verify_archive
 from libs.JBLibs.helper import getLogger
 log = getLogger(__name__)
 
@@ -50,7 +51,7 @@ def _create_backup(username: str) -> str:
     log.info(f"{TX_BKG_START} {username}...")
     
     p_u=os.path.join('/home',username)
-    if not os.path.exists(p_u):
+    if not os.path.isdir(p_u) or os.path.islink(p_u):
         return TX_BKG_ERR6
     
     p=getBackupDir(username)
@@ -59,20 +60,13 @@ def _create_backup(username: str) -> str:
     print(TX_BKG_TXT00_1.format(name=username))
     print(TX_BKG_TXT01.format(pth=p))
         
-    # Vytvoření názvu záložního souboru
-    backup_filename = datetime.now().strftime(f"%Y-%m-%d_%H%M%S_{username}_backup.7z")
-    backup_path = os.path.join(p, backup_filename)
-    print(TX_BKG_TXT02.format(name=backup_filename))
-    
-    # Spuštění 7z příkazu pro zálohu domovského adresáře uživatele
-    command = ['7z', 'a', '-t7z', backup_path, p_u]
-    
     try:
-        subprocess.run(command, check=True)
-        log.info(f"Backup created at {backup_path}.")
-    except subprocess.CalledProcessError as e:
-        log.error(f"Error during backup for {username}", exc_info=True)
-        return f"{TX_BKG_ERR0} {username}: {e}" 
+        result = create_directory_backup(p_u, p, archive_label=username)
+        print(TX_BKG_TXT02.format(name=os.path.basename(result.path)))
+        log.info("Backup created at %s.", result.path)
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
+        log.error("Error during backup for %s", username, exc_info=True)
+        return f"{TX_BKG_ERR0} {username}: {e}"
     
     return TX_OK
         
@@ -175,8 +169,7 @@ def checkBackups(username:str=None) -> int:
     
     # zkontrolujeme zda existují soubory
     try:
-        x=[i for i in os.listdir(p) if i.endswith('.7z')]
-        return len(x)
+        return len(list_directory_backups(p))
     except Exception as e:
         log.error(f"Error reading backup directory {p}", exc_info=True)
         return 0
@@ -226,26 +219,9 @@ def selectBackup(
         
     items = []
     try:
-        x=[]
-        for i in os.listdir(p):
-            if i.endswith('.7z'):
-                # get filemtime
-                date_obj = datetime.fromtimestamp(os.path.getmtime(os.path.join(p, i)))
-                x.append([
-                    # zobrazený text
-                    f"{date_obj.strftime('%Y-%m-%d %H:%M:%S')} - {i}",
-                    # filename
-                    i,
-                    # datum souboru
-                    datetime.fromtimestamp(os.path.getmtime(os.path.join(p, i)))
-                ])
-        # sort
-        x.sort(key=lambda x: x[2], reverse=True)
-        # vybereme max <last> položek
-        x=x[:last]
-        # vytvoříme select_item objekty
-        for i in x:
-            items.append(select_item(i[0], data=i[1]))
+        for path in list_directory_backups(p)[:last]:
+            date_obj = datetime.fromtimestamp(path.stat().st_mtime)
+            items.append(select_item(f"{date_obj:%Y-%m-%d %H:%M:%S} - {path.name}", data=path.name))
         # pokud je prázdný seznam, vrátíme None
         if not items:
             return False, None, None, TX_NO_BACKUPS
@@ -300,7 +276,7 @@ def deleteBackup(username:str,backupFileName:str) -> str:
     
     return None
 
-def checkBackupIntegrity(username:str,backupFileName:str) -> str:
+def checkBackupIntegrity(username:str,backupFileName:str) -> str | None:
     """
     Checks the integrity of a backup file for a given user.
     This function verifies the integrity of a backup file using the 7z utility.
@@ -323,12 +299,10 @@ def checkBackupIntegrity(username:str,backupFileName:str) -> str:
         return TX_BKG_ERR9
 
     try:
-        result = subprocess.run(["7z", "t", backup_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        if result.returncode == 0:
-            return
-        else:
-            # můžeš si zalogovat chybu: result.stderr nebo result.stdout
-            return TX_BKG_ERR11.format(err=result.stderr)
+        verify_archive(backup_path)
+        return None
+    except RuntimeError as err:
+        return TX_BKG_ERR11.format(err=err)
     except FileNotFoundError:
         return TX_BKG_7Z_NOT_FOUND
     except Exception as e:

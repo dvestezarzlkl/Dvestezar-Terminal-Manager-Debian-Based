@@ -1,11 +1,13 @@
 # Dvestezar Terminal Manager – Debian-Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.26.23-rc.2
+v2.26.23-rc.3
 
 [CZ](readme.md)
 
 [Preview](preview_v1-3-1.mp4)
+
+[OpenVPN Manager – clients, certificates, profiles, encrypted backups and restore (Czech)](libs/app/menus/app_46_openvpn_manager/README.md)
 
 ## Resuming a terminal session
 

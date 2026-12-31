@@ -11,6 +11,7 @@ from libs.JBLibs.term import en_color, get_terminal_size, text_color
 from .client_inventory import CertificateState, Client, current_record
 from .client_provision import IssuanceResult, client_metadata
 from .client_lifecycle import Result
+from .backup_menu import backup_dialog
 from .provision_menu import add_client_dialog, client_action_dialog, configuration_fields, mail_dialog, renew_dialog
 from .inventory import (
     CAHealth, Instance, Inventory, Issue, Role, check_ca, inspect_inventory, inspect_named_instance,
@@ -304,7 +305,11 @@ class _InstanceReport(_Report):
                 c_menu_item(text_color(TXT_VPN_CLIENTS, en_color.BRIGHT_CYAN), "l", self._clients),
                 c_menu_item(text_color(TXT_VPN_ADD_CLIENT, en_color.BRIGHT_GREEN), "n", self._add_client),
                 c_menu_item(text_color(TXT_VPN_CA_CHECK, en_color.BRIGHT_CYAN), "a", self._ca_check),
+                c_menu_item(text_color(TXT_VPN_BACKUPS, en_color.BRIGHT_CYAN), "b", self._backups),
             ))
+
+    def _backups(self, item: c_menu_item) -> onSelReturn:
+        return backup_dialog(self.unit)
 
     def _configuration(self, item: c_menu_item) -> onSelReturn:
         instance = inspect_named_instance(self.unit)
@@ -429,7 +434,7 @@ def _diagnostics_report(inventory: Inventory) -> _Report:
 class menu(c_menu):
     """OpenVPN inventory and explicitly confirmed client operations."""
 
-    _VERSION_: str = "0.6.0"
+    _VERSION_: str = "0.7.0"
     inventory: Inventory
 
     def onEnterMenu(self) -> None:

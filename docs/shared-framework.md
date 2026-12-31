@@ -10,6 +10,7 @@ chybí, doplň ji v její vlastní vrstvě a převeď dotčené spotřebitele.
 
 | Potřeba | Společný vstup | Příklad |
 |---|---|---|
+| Zálohy jednoho adresáře a 7z | [JBLibs.archive_backup](../libs/JBLibs/docs/storage.md) pro vytvoření, výpis, ověření a načtení jednoho šifrovaného souboru. | Jednotlivé instance Node-RED a [OpenVPN](../libs/app/menus/app_46_openvpn_manager/README.md#zálohy-a-obnova-serveru). Kontroly CA, náhled a potvrzení vlastní OpenVPN. |
 | Podaplikace v HOME | `libs/app/menus/menuBoss.py` automaticky načítá `app_*/menu.py` | PHP Manager |
 | Odpojení a návrat do menu | `libs/app/menu_screen.py`, [návod](../readme.md#návrat-po-výpadku-terminálu) | Spouštěč obalí jen běžné interaktivní menu. Návrat přes `runtime_lock` a JBLibs `select()` znovu ověřuje proces a socket. Podaplikace vlastní Screen nespouštějí. JBLibs `idleExitCheck` a `idleExitSafe` chrání celý řetězec menu, SysApps určuje čas a ověřuje odpojení i stav operace. [Mapa menu a jejich čistého stavu](menu-idle.md) popisuje všechny vestavěné konzumenty. Čistý odchod prochází exit hooky s možností veta bez opakovaného vstupu. Neznámé editory se automaticky neopouštějí. |
 | Menu, položky a návrat | `JBLibs.c_menu`, `c_menu_item`, `c_menu_block_items`, `onSelReturn` | Podmenu CLI/FPM při výběru řady PHP |

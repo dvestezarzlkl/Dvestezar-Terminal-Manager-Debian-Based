@@ -56,6 +56,11 @@ class Result:
     removed: bool
 
 
+def _bundle_names(cn: str) -> set[str]:
+    return {*_bundle_files(cn), "ta.key", "tls-crypt.key", f"{cn}.pem", f"{cn}.csr",
+            f"{cn}.p12", f"{cn}.zip"}
+
+
 def _client_files(target: Target, cn: str) -> tuple[ManagedPathSnapshot, ...]:
     """Snapshot exact Webmin client filenames. Never replace or delete an unknown bundle."""
     protected = {
@@ -67,8 +72,7 @@ def _client_files(target: Target, cn: str) -> tuple[ManagedPathSnapshot, ...]:
     candidates = [target.ca.index.parent / f"{cn}.{suffix}" for suffix in ("key", "pem", "csr", "crt")]
     if snapshot_output(directory).kind != "missing":
         trusted_directory(directory)
-        allowed = {*_bundle_files(cn), "ta.key", "tls-crypt.key", f"{cn}.pem", f"{cn}.csr",
-                   f"{cn}.p12", f"{cn}.zip"}
+        allowed = _bundle_names(cn)
         for path in sorted(directory.iterdir()):
             if path.name not in allowed:
                 raise RemovalConflict
