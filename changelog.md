@@ -5,6 +5,7 @@
 - Setup i plánovaný Update používají fyzický `venv310` v kořeni. Ověřují funkčnost pip a připnuté balíky. Dočasná příprava a obnova při chybě probíhají mimo `.git`. Nové prostředí se vytvoří pro dostupný Python 3.10+ (#3843).
 - Oprava spuštěná přes `sys_apps --update` pozná vlastníka obou zámků i při jiném názvu instalačního adresáře (#3843).
 - První setup doplní povinný submodul JBLibs také po obyčejném klonování. Před výměnou kontroluje totožnost původního adresáře a při aktivaci použije výhradně předem připravené balíky (#3843).
+- Při přechodu ze staršího plánovače ověří instalátor přesnou cílovou revizi i připravené verze balíků. Při aktivaci už nepotřebuje přístup k jejich zdroji (#3843).
 - Odstraněny pomocné odkazy `etc_jb_sys_apps` a `log` z kořene repozitáře. Test UART ukládá protokol přímo do `cfg.LOG_DIR`. Konfigurace i logy zůstávají na svých systémových cestách.
 
 - OpenVPN Manager 0.5.0 (#3853) přizpůsobí počet klientů výšce terminálu až do 50 řádků a zobrazí až 48 znaků CN. Rozliší stavy certifikátů, relací, souhrny a neověřenou konfiguraci CA. Diagnostika uvádí prošlé záznamy v indexu.

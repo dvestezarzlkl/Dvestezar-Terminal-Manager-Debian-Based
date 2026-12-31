@@ -126,6 +126,44 @@ class PhysicalRuntimeTests(unittest.TestCase):
         with self.assertRaises(runtime.ScheduledRuntimeError):
             runtime._pip_wheel(self.root)
 
+    def test_legacy_offline_payload_requires_matching_pins_and_interpreter(self) -> None:
+        self.existing(True)
+        rt = runtime.ScheduledRuntime(self.root)
+        binary = Path("/usr/bin/python3.12")
+        (self.target.parent / "requirements.txt").write_text("pkg==1\n")
+        with patch.object(rt, "usable_python", return_value=binary), patch.object(rt, "_require") as run:
+            with self.assertRaises(runtime.ScheduledRuntimeError):
+                rt.prepare_legacy_payload("pkg==2\n", binary)
+            with self.assertRaises(runtime.ScheduledRuntimeError):
+                rt.prepare_legacy_payload("pkg==1\n", Path("/usr/bin/python3.10"))
+            run.assert_not_called()
+            rt.env["PIP_FIND_LINKS"] = "/no-index-during-activation"
+            rt.prepare_legacy_payload("pkg==1\n", binary)
+            self.assertNotIn("PIP_FIND_LINKS", rt.env)
+            self.assertEqual(rt.env["PIP_NO_INDEX"], "1")
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[-1], "pkg==1")
+        self.assertTrue(self.live.is_symlink())
+
+    def test_legacy_launchers_bound_to_the_new_venv_or_rejected(self) -> None:
+        self.existing(True)
+        rt = runtime.ScheduledRuntime(self.root)
+        rt.binary = Path("/usr/bin/python3.12")
+        rt.python = self.live / "bin/python"
+        self.live.unlink()
+        for root in (self.live, self.target):
+            (root / "bin").mkdir(parents=True)
+            (root / "lib/python3.12/site-packages").mkdir(parents=True)
+        launcher = self.target / "bin/pip"
+        launcher.write_text("#!/tmp/unrelated\n")
+        with patch.object(rt, "_require"), patch.object(rt, "verify_dependencies", return_value=True):
+            with self.assertRaises(runtime.ScheduledRuntimeError):
+                rt._install_legacy_payload(self.target)
+            launcher.write_text(f"#!{self.target}/bin/python\npass\n")
+            rt._install_legacy_payload(self.target)
+        self.assertEqual((self.live / "bin/pip").read_text(), f"#!{self.live}/bin/python\npass\n")
+        self.assertEqual(launcher.read_text(), f"#!{self.target}/bin/python\npass\n")
+
     def test_foreign_lock_refused(self) -> None:
         with patch.object(setup, "try_acquire_interactive_lock", return_value=(None, None)):
             with self.assertRaises(runtime.ScheduledRuntimeError), setup.setup_locks():

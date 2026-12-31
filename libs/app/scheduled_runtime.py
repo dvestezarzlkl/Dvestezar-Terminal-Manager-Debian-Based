@@ -93,6 +93,7 @@ class ScheduledRuntime:
         self.wheels = self.area / "wheels"
         self.manifest = self.area / "requirements.txt"
         self.binary: Path | None = None
+        self._legacy_payload: Path | None = None
         self._active: os.stat_result | None = None
         self.replace_venv = False
         self.checkout = self.area / "checkout"
@@ -183,6 +184,57 @@ class ScheduledRuntime:
         self.env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_INDEX="1")
         self._install_pins()
 
+    def prepare_legacy_payload(self, requirements: str, binary: Path) -> None:
+        """A running 2.26.21 scheduler passes installed packages, not wheels."""
+        source = self.original
+        if source is None or source == self.live or self.usable_python() != binary:
+            raise ScheduledRuntimeError("Unverified legacy environment.")
+        manifest = source.parent / "requirements.txt"
+        meta = manifest.lstat()
+        if (not stat.S_ISREG(meta.st_mode) or meta.st_uid or meta.st_mode & 0o022
+                or meta.st_size > 65536 or manifest.read_text(encoding="utf-8") != requirements):
+            raise ScheduledRuntimeError("Prepared dependencies do not match the release.")
+        self.env.pop("PIP_FIND_LINKS", None)
+        self.env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_INDEX="1")
+        self.manifest.write_text(requirements, encoding="utf-8")
+        self._require(str(source / "bin/python"), "-I", "-c",
+                      "import sys,importlib.metadata as m;"
+                      "sys.exit(any(m.version(n)!=v for n,v in (s.split('==') for s in sys.argv[1:])))",
+                      *requirements.splitlines())
+        self._legacy_payload = source
+        self.binary = binary
+        self.replace_venv = True
+
+    def _install_legacy_payload(self, source: Path) -> None:
+        """Build a fresh venv at its final path. Keep the old updater's files intact."""
+        self._require(str(self.binary), "-I", "-m", "venv", "--without-pip", str(self.live))
+        (site,) = (self.live / "lib").glob("python*/site-packages")
+        packages = source / site.relative_to(self.live)
+        for directory in (source / "bin", source / "lib", packages.parent, packages):
+            _trusted_dir(directory)
+        if any(path.is_symlink() for path in packages.rglob("*")):
+            raise ScheduledRuntimeError("Unsupported link in staged packages.")
+        shutil.copytree(packages, site, dirs_exist_ok=True, symlinks=True,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        # Keep venv's new Python links and activation scripts. Only console
+        # entry points generated for the prepared interpreter are transferable.
+        for launcher in (source / "bin").iterdir():
+            dest = self.live / "bin" / launcher.name
+            if os.path.lexists(dest):
+                continue
+            info = launcher.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_mode & 0o022
+                    or info.st_size > 1048576):
+                raise ScheduledRuntimeError("Unsafe prepared launcher.")
+            first, _, body = launcher.read_bytes().partition(b"\n")
+            if first != b"#!" + os.fsencode(source / "bin/python"):
+                raise ScheduledRuntimeError("Unexpected prepared launcher interpreter.")
+            dest.write_bytes(b"#!" + os.fsencode(self.python) + b"\n" + body)
+            dest.chmod(info.st_mode & 0o755)
+        self._require(str(self.live / "bin/pip"), "--version")
+        if not self.verify_dependencies():
+            raise ScheduledRuntimeError("Converted dependencies failed pip check.")
+
     def prepare(self, sha: str, version: str, library_sha: str, requirements: str | None) -> None:
         """Exercise target code offline against its own checkout and exact gitlink."""
         usable = self.usable_python()
@@ -231,6 +283,9 @@ class ScheduledRuntime:
         self.live.mkdir(mode=0o755)
         self._active = self.live.lstat()
         self.python = self.live / "bin/python"
+        if self._legacy_payload is not None:
+            self._install_legacy_payload(self._legacy_payload)
+            return
         self._seed(self.live)
         self._install_pins()
 

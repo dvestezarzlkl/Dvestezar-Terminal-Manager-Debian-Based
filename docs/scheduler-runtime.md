@@ -24,6 +24,8 @@ The installer and scheduler share one transaction. Before changing the active pa
 
 Only the old absolute `.git/sysapps-runtime-*/venv` link owned by root is eligible for conversion. Historical Git directories are left intact. Do not remove them by wildcard. A foreign link or an unknown directory requires inspection. Retained test copies belong on the test VM.
 
+The 2.26.21 scheduler disables package downloads during setup. Only when that scheduler owns both locks and its pending SHA matches HEAD can setup reuse its freshly installed packages offline. The prepared manifest, installed versions and interpreter must match. Setup recreates the Python environment at the final path, transfers the prepared packages and binds their console commands to the new interpreter. It checks pip and dependencies before accepting the installation. Ordinary setup and subsequent releases use the wheel preparation described above.
+
 An update starts with the **installed** updater. Older 2.26.20 and 2.26.21 clients make different bootstrap decisions. Verify the actual final path with `test -d venv310 && test ! -L venv310`, `venv310/bin/python -I -m pip check`, a fresh process, exact Git identities and a new Hub receipt. A release reporting success with a symlink is ineligible for promotion. When repairing an interrupted install, finish with `sys_apps --update`. Never delete a pending marker manually.
 
 ## Development channel transition
