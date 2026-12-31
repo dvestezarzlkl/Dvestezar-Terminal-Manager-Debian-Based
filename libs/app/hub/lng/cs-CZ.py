@@ -77,8 +77,14 @@ TXT_HUB_PACKAGE_PASSWORD_MISMATCH = "Hesla balíku se neshodují."
 TXT_HUB_PACKAGE_OUTPUT = "Šifrovaný balík nastavení SysApps Hub (jeden řádek):"
 TXT_HUB_PACKAGE_INPUT = "Vložte šifrovaný balík nastavení SysApps Hub:"
 TXT_HUB_IMPORT_CONFIRM = "Importovat a nahradit současné databázové nastavení SysApps Hub?"
-TXT_HUB_SCHEMA_CONFIRM = "Vytvořit nakonfigurovanou databázi podle potřeby a aplikovat důvěryhodné migrace SysApps Hub?"
-TXT_HUB_SCHEMA_FLEET_CONFIRM = "POZOR: Aplikace čekajících migrací Hubu ({current} -> {latest}) může zastavit synchronizaci starších klientů SysApps, kteří novější schéma neznají. Jsou VŠICHNI klienti Hubu aktualizovaní na tuto verzi SysApps a je vytvořená záloha sdílené databáze?"
+TXT_HUB_SCHEMA_CONFIRM = (
+    "Aktualizovat schéma SysApps Hub?\n"
+    "Pokud databáze chybí, vytvoří se."
+)
+TXT_HUB_SCHEMA_FLEET_CONFIRM = (
+    "POZOR! Hub {current} -> {latest} může přerušit{gap}synchronizaci starších klientů.\n"
+    "Jsou všichni klienti aktualizovaní{gap}a máte ověřenou zálohu sdílené DB?"
+)
 TXT_HUB_SYNC_CONFIRM = "Synchronizovat nyní toto zařízení a všechny registrované poskytovatele?"
 TXT_HUB_SYNC_CORE = "Základní inventář byl synchronizován."
 TXT_HUB_WARNING = "Upozornění"

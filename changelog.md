@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.24-rc.1
+
+- Potvrzení aktualizace schématu Hubu (#3853) mají v češtině i angličtině vlastní rámeček do 78 sloupců. Varování před ztrátou synchronizace a dotaz na klienty a zálohu jsou na samostatných řádcích. V užším terminálu se každý z nich rozdělí na dva.
+
 ## v2.26.23
 
 - OpenVPN Manager 0.8.0 (#3853) přináší fulltextový filtr F3, obnovu certifikátu se zachováním IP a CCD, odeslání jednoho profilu a šifrovanou zálohu 7z. Obnova kontroluje odvolané certifikáty a rezervace adres proti živému stavu.

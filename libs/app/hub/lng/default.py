@@ -77,8 +77,14 @@ TXT_HUB_PACKAGE_PASSWORD_MISMATCH = "Package passwords do not match."
 TXT_HUB_PACKAGE_OUTPUT = "Encrypted SysApps Hub settings package (one line):"
 TXT_HUB_PACKAGE_INPUT = "Paste the encrypted SysApps Hub settings package:"
 TXT_HUB_IMPORT_CONFIRM = "Import and replace the current SysApps Hub database settings?"
-TXT_HUB_SCHEMA_CONFIRM = "Create the configured database if needed and apply trusted SysApps Hub migrations?"
-TXT_HUB_SCHEMA_FLEET_CONFIRM = "WARNING: Applying pending Hub schema migrations ({current} -> {latest}) may stop synchronization on older SysApps clients that do not know the newer schema. Have you upgraded ALL Hub clients to this SysApps version and backed up the shared database?"
+TXT_HUB_SCHEMA_CONFIRM = (
+    "Update the SysApps Hub schema?\n"
+    "A missing database will be created."
+)
+TXT_HUB_SCHEMA_FLEET_CONFIRM = (
+    "WARNING! Hub {current} -> {latest} may{gap}stop older clients from syncing.\n"
+    "Have you updated all clients{gap}and verified the shared DB backup?"
+)
 TXT_HUB_SYNC_CONFIRM = "Synchronize this device and all registered providers now?"
 TXT_HUB_SYNC_CORE = "Core inventory synchronized."
 TXT_HUB_WARNING = "Warning"

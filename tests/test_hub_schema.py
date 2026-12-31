@@ -417,6 +417,43 @@ class HubSchemaTests(unittest.TestCase):
             HubSettingsMenu.initialize_schema(None, None)
             ask.assert_called_once()
 
+    def test_schema_confirmations_fit_the_terminal_after_a_wide_menu(self) -> None:
+        from contextlib import redirect_stdout
+        from importlib import import_module
+        from io import StringIO
+        from os import terminal_size
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from libs.JBLibs import input as ui
+        from libs.JBLibs.term import text_remove_terminal_ASCII_ESC
+        from libs.app.hub import menu
+
+        status = SimpleNamespace(schema_version=17, latest_schema_version=18)
+        for language in ("cs-CZ", "default"):
+            labels = import_module(f"libs.app.hub.lng.{language}")
+            for columns, warning_rows in ((48, 4), (64, 4), (80, 2), (188, 2)):
+                output = StringIO()
+                with (
+                    self.subTest(language=language, columns=columns),
+                    patch.object(menu, "TXT_HUB_SCHEMA_CONFIRM", labels.TXT_HUB_SCHEMA_CONFIRM),
+                    patch.object(menu, "TXT_HUB_SCHEMA_FLEET_CONFIRM", labels.TXT_HUB_SCHEMA_FLEET_CONFIRM),
+                    patch.object(menu, "get_terminal_size", return_value=terminal_size((columns, 24))),
+                    patch.object(ui, "_minMessageWidth", 240),
+                    patch.object(ui, "getKey", side_effect=["y", "n"]),
+                    patch.object(ui, "print_processing_status"),
+                    patch.object(menu.hub_runtime, "refresh_status", return_value=status),
+                    patch.object(menu.hub_runtime, "initialize_schema") as apply,
+                    redirect_stdout(output),
+                ):
+                    menu.HubSettingsMenu.initialize_schema(None, None)
+                    apply.assert_not_called()
+                    lines = text_remove_terminal_ASCII_ESC(output.getvalue()).splitlines()
+                    self.assertEqual(len(lines), 6 + warning_rows + 4)
+                    self.assertEqual({len(line) for line in lines}, {min(78, columns - 1)})
+                    self.assertTrue(all(line.startswith("---") and line.endswith("---") for line in lines))
+                    self.assertIn("17 -> 18", lines[7])
+                    self.assertIn("zálohu" if language == "cs-CZ" else "backup", lines[-4])
+
     def test_schema_status_text_exposes_optional_upgrade(self):
         from unittest.mock import patch
         from libs.app.hub import menu as hub_menu

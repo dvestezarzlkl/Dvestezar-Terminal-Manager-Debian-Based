@@ -8,7 +8,7 @@ loadLng()
 
 from libs.JBLibs.c_menu import c_menu, c_menu_block_items, c_menu_item, c_menu_title_label, onSelReturn
 from libs.JBLibs.input import anyKey, confirm, get_input, get_pwd, select, select_item
-from libs.JBLibs.term import cls, en_color, text_color
+from libs.JBLibs.term import cls, en_color, get_terminal_size, text_color
 from libs.app import cfg
 from libs.app.runtime_flags import local_settings_override_enabled
 from libs.app.settings_package import (
@@ -518,7 +518,10 @@ class HubSettingsMenu(c_menu):
         return onSelReturn().errRet(hub_runtime.status_text())
 
     def initialize_schema(self, selItem: c_menu_item) -> onSelReturn:
-        if not confirm(TXT_HUB_SCHEMA_CONFIRM):
+        # A positive width overrides the previous menu's (possibly much wider) frame.
+        full_width = 78
+        width = max(1, min(full_width, get_terminal_size().columns - 1))
+        if not confirm(TXT_HUB_SCHEMA_CONFIRM, minMessageWidth=width):
             return onSelReturn().errRet(TXT_HUB_CANCELLED)
         # Any pending migration on an existing shared DB requires explicit
         # fleet/backup confirmation. Never hard-code a historical schema cutoff.
@@ -527,10 +530,12 @@ class HubSettingsMenu(c_menu):
             status.schema_version > 0
             and status.latest_schema_version > status.schema_version
         ):
-            if not confirm(TXT_HUB_SCHEMA_FLEET_CONFIRM.format(
+            warning = TXT_HUB_SCHEMA_FLEET_CONFIRM.format(
                 current=status.schema_version,
                 latest=status.latest_schema_version,
-            )):
+                gap=" " if width == full_width else "\n",
+            )
+            if not confirm(warning, minMessageWidth=width):
                 return onSelReturn().errRet(TXT_HUB_CANCELLED)
         print("SysApps Hub: applying database migrations...")
         ok, message = hub_runtime.initialize_schema()
