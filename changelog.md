@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.23
+
+- OpenVPN Manager 0.8.0 (#3853) přináší fulltextový filtr F3, obnovu certifikátu se zachováním IP a CCD, odeslání jednoho profilu a šifrovanou zálohu 7z. Obnova kontroluje odvolané certifikáty a rezervace adres proti živému stavu.
+- Na Hubu 017 pokračuje běžná synchronizace bez inventury OpenVPN. Sběr serverů, sítí, klientů a certifikátů se aktivuje od schématu 018. Centrální migraci provede správce jednou po ověření všech klientů a aktuální zálohy. Aktualizace aplikace schéma nemění.
+- Setup i plánovač (#3843) zachovávají fyzický adresář `venv310` v kořeni a ověřují funkčnost pip. Příprava prostředí probíhá mimo `.git`.
+
 ## v2.26.23-rc.4
 
 - OpenVPN Manager 0.8.0 (#3853) a Hub přidávají jednosměrnou inventuru serverů, sítí, klientů a všech sériových čísel certifikátů. Přehled `vpn` odliší aktivní VPN IP od rezervace CCD, neověřený stav od odpojení a odvolání v indexu CA od výskytu v podepsaném CRL.
