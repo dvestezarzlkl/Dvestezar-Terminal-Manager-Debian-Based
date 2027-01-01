@@ -2,6 +2,7 @@
 
 ## v2.26.24-rc.1
 
+- JBLibs 1.3.10 opravuje výčet instancí systemd na Ubuntu 20.04 (#3853). OpenVPN Manager rozpozná i běžící klienty při odsazeném záhlaví. Stroj se samotnými klienty ohlásí do Hubu nulový počet serverů. Při neúplném výčtu se dosavadní inventura zachová.
 - Potvrzení aktualizace schématu Hubu (#3853) mají v češtině i angličtině vlastní rámeček do 78 sloupců. Varování před ztrátou synchronizace a dotaz na klienty a zálohu jsou na samostatných řádcích. V užším terminálu se každý z nich rozdělí na dva.
 
 ## v2.26.23

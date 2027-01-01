@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timezone
 import os
+import subprocess
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -44,6 +45,36 @@ class OpenVpnHubTest(unittest.TestCase):
         assert isinstance(server, HubOpenVpnServer)
         _validate(server)
         return server
+
+    def test_focal_client_only_host_uses_shared_systemd_listing(self) -> None:
+        # Replay the legacy layout through the real JBLibs parser and OpenVPN collector.
+        names = ("openvpn@legacy.service", "openvpn@remote.service")
+        for config in ("legacy.conf", "remote.conf"):
+            self.site.write(config, "client\ndev tun\n")
+        umbrella = self.site.unit()
+        umbrella.ExecStart = "{ path=/bin/true ; argv[]=/bin/true ; ignore_errors=no ; }"
+        units = {"openvpn.service": umbrella, names[0]: self.site.unit(), names[1]: self.site.unit("remote.conf")}
+        files = "openvpn@.service indirect enabled\nopenvpn.service enabled enabled\n"
+        running = (
+            "  UNIT LOAD ACTIVE SUB DESCRIPTION\n"
+            "  openvpn.service loaded active exited OpenVPN service\n"
+            "  openvpn@legacy.service loaded active running OpenVPN connection to legacy\n"
+            "  openvpn@remote.service loaded active running OpenVPN connection to remote\n"
+            "\n3 loaded units listed.\n"
+        )
+        with patch.object(vpn, "haveSystemd", return_value=True), patch.object(
+            vpn, "_unit_status", side_effect=units.__getitem__,
+        ), patch("libs.JBLibs.systemdService.subprocess.run") as run:
+            run.side_effect = [subprocess.CompletedProcess([], 0, text, "") for text in (files, running, files, "")]
+            inventory = vpn.inspect_inventory(self.site.roots, fixtures._NOW)
+            incomplete = vpn.inspect_inventory(self.site.roots, fixtures._NOW)
+
+        self.assertEqual([item.unit for item in inventory.instances], list(names))
+        self.assertTrue(all(item.role is vpn.Role.CLIENT and item.running for item in inventory.instances))
+        with patch.object(provider, "inspect_inventory", side_effect=[inventory, incomplete]):
+            self.assertEqual(provider.hub_collect(self.context).items, ())
+            with self.assertRaisesRegex(ValueError, "discovery incomplete"):
+                provider.hub_collect(self.context)
 
     def test_only_servers_and_public_fields_repeated_cn_history(self) -> None:
         instance = self.instance()
