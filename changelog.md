@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.25
+
+- Hub ukládá stav `OK+` z auditu SSH, takže účty s přístupem omezeným na povolené IP rozsahy projdou synchronizací a lze je vyhledat stejným filtrem (#3758).
+
 ## v2.26.25-rc.1
 
 - Hub při synchronizaci auditu SSH přijímá stav `OK+` pro bezpečné účty s přístupem omezeným na povolené IP rozsahy. Zápis i filtr používají stejný seznam platných stavů (#3758).
