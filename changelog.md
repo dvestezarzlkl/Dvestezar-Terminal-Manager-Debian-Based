@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.24
+
+- OpenVPN Manager na Ubuntu 20.04 díky JBLibs 1.3.10 rozpozná i klientské instance ve výpisu systemd s odsazeným záhlavím. Host s pouhými klienty úspěšně nahlásí Hubu nula serverů. Při chybě výčtu se dosavadní inventura zachová (#3853).
+- Potvrzení migrace Hubu v češtině i angličtině zalamuje varování a dotaz na ověření klientů a zálohy podle šířky terminálu. Rámeček má nejvýše 78 sloupců (#3853).
+
 ## v2.26.24-rc.1
 
 - JBLibs 1.3.10 opravuje výčet instancí systemd na Ubuntu 20.04 (#3853). OpenVPN Manager rozpozná i běžící klienty při odsazeném záhlaví. Stroj se samotnými klienty ohlásí do Hubu nulový počet serverů. Při neúplném výčtu se dosavadní inventura zachová.
