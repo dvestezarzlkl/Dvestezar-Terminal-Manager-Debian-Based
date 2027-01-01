@@ -76,6 +76,7 @@ _PTUUID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _DEVICE_NAME_RE = re.compile(r"^[A-Za-z0-9._:+-]{1,128}$")
 _SERVICE_SOURCE_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _SSH_USERNAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*[$]?$")
+_SSH_SECURITY_RISKS = frozenset({"OK+", "OK", "WARN", "CRIT", "UNK"})
 _FIREWALL_RULE_UID_RE = re.compile(r"^[0-9a-f]{32}$")
 _FIREWALL_INTERFACE_RE = re.compile(r"^[a-zA-Z0-9_.+-]{0,15}$")
 _BREAK_GLASS_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -1458,7 +1459,7 @@ class HubDatabase:
                 raise ValueError("SSH AuthenticationMethods exceeds column limit.")
             if len(item.permit_root_login) > 32:
                 raise ValueError("SSH PermitRootLogin exceeds column limit.")
-            if item.risk not in {"OK", "WARN", "CRIT", "UNK"}:
+            if item.risk not in _SSH_SECURITY_RISKS:
                 raise ValueError("Invalid SSH security risk.")
             if len(item.risk_reason) > 255:
                 raise ValueError("SSH security risk reason exceeds column limit.")
@@ -1519,7 +1520,7 @@ class HubDatabase:
     ) -> tuple[HubSshSecurityAccountRecord, ...]:
         """Read-only central inventory surface for future Hub UI/API."""
         normalized_risk = str(risk or "").strip().upper()
-        if normalized_risk and normalized_risk not in {"OK+", "OK", "WARN", "CRIT", "UNK"}:
+        if normalized_risk and normalized_risk not in _SSH_SECURITY_RISKS:
             raise ValueError("Invalid SSH security risk filter.")
         accounts = table_identifier(self.settings, "ssh_security_accounts")
         hosts = table_identifier(self.settings, "hosts")

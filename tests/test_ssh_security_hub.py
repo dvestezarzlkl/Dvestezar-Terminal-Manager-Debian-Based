@@ -427,6 +427,22 @@ class SshSecurityDatabaseTests(unittest.TestCase):
         self.assertEqual(result.item_count, 1)
         self.assertEqual(cursor.executemany_calls[0][1][0][5], "ON")
 
+    def test_writer_preserves_cidr_restricted_account_risk(self) -> None:
+        cursor = _Cursor()
+        connection = self._bind(cursor)
+        snapshot = HubProviderSnapshot(
+            "ssh_security_accounts",
+            "ssh_security_accounts",
+            (self._item("admin", "OK+"),),
+            min_schema_version=11,
+        )
+
+        result = self.db.sync_provider("machine-1", snapshot)
+
+        self.assertEqual(result.item_count, 1)
+        self.assertEqual(connection.commits, 1)
+        self.assertEqual(cursor.executemany_calls[0][1][0][12], "OK+")
+
     def test_writer_rejects_duplicate_username_before_database_change(self):
         cursor = _Cursor()
         connection = self._bind(cursor)

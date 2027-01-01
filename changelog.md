@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.25-rc.1
+
+- Hub při synchronizaci auditu SSH přijímá stav `OK+` pro bezpečné účty s přístupem omezeným na povolené IP rozsahy. Zápis i filtr používají stejný seznam platných stavů (#3758).
+
 ## v2.26.24
 
 - OpenVPN Manager na Ubuntu 20.04 díky JBLibs 1.3.10 rozpozná i klientské instance ve výpisu systemd s odsazeným záhlavím. Host s pouhými klienty úspěšně nahlásí Hubu nula serverů. Při chybě výčtu se dosavadní inventura zachová (#3853).
