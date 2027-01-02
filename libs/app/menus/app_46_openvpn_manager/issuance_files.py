@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
-from typing import Callable, Iterator
+from typing import Callable, ContextManager, Iterator
 
 from libs.JBLibs.managed_fs import (
     ManagedFsError, ManagedPathSnapshot, ensure_managed_file, restore_managed_path, snapshot_managed_path,
@@ -66,12 +66,12 @@ def trusted_directory(path: Path) -> None:
 
 
 @contextmanager
-def issuance_lock(ca: WebminCA) -> Iterator[None]:
-    """Serialize SysApps issuance and recovery for the same CA index."""
+def openvpn_file_lock(directory: Path, *, initialization: bool = False) -> Iterator[None]:
+    """Serialize local CA operations or creation of new OpenVPN instances."""
     import fcntl
 
-    trusted_directory(ca.index.parent)
-    lock = ca.index.parent / ".sysapps-openvpn-issue.lock"
+    trusted_directory(directory)
+    lock = directory / (".sysapps-openvpn-init.lock" if initialization else ".sysapps-openvpn-issue.lock")
     fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         info = os.fstat(fd)
@@ -85,6 +85,11 @@ def issuance_lock(ca: WebminCA) -> Iterator[None]:
         yield
     finally:
         os.close(fd)
+
+
+def issuance_lock(ca: WebminCA) -> ContextManager[None]:
+    """Serialize issuance and recovery for the selected CA."""
+    return openvpn_file_lock(ca.index.parent)
 
 
 def _serialize(pending: PendingIssuance) -> bytes:

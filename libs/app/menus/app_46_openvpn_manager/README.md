@@ -8,6 +8,33 @@ Lokální správa úkolu [Redmine #3853](https://plan.zlkl.tech/issues/3853). Me
 - Detail serveru zobrazuje souhrny CCD a sousedního OpenSSL `index.txt`. Revokace a platnost vycházejí z indexu a času expirace. Stav relací je počet z čerstvého úplného status souboru v1, v2 nebo v3.
 - `r` obnoví místní inventuru.
 
+### Nový server a vlastní CA
+
+V **OpenVPN Manager → n Vytvořit server a vlastní CA** upravte název instance,
+soukromou IPv4 podsíť, adresu serveru pro klientské profily, místní naslouchací
+adresu a UDP port. Zelená volba **a** zobrazí náhled před vytvořením.
+Platnost CA lze vybrat **5, 10, 15 nebo 20 let**, výchozí je 10 let.
+Náhled uvádí přesné datum expirace. Existující název ani CA nelze tímto
+průvodcem přepsat. Kontrola ověří místní adresy, síťové rozhraní,
+konflikt s dalšími servery a dostupnost portu.
+
+Vznikne samostatný server `openvpn@<název>.service` nad distribuční
+šablonou. Konfigurace je v `/etc/openvpn/<název>.conf`, vlastní CA,
+serverový klíč, certifikát, CRL a index v `keys/<název>`,
+stav a CCD v `servers/<název>` a výchozí klientský profil v
+`clients/<název>`. Soukromé soubory mají režim 0600 a adresáře instance 0700.
+Otisky CA a serverového certifikátu se uloží k autoritě a kontrolují při
+dalším vydávání klientů. Změna CA vyžaduje nové klientské certifikáty a profily.
+Nová CA má vlastní OpenSSL profil kompatibilní se stávající správou klientů.
+
+Výchozí server používá UDP, topologii subnet, pevné IP v CCD, SHA256,
+AES-GCM a TLS autentizační klíč. Komprese a export ZIP jsou vypnuté.
+Adresní pool je vypnutý, klient musí mít vlastní certifikát a CCD.
+Po vytvoření je server zastavený. V jeho detailu otevřete **s Správa služby**
+a zvolte spuštění. Spouštění při bootu je samostatná volba.
+Správa používá společné JBLibs ovládání služby, úplný status a živý žurnál.
+Síťové směrování a pravidla Firewallu nastavujte podle účelu serveru.
+
 - V detailu serverové instance otevře `l` přehled klientů. Tabulka podle CN propojí OpenSSL `index.txt`, pojmenované soubory CCD a čerstvý status OpenVPN. IP VPN pochází ze statusu, sloupec CCD ukazuje pevnou IP, pokud je v profilu zadaná. Detail zobrazuje sériová čísla a platnost všech nalezených certifikátů daného CN. Online relace se vztahuje k CN, nikoli ke konkrétnímu sériovému číslu. Stav `Neověřeno` přetrvá, pokud je status starý, chybí nebo server používá odlišnou identitu. Počet klientů na stránce vychází z výšky terminálu, nejvýše 50. CN má podle šířky až 48 znaků. F3 hledá i ve zkrácených buňkách. Dotaz `new ap` najde `new21_dalas_ap1`, `platny 10.8` vyžaduje obě části ve stejném řádku. Prázdný dotaz filtr zruší. PgUp/PgDn stránkují a F5 obnoví data se zachováním filtru.
 - Zelená označuje platný certifikát nebo aktivní připojení, žlutá prošlý certifikát nebo neověřený údaj, červená odvolaný certifikát a šedá odpojeného klienta nebo nulový počet. Počty v indexu zahrnují i historické záznamy. V základní konfiguraci se výběr profilu OpenSSL pro vydávání ověřuje odděleně od kontroly platnosti certifikátu CA.
 - V detailu serveru volba `a` ukazuje platnost veřejného certifikátu CA, příznak CA a počet záznamů v indexu. Webmin a OpenSSL nadále používají stejný index a původní konfiguraci. Přehled klientů nemá vlastní databázi.
@@ -186,6 +213,6 @@ Vyžaduje [volitelné schéma 018](../../../../docs/sysapps-hub.md#openvpn-inven
 Na 017 je volba označená a nedostupná. Lokální správa VPN zůstává funkční.
 Aktualizace SysApps ani synchronizace neprovádí migraci databáze.
 
-Testy používají syntetické rozložení legacy `keys/<instance>`, `servers/<instance>/{ccd,logs}`, `clients/<instance>` a oddělené moderní adresáře. OpenSSL CA profily se v přehledu evidují jako soubory. Přesná interpretace libovolných CA skriptů, vzdálené operace a správa volných IP jsou samostatné části navazujícího vývoje.
+Testy používají syntetické rozložení legacy `keys/<instance>`, `servers/<instance>/{ccd,logs}`, `clients/<instance>` a oddělené moderní adresáře. Ověřují novou CA, vazbu na server, vydání klienta a CCD, rezervace IP i návrat po chybě zápisu. Vzdálené operace a interpretace vlastních CA skriptů jsou samostatné části vývoje.
 
 Inventura čte pouze svázané soubory v adresářích OpenVPN. Zobrazuje bezpečná metadata a důvod, pokud něco nelze ověřit. Soubory statusu a logu se odvozují zvlášť. Provozní kontrola se opírá o [OpenVPN 2.4 manual](https://openvpn.net/community-docs/community-articles/openvpn-2-4-manual/) a [OpenSSL CA](https://docs.openssl.org/1.1.1/man1/ca/).

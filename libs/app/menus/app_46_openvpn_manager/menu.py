@@ -12,6 +12,7 @@ from .client_inventory import CertificateState, Client, current_record
 from .client_provision import IssuanceResult, client_metadata
 from .client_lifecycle import Result
 from .backup_menu import backup_dialog
+from .server_menu import ServerCreationMenu, ServerServiceMenu
 from .provision_menu import add_client_dialog, client_action_dialog, configuration_fields, mail_dialog, renew_dialog
 from .inventory import (
     CAHealth, Instance, Inventory, Issue, Role, check_ca, inspect_inventory, inspect_named_instance,
@@ -306,10 +307,15 @@ class _InstanceReport(_Report):
                 c_menu_item(text_color(TXT_VPN_ADD_CLIENT, en_color.BRIGHT_GREEN), "n", self._add_client),
                 c_menu_item(text_color(TXT_VPN_CA_CHECK, en_color.BRIGHT_CYAN), "a", self._ca_check),
                 c_menu_item(text_color(TXT_VPN_BACKUPS, en_color.BRIGHT_CYAN), "b", self._backups),
+                c_menu_item(text_color(TXT_VPN_SVC_MENU, en_color.BRIGHT_CYAN), "s", self._service),
             ))
 
     def _backups(self, item: c_menu_item) -> onSelReturn:
         return backup_dialog(self.unit)
+
+    def _service(self, item: c_menu_item) -> onSelReturn:
+        ServerServiceMenu(self.unit).run()
+        return onSelReturn()
 
     def _configuration(self, item: c_menu_item) -> onSelReturn:
         instance = inspect_named_instance(self.unit)
@@ -434,7 +440,7 @@ def _diagnostics_report(inventory: Inventory) -> _Report:
 class menu(c_menu):
     """OpenVPN inventory and explicitly confirmed client operations."""
 
-    _VERSION_: str = "0.8.0"
+    _VERSION_: str = "0.9.0"
     inventory: Inventory
 
     def onEnterMenu(self) -> None:
@@ -451,6 +457,7 @@ class menu(c_menu):
         ]
         self.menu.extend((
             None,
+            c_menu_item(text_color(TXT_VPN_CREATE_SERVER, en_color.BRIGHT_GREEN), "n", self._create_server),
             c_menu_item(text_color(TXT_VPN_LAYOUT, en_color.BRIGHT_CYAN), "i", _startup_report(self.inventory)),
             c_menu_item(text_color(TXT_VPN_DIAG, en_color.BRIGHT_CYAN), "d", _diagnostics_report(self.inventory)),
             c_menu_item(text_color(TXT_VPN_REFRESH, en_color.BRIGHT_BLUE), "r", self._refresh),
@@ -459,3 +466,10 @@ class menu(c_menu):
     def _refresh(self, item: c_menu_item) -> onSelReturn:
         self.inventory = inspect_inventory()
         return onSelReturn()
+
+    def _create_server(self, item: c_menu_item) -> onSelReturn:
+        dialog = ServerCreationMenu()
+        dialog.run()
+        self.inventory = inspect_inventory()
+        result = dialog.lastReturn
+        return onSelReturn(ok=result.ok, err=result.err) if isinstance(result, onSelReturn) else onSelReturn()

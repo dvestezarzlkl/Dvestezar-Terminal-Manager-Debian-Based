@@ -6,6 +6,8 @@ from configparser import ConfigParser, Error as ConfigError
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from itertools import islice
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -166,6 +168,25 @@ def find_webmin_ca(instance: Instance, roots: Roots = Roots()) -> WebminCA:
     """Require one existing CA configuration which matches the server certificate and index."""
     if instance.ca_certificate is None or instance.ca_index is None or instance.working_directory is None:
         raise CAError("instance CA certificate or database is unavailable")
+    binding_path = instance.ca_certificate.parent / ".sysapps-authority.json"
+    if binding_path.exists():
+        try:
+            binding = json.loads(read_ca_file(binding_path, 4096).data)
+            server_path = instance.server.server_certificate if instance.server else None
+            if instance.config is None or server_path is None:
+                raise ValueError("server identity is missing")
+            ca = _public_certificate(instance.ca_certificate)
+            server = _public_certificate(server_path)
+            expected = {
+                "version": 1, "instance": instance.config.stem,
+                "ca_sha256": hashlib.sha256(ca.public_bytes(serialization.Encoding.DER)).hexdigest(),
+                "server_sha256": hashlib.sha256(server.public_bytes(serialization.Encoding.DER)).hexdigest(),
+            }
+            if binding != expected:
+                raise ValueError("CA binding mismatch")
+            server.verify_directly_issued_by(ca)
+        except (ValueError, KeyError, TypeError, InvalidSignature) as error:
+            raise CAError("the managed server or its dedicated CA identity changed") from error
     candidates = set(islice(roots.config.glob("*.cnf"), 129))
     candidates.update(islice(instance.ca_certificate.parent.glob("*.cnf"), 129))
     if len(candidates) > 128:

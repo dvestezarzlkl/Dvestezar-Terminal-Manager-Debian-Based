@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.26-rc.1
+
+- OpenVPN Manager 0.9.0 vytváří novou serverovou instanci s vlastní CA na 5, 10, 15 nebo 20 let, serverovým certifikátem, CRL a výchozím klientským profilem (#3853). Používá stejné vydávání klientů, volbu IP a CCD. Ověřuje konflikt cest, sítě a portu, vazbu CA na server i návrat souborů při chybě.
+- Detail OpenVPN serveru nabízí společnou správu služby JBLibs se spuštěním, zastavením, boot politikou, úplným statusem a živým žurnálem. Nový server se vytváří zastavený.
+
 ## v2.26.25
 
 - Hub ukládá stav `OK+` z auditu SSH, takže účty s přístupem omezeným na povolené IP rozsahy projdou synchronizací a lze je vyhledat stejným filtrem (#3758).
