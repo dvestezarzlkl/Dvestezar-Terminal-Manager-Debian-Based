@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.26-rc.5
+
+- JBLibs 1.3.12 opravuje společný `c_unit.stop()` pro služby i časovače: úspěch vyžaduje návrat příkazu bez chyby a ověřený stav inactive. Neznámý stav a stále běžící/deactivating jednotka nejsou úspěch. Oprava odhalená skutečným stop/start testem monitoringu platí i pro ostatní správce služeb, bez per-use workaroundu (#3893).
+
 ## v2.26.26-rc.4
 
 - Headless `sys_apps status --json` pro SambaVault/SMB, úplný CIFS invariant a Node-RED; explicitní lokální minutový collector a veřejná atomická cache pro neprivilegovaného agenta (#3893). Šablona Zabbix 7.0 má LLD, položky a triggery, rozlišení neznámého stavu a kontrolu stáří dat. Sdílí původní parsery/služby i identitu hostu, neprovádí Apply. Nečitelný sběrač má pevný timeout a nezruší dosavadní inventuru.
