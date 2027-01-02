@@ -23,6 +23,7 @@ chybí, doplň ji v její vlastní vrstvě a převeď dotčené spotřebitele.
 | Jedna volba, potvrzení, vstup | `JBLibs.input.select`, `confirm`, `get_input` | Výběr rozhraní ve Firewall Manageru |
 | Více voleb se zaškrtnutím | `JBLibs.input.select_check` nad `select` a `select_item` | Rozšíření PHP, skupiny portů a zdrojové/cílové síťové seznamy |
 | Stav a ovládání systemd | `JBLibs.systemdService.c_service`, `available_service_actions`, `run_service_action` | Node-RED a vlastní PHP-FPM |
+| Čtecí monitoring a Zabbix | [`libs/app/monitoring`](zabbix-monitoring.md), `node_red_inventory`, `host_identity` | CLI a root-owned veřejná cache. CIFS používá úplný JBLibs invariant; Node-RED používá stejný `cfg_data` a `c_service_node` jako menu. Žádné Apply/opravy ani menu lock; agent pouze čte JSON. |
 | Deklarativní stav systemd a rollback | `libs/app/systemd_desired_state_handler.py`, `read_reversible_unit_state`, `mutate_reversible_unit_state` | Desired-State handlery |
 | Sestavení běžných řádků správy služby | `libs/app/menu_service_controls.py` | Node-RED dodává vlastní překlady, PHP dodává vlastní potvrzení |
 | Názvy a data síťových seznamů | `libs/app/network_lists.py` a `menu_network_lists.py` | HOME, SSH, Firewall a Hub |

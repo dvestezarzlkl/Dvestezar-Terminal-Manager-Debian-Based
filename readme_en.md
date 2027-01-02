@@ -1,7 +1,9 @@
 # Dvestezar Terminal Manager – Debian-Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.26.26-rc.3
+v2.26.26-rc.4
+
+[Read-only status CLI and Zabbix autodiscovery](docs/zabbix-monitoring.md)
 
 [CZ](readme.md)
 

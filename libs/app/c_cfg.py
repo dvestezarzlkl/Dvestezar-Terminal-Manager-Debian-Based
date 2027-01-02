@@ -4,7 +4,6 @@ loadLng()
 
 import os, re, json5
 from typing import Union,Dict
-from .instanceHelper import getHttpsCfgStr
 
 from libs.JBLibs.helper import getLogger
 from libs.app.c_service_node import c_service_node
@@ -168,6 +167,8 @@ class cfg_data:
         """
         if not self.changed and not force:
             return
+        # Reading configuration must not import interactive terminal helpers.
+        from .instanceHelper import getHttpsCfgStr
         
         r_title, r_data, r_port, r_uiu, r_https = self.__getRgxS()
         
@@ -276,6 +277,3 @@ class cfg_data:
             if 'user' in self.uiUser:
                 return self.uiUser['user']
         return ""
-        
-            
-        

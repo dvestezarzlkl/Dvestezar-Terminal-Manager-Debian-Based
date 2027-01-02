@@ -12,27 +12,13 @@ from .service_host import configured_service_host
 from typing import Union,List
 from datetime import datetime
 import os
+from .node_red_inventory import getSysUsers, _userListFilter
 
 def defTitle(lf:bool=True) -> str:
     """
     Return default title for node instance
     """
     return cfg.MAIN_TITLE+(chr(10) if lf else "")
-
-def _userListFilter(user:str) -> bool:
-    """
-    Filter for user list
-    """
-    p=f'/home/{user}/muj-node-config.js'
-    return os.path.exists(p)
-
-def getSysUsers()->list[int,str]:
-    """
-    Return list of system users with node config file in hos home directory
-    vrací seznam uživatelů s konfiguračním souborem pro node v domovském adresáři
-    return list of tuples (index,username)
-    """
-    return getUserList(_userListFilter,True)
 
 class menu(c_menu):
     
@@ -207,6 +193,3 @@ class menu(c_menu):
             s.extend(subItems)
                         
         self.subTitle=s
-                
-        
-        

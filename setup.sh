@@ -292,6 +292,8 @@ echo "Synchronizuji SysApps scheduler..."
 "$VENV_DIR/bin/python" -m libs.app.hub.scheduler --sync-install
 echo "Synchronizuji schválenou automatickou obnovu OpenVPN..."
 "$VENV_DIR/bin/python" -m libs.app.menus.app_46_openvpn_manager.maintenance_service --sync-install
+echo "Synchronizuji již nastavený stavový sběr pro monitoring..."
+"$VENV_DIR/bin/python" -m libs.app.monitoring.service --sync-install
 
 if [ "$RUN_APP" = true ]; then
     echo "Spouštím $RUN_WRAPPER..."

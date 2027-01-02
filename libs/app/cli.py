@@ -52,6 +52,8 @@ Options:
   -v, --version  Show the installed SysApps version and exit.
   -h, --help     Show this help and exit.
       --update   Run the complete SysApps update and exit.
+  status --json Read service/mount/instance state without starting the menu.
+  status --help Show monitoring and Zabbix collector commands.
 
 The update command uses the configured local update channel and the same
 exact-release, submodule, plugin, setup and verification workflow as the menu.
@@ -101,7 +103,11 @@ def _run_direct_update(root: Path) -> int:
 def main(args: Sequence[str] | None = None) -> int:
     """Handle the public CLI when invoked with ``python -m libs.app.cli``."""
 
-    action = parse_cli_action(tuple(sys.argv[1:] if args is None else args))
+    values = tuple(sys.argv[1:] if args is None else args)
+    if values[:1] == ("status",):
+        from libs.app.monitoring.cli import main as status_main
+        return status_main(values[1:])
+    action = parse_cli_action(values)
     if action is not None:
         from libs.app import cfg
         from libs.app.runtime_log import start_record

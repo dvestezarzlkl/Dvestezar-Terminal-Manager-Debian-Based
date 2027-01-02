@@ -1,0 +1,609 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+  - uuid: fe71c0cfc5a44a9ba4c9a99b580c5402
+    name: Templates/SysApps
+  templates:
+  - uuid: dd0c631e6f8d485f809c3753af28084d
+    template: SysApps by Zabbix agent
+    name: SysApps by Zabbix agent
+    description: SysApps status schema 1. SambaVault/SMB, the complete managed CIFS
+      set, and Node-RED. No configuration changes or credentials are exposed. A disabled
+      instance is not expected to run. TCP reachability does not assert Node-RED flow
+      functionality. See docs/zabbix-monitoring.md.
+    groups:
+    - name: Templates/SysApps
+    items:
+    - uuid: 1063661b971d47259803057a8412e241
+      name: 'SysApps: Public status JSON'
+      key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      delay: '{$SYSAPPS.INTERVAL}'
+      value_type: TEXT
+      history: '0'
+      description: Read-only sanitized root-owned cache. Agent requires no sudo/UserParameter/system.run.
+        Enable with sys_apps status --enable. Unknown is never interpreted as an empty
+        inventory.
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var d=JSON.parse(value); if(d.schema_version!==1) throw 'Unsupported SysApps
+          status schema'; return value;
+    - uuid: ce7749a06a1a46a4bf2e7d0fa0d797d9
+      name: 'SysApps: Snapshot timestamp'
+      type: DEPENDENT
+      key: sysapps.generated_at
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.generated_at
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: 5a8b9d79b84f4c50b8f1e1a6db77c093
+      name: 'SysApps: Complete collection'
+      type: DEPENDENT
+      key: sysapps.collection.ok
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.collection_ok
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: e901e562f14f4485a771bfe0b50dbe9b
+      name: 'SysApps: SMB service installed'
+      type: DEPENDENT
+      key: sysapps.samba.installed
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.samba.service.installed
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: 8c6f806a679a495fae8f68e148b076db
+      name: 'SysApps: SMB service running'
+      type: DEPENDENT
+      key: sysapps.samba.running
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.samba.service.running
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: c5f84517755a4c15bf05ae0fe1ad3b04
+      name: 'SysApps: SMB service enabled at boot'
+      type: DEPENDENT
+      key: sysapps.samba.enabled
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.samba.service.enabled
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: 3675a2c54adc41a9911778e4746b0480
+      name: 'SysApps: SMB TCP/445 reachable'
+      type: DEPENDENT
+      key: sysapps.samba.tcp
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.samba.tcp_open
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: e1a9338f6b724a72a33454dfdc29e3aa
+      name: 'SysApps: SMB available'
+      type: DEPENDENT
+      key: sysapps.samba.healthy
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.samba.healthy
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: f23378339ab544048712b43499d5b2f7
+      name: 'SysApps: Configured managed CIFS mounts'
+      type: DEPENDENT
+      key: sysapps.cifs.configured
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.cifs.configured_count
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: 330ac7e7c6434b4fa4fd55e6b3c83f0c
+      name: 'SysApps: Mounted managed CIFS mounts'
+      type: DEPENDENT
+      key: sysapps.cifs.mounted
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.cifs.mounted_count
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: a714aeac0b0a4ffeb6e81a98236ca42f
+      name: 'SysApps: Missing managed CIFS mounts'
+      type: DEPENDENT
+      key: sysapps.cifs.missing
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.cifs.missing_count
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: 4055895646964351bf64c3b63717d1b9
+      name: 'SysApps: Unexpected managed CIFS mounts'
+      type: DEPENDENT
+      key: sysapps.cifs.unexpected
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.cifs.unexpected_count
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: 29d073e89567453e9cc846996e4f5408
+      name: 'SysApps: Complete managed CIFS invariant'
+      type: DEPENDENT
+      key: sysapps.cifs.healthy
+      delay: '0'
+      history: 7d
+      trends: 90d
+      value_type: UNSIGNED
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.cifs.healthy
+        error_handler: DISCARD_VALUE
+      - type: JAVASCRIPT
+        parameters:
+        - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown'; return
+          value;
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: 0a37c05480b040b18ff917caf4d9642c
+      name: 'SysApps: Version'
+      type: DEPENDENT
+      key: sysapps.version
+      delay: '0'
+      history: 1d
+      trends: '0'
+      value_type: CHAR
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.sysapps_version
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    - uuid: 01b72061c9004390a3df2624743d4ff7
+      name: 'SysApps: Stable host identity'
+      type: DEPENDENT
+      key: sysapps.host_id
+      delay: '0'
+      history: 1d
+      trends: '0'
+      value_type: CHAR
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.host_id
+        error_handler: DISCARD_VALUE
+      tags:
+      - tag: component
+        value: sysapps
+    discovery_rules:
+    - uuid: ef27172c62544cb2bd973f9012ff70db
+      name: 'SysApps: Managed CIFS mount discovery'
+      type: DEPENDENT
+      key: sysapps.cifs.discovery
+      delay: '0'
+      lifetime: 7d
+      enabled_lifetime_type: DISABLE_IMMEDIATELY
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var d=JSON.parse(value).cifs; if(d.collection_state==='unknown') throw 'Inventory
+          not verified'; return JSON.stringify(d.mounts);
+        error_handler: DISCARD_VALUE
+      lld_macro_paths:
+      - lld_macro: '{#CIFS.ID}'
+        path: $.id
+      - lld_macro: '{#CIFS.SOURCE}'
+        path: $.source
+      - lld_macro: '{#CIFS.TARGET}'
+        path: $.target
+      item_prototypes:
+      - uuid: 71bf750ca43e427b9af696c8994416c9
+        name: 'SysApps: {#CIFS.TARGET}: Configured'
+        type: DEPENDENT
+        key: sysapps.cifs.expected[{#CIFS.ID}]
+        delay: '0'
+        history: 7d
+        trends: 90d
+        value_type: UNSIGNED
+        master_item:
+          key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.cifs.mounts[?(@.id=="{#CIFS.ID}")].expected.first()
+          error_handler: DISCARD_VALUE
+        - type: JAVASCRIPT
+          parameters:
+          - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown';
+            return value;
+          error_handler: DISCARD_VALUE
+        tags:
+        - tag: component
+          value: cifs
+      - uuid: 6f3296a2dc314caca5b2a861849111db
+        name: 'SysApps: {#CIFS.TARGET}: Mounted'
+        type: DEPENDENT
+        key: sysapps.cifs.mounted[{#CIFS.ID}]
+        delay: '0'
+        history: 7d
+        trends: 90d
+        value_type: UNSIGNED
+        master_item:
+          key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.cifs.mounts[?(@.id=="{#CIFS.ID}")].mounted.first()
+          error_handler: DISCARD_VALUE
+        - type: JAVASCRIPT
+          parameters:
+          - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown';
+            return value;
+          error_handler: DISCARD_VALUE
+        tags:
+        - tag: component
+          value: cifs
+        trigger_prototypes:
+        - uuid: f9b3d00dc83c4a5a9595f4c0a5be6741
+          expression: last(/SysApps by Zabbix agent/sysapps.cifs.expected[{#CIFS.ID}])=1
+            and max(/SysApps by Zabbix agent/sysapps.cifs.mounted[{#CIFS.ID}],{$SYSAPPS.FAIL.WINDOW})=0
+          name: 'SysApps: Managed CIFS mount unavailable: {#CIFS.TARGET}'
+          priority: WARNING
+          tags:
+          - tag: scope
+            value: availability
+    - uuid: 67b08d0cf420454fa42c03c5645566af
+      name: 'SysApps: Node-RED instance discovery'
+      type: DEPENDENT
+      key: sysapps.node_red.discovery
+      delay: '0'
+      lifetime: 7d
+      enabled_lifetime_type: DISABLE_IMMEDIATELY
+      master_item:
+        key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var d=JSON.parse(value).node_red; if(d.collection_state==='unknown') throw
+          'Inventory not verified'; return JSON.stringify(d.instances);
+        error_handler: DISCARD_VALUE
+      lld_macro_paths:
+      - lld_macro: '{#NODE.ID}'
+        path: $.id
+      - lld_macro: '{#NODE.TITLE}'
+        path: $.title
+      - lld_macro: '{#NODE.USER}'
+        path: $.system_user
+      item_prototypes:
+      - uuid: 8d640a7329204a9eb8b61310324ddc93
+        name: 'SysApps: {#NODE.TITLE} ({#NODE.USER}): TCP port'
+        type: DEPENDENT
+        key: sysapps.node_red.port[{#NODE.ID}]
+        delay: '0'
+        history: 7d
+        trends: 90d
+        value_type: UNSIGNED
+        master_item:
+          key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.node_red.instances[?(@.id=="{#NODE.ID}")].port.first()
+          error_handler: DISCARD_VALUE
+        - type: JAVASCRIPT
+          parameters:
+          - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown';
+            return value;
+          error_handler: DISCARD_VALUE
+        tags:
+        - tag: component
+          value: node_red
+      - uuid: de49eaa20f1e459dbdc2cf5d9cb4dc61
+        name: 'SysApps: {#NODE.TITLE} ({#NODE.USER}): Service running'
+        type: DEPENDENT
+        key: sysapps.node_red.running[{#NODE.ID}]
+        delay: '0'
+        history: 7d
+        trends: 90d
+        value_type: UNSIGNED
+        master_item:
+          key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.node_red.instances[?(@.id=="{#NODE.ID}")].service.running.first()
+          error_handler: DISCARD_VALUE
+        - type: JAVASCRIPT
+          parameters:
+          - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown';
+            return value;
+          error_handler: DISCARD_VALUE
+        tags:
+        - tag: component
+          value: node_red
+      - uuid: 7584184f177a4b788e06acd9e82e59b6
+        name: 'SysApps: {#NODE.TITLE} ({#NODE.USER}): Enabled at boot'
+        type: DEPENDENT
+        key: sysapps.node_red.enabled[{#NODE.ID}]
+        delay: '0'
+        history: 7d
+        trends: 90d
+        value_type: UNSIGNED
+        master_item:
+          key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.node_red.instances[?(@.id=="{#NODE.ID}")].service.enabled.first()
+          error_handler: DISCARD_VALUE
+        - type: JAVASCRIPT
+          parameters:
+          - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown';
+            return value;
+          error_handler: DISCARD_VALUE
+        tags:
+        - tag: component
+          value: node_red
+      - uuid: b674c96d54604b1a988394c67fc65752
+        name: 'SysApps: {#NODE.TITLE} ({#NODE.USER}): TCP reachable'
+        type: DEPENDENT
+        key: sysapps.node_red.tcp[{#NODE.ID}]
+        delay: '0'
+        history: 7d
+        trends: 90d
+        value_type: UNSIGNED
+        master_item:
+          key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.node_red.instances[?(@.id=="{#NODE.ID}")].tcp_open.first()
+          error_handler: DISCARD_VALUE
+        - type: JAVASCRIPT
+          parameters:
+          - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown';
+            return value;
+          error_handler: DISCARD_VALUE
+        tags:
+        - tag: component
+          value: node_red
+      - uuid: 1052cf217921469e8fa7b49b9ed3fb7e
+        name: 'SysApps: {#NODE.TITLE} ({#NODE.USER}): Available'
+        type: DEPENDENT
+        key: sysapps.node_red.healthy[{#NODE.ID}]
+        delay: '0'
+        history: 7d
+        trends: 90d
+        value_type: UNSIGNED
+        master_item:
+          key: vfs.file.contents[{$SYSAPPS.STATUS.FILE}]
+        preprocessing:
+        - type: JSONPATH
+          parameters:
+          - $.node_red.instances[?(@.id=="{#NODE.ID}")].healthy.first()
+          error_handler: DISCARD_VALUE
+        - type: JAVASCRIPT
+          parameters:
+          - if(value==='null'||!/^\d+$/.test(value)) throw 'Observation unknown';
+            return value;
+          error_handler: DISCARD_VALUE
+        tags:
+        - tag: component
+          value: node_red
+        trigger_prototypes:
+        - uuid: 8f0fdf68e5694f8899c4c4123def5bd9
+          expression: last(/SysApps by Zabbix agent/sysapps.node_red.enabled[{#NODE.ID}])=1
+            and max(/SysApps by Zabbix agent/sysapps.node_red.healthy[{#NODE.ID}],{$SYSAPPS.FAIL.WINDOW})=0
+          name: 'SysApps: Node-RED instance unavailable: {#NODE.USER}'
+          priority: WARNING
+          tags:
+          - tag: scope
+            value: availability
+    macros:
+    - macro: '{$SYSAPPS.STATUS.FILE}'
+      value: /var/lib/sysapps-monitoring/status.json
+    - macro: '{$SYSAPPS.INTERVAL}'
+      value: 1m
+    - macro: '{$SYSAPPS.MAX.AGE}'
+      value: 5m
+    - macro: '{$SYSAPPS.FAIL.WINDOW}'
+      value: 2m
+  triggers:
+  - uuid: b8d415816c4242e29d1f8e13c122b627
+    expression: nodata(/SysApps by Zabbix agent/sysapps.generated_at,{$SYSAPPS.MAX.AGE})=1
+      or fuzzytime(/SysApps by Zabbix agent/sysapps.generated_at,{$SYSAPPS.MAX.AGE})=0
+    name: 'SysApps: Monitoring snapshot missing or stale'
+    priority: WARNING
+    tags:
+    - tag: scope
+      value: availability
+  - uuid: fc375a55f7444cc1b46086adda404d46
+    expression: max(/SysApps by Zabbix agent/sysapps.collection.ok,{$SYSAPPS.FAIL.WINDOW})=0
+    name: 'SysApps: Collection incomplete (state unknown)'
+    priority: WARNING
+    tags:
+    - tag: scope
+      value: availability
+  - uuid: 275869065a6c44269debb2b100e3241f
+    expression: min(/SysApps by Zabbix agent/sysapps.cifs.unexpected,{$SYSAPPS.FAIL.WINDOW})>0
+    name: 'SysApps: Unexpected managed CIFS mount'
+    priority: WARNING
+    tags:
+    - tag: scope
+      value: availability
+  - uuid: b4e6bdc033ce46a38dcd4902cc5a6c3b
+    expression: max(/SysApps by Zabbix agent/sysapps.samba.healthy,{$SYSAPPS.FAIL.WINDOW})=0
+      and (last(/SysApps by Zabbix agent/sysapps.samba.enabled)=1 or last(/SysApps
+      by Zabbix agent/sysapps.cifs.configured)>0)
+    name: 'SysApps: SMB service unavailable'
+    priority: WARNING
+    tags:
+    - tag: scope
+      value: availability

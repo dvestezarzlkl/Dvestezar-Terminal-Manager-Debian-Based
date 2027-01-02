@@ -1,0 +1,33 @@
+name: Test read-only monitoring and Zabbix template
+on:
+  push:
+    paths:
+      - 'libs/app/monitoring/**'
+      - 'libs/app/node_red_inventory.py'
+      - 'libs/app/host_identity.py'
+      - 'libs/app/c_cfg.py'
+      - 'libs/app/cli.py'
+      - 'libs/JBLibs'
+      - 'sys_apps.sh'
+      - 'assets/zabbix/**'
+      - 'tests/test_monitoring*.py'
+      - '.github/scripts/build_monitoring_template.py'
+      - '.github/workflows/test-monitoring.yml'
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.10', '3.12']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: git submodule update --init --checkout -- libs/JBLibs
+      - run: python -m pip install -r requirements.txt
+      - run: sudo install -d -m 0750 -o "$(id -u)" -g "$(id -g)" /var/log/jb_sys_apps
+      - run: python -m unittest -v tests.test_monitoring tests.test_monitoring_service tests.test_monitoring_template tests.test_cli tests.test_node_red_hub_provider tests.test_node_red_desired_state_handler

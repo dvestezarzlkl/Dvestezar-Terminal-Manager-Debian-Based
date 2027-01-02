@@ -1,7 +1,7 @@
 # Dvestezar Terminal Manager - Debian Based
 <!-- cspell:ignore submoduly,submodul,symlinku,pipx,venv,pipreqs,ensurepath,pushurl,utilitku,standartní -->
 
-v2.26.26-rc.3
+v2.26.26-rc.4
 
 [ENG](readme_en.md)
 
@@ -9,6 +9,7 @@ v2.26.26-rc.3
 
 - [OpenVPN Manager – klienti, certifikáty, profily, zálohy, obnova a inventura v Hubu](libs/app/menus/app_46_openvpn_manager/README.md)
 - [PHP Manager – výchozí moduly, šablony a zdroj balíku](docs/php-manager-readiness.md)
+- [Stavové CLI, SambaVault/CIFS/Node-RED a Zabbix autodiscovery](docs/zabbix-monitoring.md)
 
 ## Návrat po výpadku terminálu
 

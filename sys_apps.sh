@@ -17,6 +17,9 @@ cd "$SCRIPT_DIR"
 # Public bootstrap commands bypass the generated interactive run.sh wrapper.
 # This keeps CLI behavior available without importing the menu and leaves the
 # long-lived venv_run.py bootstrap unchanged for unattended compatibility.
+if [ "${1:-}" = "status" ]; then
+    exec "$SCRIPT_DIR/venv310/bin/python" -m libs.app.cli "$@"
+fi
 if [ "$#" -eq 1 ]; then
     case "$1" in
         -v|--version|-h|--help|--update)

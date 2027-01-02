@@ -13,6 +13,7 @@ import psutil
 from libs.JBLibs import __version__ as jblibs_version
 from libs.app import cfg
 from libs.app.service_host import configured_service_host
+from libs.app.host_identity import read_machine_id
 
 from .models import HubAddress, HubHostSnapshot, HubService
 
@@ -251,13 +252,7 @@ def collect_services() -> tuple[HubService, ...]:
 
 
 def _machine_id() -> str:
-    value = _text(getattr(cfg.machineInfo, "machine_id", ""))
-    if value:
-        return value
-    try:
-        return Path("/etc/machine-id").read_text(encoding="ascii").strip()
-    except OSError:
-        return ""
+    return read_machine_id(cfg.machineInfo)
 
 
 def collect_host_snapshot() -> HubHostSnapshot:

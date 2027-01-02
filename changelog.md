@@ -1,7 +1,10 @@
 # Changelog
 
-## v2.26.26-rc.3
+## v2.26.26-rc.4
 
+- Headless `sys_apps status --json` pro SambaVault/SMB, úplný CIFS invariant a Node-RED; explicitní lokální minutový collector a veřejná atomická cache pro neprivilegovaného agenta (#3893). Šablona Zabbix 7.0 má LLD, položky a triggery, rozlišení neznámého stavu a kontrolu stáří dat. Sdílí původní parsery/služby i identitu hostu, neprovádí Apply. Nečitelný sběrač má pevný timeout a nezruší dosavadní inventuru.
+
+## v2.26.26-rc.3
 - OpenVPN Manager 0.10.1 opravuje cestu WorkingDirectory v jednotce automatické obnovy. Před instalací provádí skutečný systemd-analyze verify nad službou a časovačem. Regresní test ověřuje i odmítnutí chybné varianty s uvozovkami. Změny z neúspěšné aktivace RC.2 se vrátily bez zápisu CA či certifikátů (#3853).
 
 ## v2.26.26-rc.2

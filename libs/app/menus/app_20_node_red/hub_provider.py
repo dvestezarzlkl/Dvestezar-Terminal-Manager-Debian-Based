@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from libs.app import cfg as app_cfg
-from libs.app.appHelper import getSysUsers
+from libs.app.node_red_inventory import getSysUsers
 from libs.app.c_cfg import cfg_data
 from libs.app.hub.models import (
     HubContext,
