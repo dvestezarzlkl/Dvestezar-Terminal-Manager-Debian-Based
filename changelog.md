@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.26.26-rc.2
+
+- OpenVPN Manager 0.10.0 nabízí schválenou hodinovou obnovu CRL a serverového certifikátu se stejnou CA a serverovým klíčem. Zachovává odvolání, klientské profily a CCD. Výměna serverového certifikátu zahrnuje výslovně schválený restart konkrétní instance, vrácení po chybě a zotavení z přerušeného zápisu (#3853).
+- Katalog pojmenovaných CCD tras rozlišuje push a LAN za klientem (iroute), kontroluje kolize a existující serverové trasy. Přidání klienta a jeho detail používají společný checkbox výběr. Obnova klientského certifikátu nadále ponechává celý CCD beze změny.
+- Logrotate má audit souborů, kapacity a konfliktních pravidel, náhled, dry-run a potvrzenou instalaci bez restartu a bez rotace stavového souboru. Obecný backend a metadata velkých souborů vlastní JBLibs 1.3.11.
+
 ## v2.26.26-rc.1
 
 - OpenVPN Manager 0.9.0 vytváří novou serverovou instanci s vlastní CA na 5, 10, 15 nebo 20 let, serverovým certifikátem, CRL a výchozím klientským profilem (#3853). Používá stejné vydávání klientů, volbu IP a CCD. Ověřuje konflikt cest, sítě a portu, vazbu CA na server i návrat souborů při chybě.

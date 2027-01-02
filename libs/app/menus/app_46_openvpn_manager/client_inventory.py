@@ -199,12 +199,14 @@ def client_overview(
     connections: tuple[Connection, ...] | None,
     *,
     server_serial: int | None,
+    server_common_name: str | None = None,
     links_by_cn: bool,
 ) -> ClientOverview:
     """Join canonical records by exact CN and preserve unverified source states."""
     cert_by_cn: dict[str, list[CertificateRecord]] = defaultdict(list)
     for cert in certificates or ():
-        if cert.common_name is not None and int(cert.serial, 16) != server_serial:
+        if (cert.common_name is not None and int(cert.serial, 16) != server_serial
+                and cert.common_name != server_common_name):
             cert_by_cn[cert.common_name].append(cert)
 
     # Username-based or alternative X.509 identities cannot be correlated to

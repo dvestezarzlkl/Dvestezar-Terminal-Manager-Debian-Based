@@ -91,6 +91,12 @@ def _snapshot(target: Target, roots: Roots) -> _State:
     attr = ca.index.with_name(ca.index.name + ".attr")
     if snapshot_output(attr).kind != "missing":
         add(attr)
+    # Renewal approval and the server binding are authority state. Never
+    # silently restore an older restart consent or a superseded server identity.
+    for name in (".sysapps-authority.json", ".sysapps-maintenance.json"):
+        path = ca.index.parent / name
+        if snapshot_output(path).kind != "missing":
+            add(path)
     for path in ca.issued_dir.iterdir():
         if re.fullmatch(r"[a-fA-F0-9]{1,40}\.pem", path.name):
             add(path)
@@ -108,7 +114,12 @@ def _snapshot(target: Target, roots: Roots) -> _State:
             or number is not None and (not ca.crl_number or int(files[ca.crl_number].data, 16) <= number)):
         raise BackupError("counters")
     protected = set(files)
-    eligible = {instance.config, target.clients / _DEFAULTS}
+    catalogue = target.ccd.parent / ".sysapps-ccd-routes.json"
+    eligible = {instance.config, target.clients / _DEFAULTS, catalogue}
+    if snapshot_output(catalogue).kind != "missing":
+        from .routes import load_catalogue
+        load_catalogue(target)  # Validate the typed catalogue before storing it.
+        add(catalogue)
     add(instance.config)
     for path in (target.clients / _DEFAULTS, server.pool_persist):
         if path and snapshot_output(path).kind != "missing":

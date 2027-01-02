@@ -27,6 +27,7 @@ from .issuance_files import (
     snapshot_output, trusted_directory,
 )
 from .webmin_ca import IssuedClient, WebminCA, find_webmin_ca, issue_staged, read_ca_file
+from .routes import CCDRoute, render_ccd_routes, validate_routes
 
 
 class ProvisionError(ValueError):
@@ -53,6 +54,7 @@ class ClientDraft:
     validity_days: int
     branch: str = ""
     description: str = ""
+    routes: tuple[CCDRoute, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -242,6 +244,7 @@ def validate_profile(target: Target, draft: ClientDraft) -> None:
 
 def _validate_draft(target: Target, draft: ClientDraft, roots: Roots) -> None:
     validate_profile(target, draft)
+    validate_routes(target, draft.routes, common_name=draft.common_name)
     if draft.validity_days not in validity_options(target):
         raise ProvisionError("invalid name, common name, endpoint, metadata or validity")
     if not available_addresses(target, roots).accepts(draft.address):
@@ -370,7 +373,8 @@ def _plan_files(
     previous = snapshot_output(defaults)
     output.append(Change(previous, 0o600, _json({"version": 1, "server_host": draft.server_host, "zip": False})))
     # ccd-exclusive makes this last publish step the point at which the new client can use the tunnel.
-    create(target.ccd / cn, f"ifconfig-push {draft.address} {target.network.netmask}\n".encode("ascii"), 0o644)
+    ccd_text = f"ifconfig-push {draft.address} {target.network.netmask}\n" + render_ccd_routes(draft.routes)
+    create(target.ccd / cn, ccd_text.encode("ascii"), 0o644)
     return tuple(output)
 
 

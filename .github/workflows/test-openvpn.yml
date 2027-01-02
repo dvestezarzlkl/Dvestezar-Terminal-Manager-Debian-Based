@@ -1,0 +1,47 @@
+name: Test OpenVPN lifecycle
+
+on:
+  pull_request:
+    paths:
+      - "libs/JBLibs"
+      - "libs/app/menus/app_46_openvpn_manager/**"
+      - "tests/test_openvpn*.py"
+      - "venv_run.py"
+      - "setup.sh"
+      - ".github/workflows/test-openvpn.yml"
+  push:
+    branches: [main, prerelease]
+    paths:
+      - "libs/JBLibs"
+      - "libs/app/menus/app_46_openvpn_manager/**"
+      - "tests/test_openvpn*.py"
+      - "venv_run.py"
+      - "setup.sh"
+      - ".github/workflows/test-openvpn.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Initialize exact shared framework
+        run: git submodule update --init --checkout -- libs/JBLibs
+      - name: Install pinned dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Prepare log directory
+        run: sudo mkdir -p /var/log/jb_sys_apps && sudo chown "$(id -u):$(id -g)" /var/log/jb_sys_apps
+      - name: Verify CA, client, routes, renewal and rollback
+        run: |
+          bash -n setup.sh
+          python -m unittest -v tests.test_openvpn_manager tests.test_openvpn_provision tests.test_openvpn_backup tests.test_openvpn_hub tests.test_openvpn_server_setup tests.test_openvpn_maintenance tests.test_openvpn_routes

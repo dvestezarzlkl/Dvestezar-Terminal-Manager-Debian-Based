@@ -255,6 +255,10 @@ if [ "$VENV_READY" != true ]; then
 fi
 
 # A working venv skips the initial package pass. Cover upgrades as well.
+if [ ! -x /usr/sbin/logrotate ] && apt_package_available logrotate; then
+    DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --no-remove --no-upgrade install logrotate \
+        || echo "Logrotate není dostupný. Rotaci logu ověřte před použitím v OpenVPN Manageru." >&2
+fi
 # SSH persistence is optional on minimal/offline systems.
 if [ ! -x /usr/bin/screen ] && apt_package_available screen; then
     DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends --no-remove --no-upgrade install screen \
@@ -286,6 +290,8 @@ echo "Synchronizuji SFTP CIFS boot-reconcile službu..."
 
 echo "Synchronizuji SysApps scheduler..."
 "$VENV_DIR/bin/python" -m libs.app.hub.scheduler --sync-install
+echo "Synchronizuji schválenou automatickou obnovu OpenVPN..."
+"$VENV_DIR/bin/python" -m libs.app.menus.app_46_openvpn_manager.maintenance_service --sync-install
 
 if [ "$RUN_APP" = true ]; then
     echo "Spouštím $RUN_WRAPPER..."

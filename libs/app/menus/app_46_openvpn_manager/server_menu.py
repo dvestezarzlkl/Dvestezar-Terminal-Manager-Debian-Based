@@ -18,6 +18,7 @@ from libs.app.runtime_lock import runtime_operation
 
 from .issuance_files import PendingIssuanceError
 from .inventory import Roots
+from .maintenance_service import ensure_maintenance_timer
 from .server_setup import (
     CA_YEARS, ServerDraft, ServerSetupError, check_server_environment, create_server,
     review_server, validate_draft,
@@ -52,6 +53,7 @@ class ServerCreationMenu(c_menu):
             (TXT_VPN_LISTEN, str(draft.bind_address)),
             (TXT_VPN_PORT, f"{draft.port}/UDP"),
             (TXT_VPN_CA_LIFETIME, TXT_VPN_VALID_YEARS.format(years=draft.ca_years)),
+            (TXT_VPN_MAINTENANCE, TXT_VPN_MAINT_ON if draft.automatic_renewal else TXT_VPN_MAINT_OFF),
             (TXT_VPN_CA_CERTIFICATE, str(Roots().config / "keys" / draft.name / "ca.crt")),
             (TXT_VPN_ZIP_EXPORT, TXT_VPN_ZIP_OFF),
         ])
@@ -62,6 +64,7 @@ class ServerCreationMenu(c_menu):
             c_menu_item(TXT_VPN_LISTEN, "i", self._edit, data="bind_address"),
             c_menu_item(TXT_VPN_PORT, "p", self._edit, data="port"),
             c_menu_item(TXT_VPN_CA_LIFETIME, "y", self._years),
+            c_menu_item(TXT_VPN_MAINTENANCE, "o", self._automatic),
             None,
             c_menu_item(TXT_VPN_CREATE_NOTE),
             c_menu_item(text_color(TXT_VPN_CREATE_SERVER, en_color.BRIGHT_GREEN), "a", self._create),
@@ -97,6 +100,10 @@ class ServerCreationMenu(c_menu):
             self.draft = replace(self.draft, ca_years=choice.item.data)
         return onSelReturn()
 
+    def _automatic(self, item: c_menu_item) -> onSelReturn:
+        self.draft = replace(self.draft, automatic_renewal=not self.draft.automatic_renewal)
+        return onSelReturn()
+
     def _create(self, item: c_menu_item) -> onSelReturn:
         try:
             plan = review_server(self.draft)
@@ -108,14 +115,17 @@ class ServerCreationMenu(c_menu):
                 f"{TXT_VPN_CLIENT_REMOTE}  {draft.remote}",
                 f"CA  {draft.name} CA · {plan.ca_expires:%Y-%m-%d %H:%M UTC}",
                 TXT_VPN_CREATE_NOTE, TXT_VPN_CA_BINDING,
+                TXT_VPN_MAINT_APPROVAL if draft.automatic_renewal else TXT_VPN_MAINT_OFF,
             ))
             if not confirm(heading, make_cls=True):
                 return onSelReturn()
             with runtime_operation("openvpn-create-server"):
+                if draft.automatic_renewal:
+                    ensure_maintenance_timer()
                 create_server(plan)
             self.created = True
             return onSelReturn(ok=TXT_VPN_SERVER_CREATED.format(unit=draft.unit), endMenu=True, data=draft)
-        except (ServerSetupError, ManagedFsError, PendingIssuanceError, OSError) as error:
+        except (ValueError, RuntimeError, OSError) as error:
             return onSelReturn(err=TXT_VPN_CREATE_ERROR.format(reason=str(error)))
 
 

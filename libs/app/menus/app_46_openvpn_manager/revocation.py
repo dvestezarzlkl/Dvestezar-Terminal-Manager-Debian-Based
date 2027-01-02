@@ -107,6 +107,7 @@ def _verified_index(
 
 def prepare_revocation(
     target: Target, cn: str, records: tuple[CertificateRecord, ...], passphrase: str, *, renewing: bool = False,
+    refresh_crl: bool = False,
 ) -> RevocationFiles:
     """Sign in isolation and check the issuer, time, serials and monotonic CRL number."""
     ca, path = target.ca, target.server.crl
@@ -132,16 +133,19 @@ def prepare_revocation(
     index = read_ca_file(ca.index)
     current = certificate_records(index.data.decode("utf-8"), now)
     selected = {int(r.serial, 16) for r in records}
-    if not selected or {r for r in current if r.common_name == cn} != set(records):
+    if ((not selected and not refresh_crl) or {r for r in current if r.common_name == cn} != set(records)
+            or (refresh_crl and (selected or cn or renewing))):
         raise CAError("client serials changed after preview")
     revoked = {r.serial_number for r in old}
     pending = [r for r in records if r.state is not CertificateState.REVOKED]
     indexed = {int(r.serial, 16) for r in current if r.state is CertificateState.REVOKED}
+    if refresh_crl and revoked != indexed:
+        raise CAError("CRL refresh cannot reconcile divergent revocation history")
     if renewing and (revoked != indexed or not pending):
         raise CAError("renewal cannot restore revoked access or reconcile divergent revocations")
     if not revoked <= indexed | selected:
         raise CAError("CRL contains other revocations missing from the CA index")
-    if not pending and revoked == indexed and old.next_update_utc and old.last_update_utc <= now < old.next_update_utc:
+    if not refresh_crl and not pending and revoked == indexed and old.next_update_utc and old.last_update_utc <= now < old.next_update_utc:
         return RevocationFiles(index, crl, number, index.data, crl.data, number.data if number else None)
 
     with tempfile.TemporaryDirectory(prefix="sysapps-openvpn-revoke-") as directory:

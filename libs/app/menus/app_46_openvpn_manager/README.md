@@ -39,6 +39,83 @@ Síťové směrování a pravidla Firewallu nastavujte podle účelu serveru.
 - Zelená označuje platný certifikát nebo aktivní připojení, žlutá prošlý certifikát nebo neověřený údaj, červená odvolaný certifikát a šedá odpojeného klienta nebo nulový počet. Počty v indexu zahrnují i historické záznamy. V základní konfiguraci se výběr profilu OpenSSL pro vydávání ověřuje odděleně od kontroly platnosti certifikátu CA.
 - V detailu serveru volba `a` ukazuje platnost veřejného certifikátu CA, příznak CA a počet záznamů v indexu. Webmin a OpenSSL nadále používají stejný index a původní konfiguraci. Přehled klientů nemá vlastní databázi.
 
+### Automatická obnova CRL a serverového certifikátu
+
+V detailu serveru otevřete **m Automatická obnova CRL a serverového certifikátu**.
+Záhlaví ukazuje expiraci CA, CRL a serverového certifikátu a stav hodinového
+časovače. **e** uloží schválenou politiku této instance, **r** po dalším
+potvrzení provede obnovu ihned. Vypnutí automatiky se týká jen této instance.
+
+Nový server má volbu automatiky v průvodci jako **o**. Výchozí zapnutá volba
+a finální potvrzení výslovně uvádějí dopad restartu. Dříve vytvořený server
+bez této politiky se sám nezapne. Otevřete jeho **m → e** a potvrďte dopad.
+Automatika vyžaduje spravovanou vazbu serveru na vlastní CA, nešifrovaný
+chráněný klíč autority a CA s uchováním historie stejných subjectů. U cizího
+Webmin profilu bez této vazby zůstává čtení i dosavadní správa klientů dostupná.
+Automatika autoritu nevyměňuje ani neobchází chybějící ověření.
+
+- `jb-sysapps-openvpn-maintenance.timer` každou hodinu spouští
+  `sys_apps --openvpn-maintain`. Pracuje lokálně bez Hubu. Běžící SysApps
+  operaci nepřeruší, pokus zopakuje v dalším hodinovém termínu.
+- CRL se obnoví 7 dní před expirací, i když původní CRL už propadla. Nový
+  podpis se ověří proti stejné CA a musí obsahovat přesně všechna evidovaná
+  odvolání. Čítač CRL postupuje vpřed. Server se kvůli CRL nerestartuje.
+- Serverový certifikát se obnoví 30 dní před expirací na nejvýše 3 roky,
+  vždy kratší dobu, než zbývá CA. Zůstává CA, CN i serverový klíč. Vlastní
+  starý certifikát zůstane v historii CA a neobjeví se mezi klienty.
+- **Načtení nového serverového certifikátu krátce restartuje pouze tuto
+  instanci a její klienti se musí znovu připojit.** Stávající klientské
+  certifikáty, profily, pevné IP a CCD se nemění. Zastavený server zůstává
+  zastavený a nové soubory použije při příštím spuštění.
+- Zápis používá stejný CA zámek a chráněný žurnál jako vydávání klientů.
+  Neúspěšný zápis nebo restart obnoví předchozí certifikát, index a vazbu
+  serveru a pokusí se vrátit běžící službu. Po pádu procesu příští běh
+  obnoví pouze ověřený vlastní serverový žurnál a pokračuje. CRL nikdy
+  nevrací stará oprávnění. Přerušená klientská operace má vlastní obnovu.
+- Politika je v `keys/<instance>/.sysapps-maintenance.json`, poslední úspěch
+  v `.sysapps-maintenance-result.json`. Chyby a odklady jsou v žurnálu
+  společné oneshot služby. CA u konce platnosti vyžaduje samostatný plán
+  výměny důvěry. Automatický běh ji nikdy neprodlouží ani nenahradí.
+
+### Katalog pojmenovaných CCD tras
+
+V detailu serveru otevřete **t Katalog pojmenovaných CCD tras**. Tabulka
+používá společný renderer JBLibs. **n** přidá název, síť IPv4/CIDR a režim.
+Číslo řádku otevře editaci či odebrání nepoužívané definice. Uložení katalogu
+nemění CCD, serverovou konfiguraci, kernelové trasy ani Firewall.
+
+| Režim | Zápis do vybraného CCD | Předpoklad |
+|---|---|---|
+| Trasa pro klienta | `push "route 192.168.77.0 255.255.255.0"` | Klient má dostat trasu do této sítě |
+| LAN za klientem | `iroute 192.168.79.0 255.255.255.0` | Stejná `route` je už v konfiguraci serveru a LAN nepatří jinému klientovi |
+
+Po výběru platnosti při přidání klienta se nabídne společný zaškrtávací výběr
+tras, pokud katalog není prázdný. Náhled před vystavením ukazuje zvolené názvy,
+sítě a režimy. U existujícího klienta je výběr v **t Vybrat CCD trasy klienta**.
+Potvrzené uložení nahradí jen blok `BEGIN/END SysApps CCD routes`. Pevná IP,
+komentáře, ruční trasy a ostatní volby zůstanou. Změna se projeví při novém
+připojení klienta. Certifikační Renew celý CCD zachovává.
+
+Katalog je v `servers/<instance>/.sysapps-ccd-routes.json`. Používanou definici
+nelze změnit ani odstranit, dokud ji neodpojíte od příslušných CCD. Kontrola
+odmítá výchozí trasu, duplicitní názvy/sítě, překryv s VPN sítí, více vlastníků
+LAN a neověřené CCD. Esc výběr zruší bez zápisu.
+
+### Logrotate bez restartu VPN
+
+V detailu serveru otevřete **g Rotace logu (logrotate)**. Přehled ověří skutečnou
+cestu `log`/`log-append`, volné místo a jiná pravidla v systémové konfiguraci.
+Stavový soubor, CA, index, konfigurace, certifikáty a klíče jsou vyloučené.
+**p** zobrazí návrh a skutečný `logrotate --debug`, **a** po dalším dry-runu
+a potvrzení nainstaluje pravidlo `/etc/logrotate.d/sysapps-<jednotka>`.
+
+Výchozí politika je denní rotace, nejvýše 10 MiB při spuštění systémového
+logrotate, 14 kopií a odložená komprese. `copytruncate` ponechá stejný otevřený
+log a nepotřebuje restart VPN. V krátkém intervalu mezi kopírováním a zkrácením
+se mohou ztratit poslední připsané řádky. Konfliktní cizí pravidlo se
+nepřepisuje. Obecný audit, dry-run, atomický zápis a rollback vlastní
+[JBLibs logrotate](../../../JBLibs/logrotate.md). `setup.sh` zajišťuje utilitu.
+
 ### Přidání klienta a základní konfigurace
 
 V detailu serveru otevře `c` **Základní konfiguraci**. Zobrazí efektivní port,
@@ -166,6 +243,8 @@ Zašifrovaný manifest obsahuje konfiguraci serveru, identitu CA a serveru,
 profil OpenSSL, index, vydané certifikáty, CRL, čítače, dostupné soubory
 TLS a DH, rezervace, CCD včetně vyřazených a známé soubory klientů.
 Logy, živá spojení, sockety a obsah jiných instancí se nezahrnují.
+Katalog CCD tras se zahrnuje mezi obnovitelná data. Vazba serveru na CA
+a souhlas s automatickou obnovou jsou chráněný stav a starší archiv je nepřepisuje.
 Limit je 16 384 položek, 2 MiB na soubor a 64 MiB pro manifest. Dočasný
 manifest vzniká v chráněném adresáři v `/dev/shm`. Připravte tam místo i pro
 bezpečnostní kopii. Po dokončení se dočasný adresář odstraní.

@@ -218,7 +218,7 @@ def _subject(ca: WebminCA, issuer: x509.Certificate, cn: str) -> x509.Name:
     return x509.Name(attributes)
 
 
-def _staged_config(ca: WebminCA) -> str:
+def _staged_config(ca: WebminCA, *, server: bool = False) -> str:
     subject = "yes" if ca.unique_subject else "no"
     policy = "\n".join(f"{name} = {value}" for name, value in ca.policy)
     return f"""[ca]
@@ -244,7 +244,7 @@ x509_extensions = vpn_client
 [vpn_client]
 basicConstraints = critical,CA:false
 keyUsage = critical,digitalSignature,keyEncipherment
-extendedKeyUsage = clientAuth
+extendedKeyUsage = {"serverAuth" if server else "clientAuth"}
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid,issuer
 """
@@ -283,6 +283,7 @@ def issue_staged(
     ca: WebminCA, stage: Path, cn: str, validity_days: int,
     index: ManagedPathSnapshot, serial: ManagedPathSnapshot, passphrase: str = "",
     *, replacing_serial: str | None = None,
+    server_certificate: x509.Certificate | None = None, server_private_key: bytes | None = None,
 ) -> IssuedClient:
     """Sign using the existing CA key. OpenSSL writes only in the private staging directory."""
     if index.path != ca.index or serial.path != ca.serial_file or not re.fullmatch(rb"[0-9a-fA-F]{1,40}", serial.data.strip()):
@@ -290,7 +291,11 @@ def issue_staged(
     expected = int(serial.data.strip(), 16)
     if expected <= 0 or expected.bit_length() > 159:
         raise CAError("invalid CA serial range")
-    if validity_days not in {365, 730, 3650} or "\n" in passphrase or "\r" in passphrase:
+    server = server_certificate is not None
+    if server != (server_private_key is not None):
+        raise CAError("server renewal requires both the existing certificate and key")
+    valid_duration = 30 <= validity_days <= 1095 if server else validity_days in {365, 730, 3650}
+    if not valid_duration or "\n" in passphrase or "\r" in passphrase:
         raise CAError("invalid certificate validity or passphrase")
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", cn):
         raise CAError("invalid client common name")
@@ -306,7 +311,20 @@ def issue_staged(
 
     old_records = certificate_records(index.data.decode("utf-8"), now)
     history = [r for r in old_records if r.common_name and r.common_name.casefold() == cn.casefold()]
-    if replacing_serial is None:
+    if server:
+        assert server_certificate is not None
+        server_certificate.verify_directly_issued_by(issuer)
+        names = server_certificate.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
+        if (server_private_key is None or ca.unique_subject or replacing_serial is not None
+                or len(names) != 1 or names[0].value != cn
+                or not isinstance(server_certificate.public_key(), rsa.RSAPublicKey)
+                or server_certificate.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+                or list(server_certificate.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value)
+                != [ExtendedKeyUsageOID.SERVER_AUTH]
+                or not any(int(row.serial, 16) == server_certificate.serial_number
+                           and row.state is not CertificateState.REVOKED and row.common_name == cn for row in history)):
+            raise CAError("server renewal requires its verified non-revoked identity and non-unique CA subjects")
+    elif replacing_serial is None:
         if history:
             raise CAError("client common name already has a certificate history")
     elif (not any(r.serial == replacing_serial for r in history)
@@ -314,17 +332,23 @@ def issue_staged(
         raise CAError("renewal requires an exact, staged revocation")
     if any(int(record.serial, 16) == expected for record in old_records):
         raise CAError("CA serial already exists")
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    key = (serialization.load_pem_private_key(server_private_key, None) if server_private_key is not None
+           else rsa.generate_private_key(public_exponent=65537, key_size=2048))
+    if not isinstance(key, rsa.RSAPrivateKey):
+        raise CAError("unsupported certificate key type")
+    if server_certificate is not None and key.public_key().public_numbers() != server_certificate.public_key().public_numbers():
+        raise CAError("server certificate and private key differ")
     key_pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
                                 serialization.NoEncryption())
-    csr = x509.CertificateSigningRequestBuilder().subject_name(_subject(ca, issuer, cn)).sign(key, hashes.SHA256())
+    subject = server_certificate.subject if server_certificate is not None else _subject(ca, issuer, cn)
+    csr = x509.CertificateSigningRequestBuilder().subject_name(subject).sign(key, hashes.SHA256())
     csr_pem = csr.public_bytes(serialization.Encoding.PEM)
     issuer_pem = issuer.public_bytes(serialization.Encoding.PEM)
     (stage / "index.txt").write_bytes(index.data)
     (stage / "serial").write_bytes(serial.data)
     (stage / "issuer.crt").write_bytes(issuer_pem)
     (stage / "request.csr").write_bytes(csr_pem)
-    (stage / "issuer.cnf").write_text(_staged_config(ca), encoding="utf-8")
+    (stage / "issuer.cnf").write_text(_staged_config(ca, server=server), encoding="utf-8")
     (stage / "issued").mkdir(mode=0o700)
 
     run_staged_ca(ca, stage, passphrase, "-days", str(validity_days), "-in", "request.csr", "-out", "client.crt")
@@ -343,7 +367,8 @@ def issue_staged(
     if (signed.serial_number != expected or signed.subject != csr.subject
             or public_key_bytes(signed.public_key()) != public_key_bytes(key.public_key())
             or signed.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
-            or list(signed.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value) != [ExtendedKeyUsageOID.CLIENT_AUTH]):
+            or list(signed.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value)
+            != [ExtendedKeyUsageOID.SERVER_AUTH if server else ExtendedKeyUsageOID.CLIENT_AUTH]):
         raise CAError("issued certificate does not match the approved client")
 
     files = list((stage / "issued").iterdir())

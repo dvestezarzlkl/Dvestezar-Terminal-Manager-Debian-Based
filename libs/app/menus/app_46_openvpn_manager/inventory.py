@@ -17,6 +17,8 @@ import shutil
 import stat
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from libs.JBLibs.helper import haveSystemd
 from libs.JBLibs.systemdService import c_service, c_service_status
@@ -175,7 +177,7 @@ _ARGS = frozenset({
     "client-cert-not-required", "auth", "cipher", "data-ciphers", "ncp-ciphers",
     "data-ciphers-fallback", "tls-auth", "tls-crypt", "tls-crypt-v2", "key-direction",
     "compress", "comp-lzo", "auth-gen-token", "crl-verify", "management", "management-client",
-    "key", "chroot", "dh",
+    "key", "chroot", "dh", "route",
 })
 
 
@@ -578,13 +580,23 @@ def _inspect_paths(
             # Leave read-only diagnostics available when issuance capabilities are unknown.
             pass
         server_serial = None
+        server_common_name = None
         if (server_cert := result_paths.get("cert")) is not None:
             try:
-                server_serial = _public_certificate(server_cert).serial_number
-            except (OSError, ValueError):
+                certificate = _public_certificate(server_cert)
+                server_serial = certificate.serial_number
+                if ca is not None:
+                    certificate.verify_directly_issued_by(_public_certificate(ca))
+                    names = certificate.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
+                    if (len(names) == 1 and not certificate.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+                            and list(certificate.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value)
+                            == [ExtendedKeyUsageOID.SERVER_AUTH]):
+                        server_common_name = str(names[0].value)
+            except (OSError, ValueError, TypeError, InvalidSignature, x509.ExtensionNotFound):
                 pass
         clients = client_overview(
             records, profiles, connections, server_serial=server_serial,
+            server_common_name=server_common_name,
             links_by_cn="username-as-common-name" not in merged and merged.get("x509-username-field", ("CN",)) == ("CN",),
         )
     return Instance(

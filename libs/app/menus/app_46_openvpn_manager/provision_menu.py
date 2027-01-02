@@ -28,6 +28,7 @@ from .management import ManagementError
 from .inventory import Instance, inspect_named_instance
 from .issuance_files import PendingIssuanceError, load_pending
 from .webmin_ca import CAError
+from .operations_menu import pick_routes
 from .lng.default import *
 
 
@@ -327,7 +328,10 @@ def add_client_dialog(unit: str) -> onSelReturn:
         days = _duration(durations, summary)
         if days is None:
             return onSelReturn()
-        draft = ClientDraft(name, common_name, address, host, days, branch, description)
+        routes = pick_routes(target)
+        if routes is None:
+            return onSelReturn()
+        draft = ClientDraft(name, common_name, address, host, days, branch, description, routes)
         preview = "\n".join((
             text_color(TXT_VPN_APPLY_HEADING, en_color.BRIGHT_CYAN),
             server,
@@ -340,6 +344,7 @@ def add_client_dialog(unit: str) -> onSelReturn:
             f"{TXT_VPN_CA_PROFILE}  {target.ca.profile}",
             f"{TXT_VPN_CLIENT_VALIDITY}  {TXT_VPN_VALID_YEARS.format(years=_YEARS[draft.validity_days])}",
             f"{TXT_VPN_ZIP_EXPORT}  {TXT_VPN_ZIP_OFF}",
+            f"{TXT_VPN_ROUTES_PICK}  " + (", ".join(f"{row.name} {row.network} ({row.kind.value})" for row in routes) or "—"),
         ))
         if not confirm(preview, make_cls=True):
             return onSelReturn()

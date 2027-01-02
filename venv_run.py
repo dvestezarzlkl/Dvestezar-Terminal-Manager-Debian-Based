@@ -8,6 +8,22 @@ if os.geteuid() != 0:
     sys.exit(1)
 
 # Break-glass TTL cleanup is fully local and must bypass interactive/menu locks.
+if "--openvpn-maintain" in sys.argv[1:]:
+    if sys.argv[1:] != ["--openvpn-maintain"]:
+        print("Usage: sys_apps --openvpn-maintain", file=sys.stderr)
+        sys.exit(2)
+    from libs.app.runtime_lock import try_acquire_interactive_lock
+    _maintenance_lock, _maintenance_owner = try_acquire_interactive_lock()
+    if _maintenance_lock is None:
+        print("OpenVPN maintenance deferred: SysApps runtime is busy.")
+        sys.exit(0)
+    try:
+        from libs.app.menus.app_46_openvpn_manager.maintenance import main as maintain_openvpn
+        with _maintenance_lock.operation_scope("openvpn-maintenance"):
+            sys.exit(maintain_openvpn())
+    finally:
+        _maintenance_lock.close()
+
 if "--break-glass-expire" in sys.argv[1:]:
     if sys.argv[1:] != ["--break-glass-expire"]:
         print("Usage: sys_apps --break-glass-expire", file=sys.stderr)

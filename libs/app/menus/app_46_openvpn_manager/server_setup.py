@@ -48,6 +48,7 @@ class ServerDraft:
     bind_address: IPv4Address = IPv4Address("0.0.0.0")
     port: int = 1194
     ca_years: int = 10
+    automatic_renewal: bool = True
 
     @property
     def unit(self) -> str:
@@ -74,6 +75,7 @@ def validate_draft(draft: ServerDraft) -> None:
     if (not valid_server_name(draft.name) or not valid_host(draft.remote)
             or type(draft.port) is not int or not 1 <= draft.port <= 65535
             or type(draft.ca_years) is not int or draft.ca_years not in CA_YEARS
+            or type(draft.automatic_renewal) is not bool
             or not isinstance(draft.network, IPv4Network)
             or not any(draft.network.subnet_of(network) for network in _PRIVATE_NETWORKS)
             or not 16 <= draft.network.prefixlen <= 29
@@ -208,6 +210,8 @@ def _materials(plan: ServerPlan) -> tuple[Change, ...]:
         "server_sha256": hashlib.sha256(server.public_bytes(serialization.Encoding.DER)).hexdigest(),
     }
     add(authority / ".sysapps-authority.json", (json.dumps(binding) + "\n").encode("ascii"))
+    from .maintenance import MaintenancePolicy, POLICY_FILE, policy_bytes
+    add(authority / POLICY_FILE, policy_bytes(MaintenancePolicy(draft.automatic_renewal, draft.automatic_renewal)))
     profile = ("[ca]\ndefault_ca = CA_default\n[CA_default]\n"
                f'dir = "{authority}"\n'
                "certificate = $dir/ca.crt\nprivate_key = $dir/ca.key\ndatabase = $dir/index.txt\n"

@@ -13,6 +13,7 @@ from .client_provision import IssuanceResult, client_metadata
 from .client_lifecycle import Result
 from .backup_menu import backup_dialog
 from .server_menu import ServerCreationMenu, ServerServiceMenu
+from .operations_menu import LogrotateMenu, MaintenanceMenu, RouteCatalogueMenu, client_routes_dialog
 from .provision_menu import add_client_dialog, client_action_dialog, configuration_fields, mail_dialog, renew_dialog
 from .inventory import (
     CAHealth, Instance, Inventory, Issue, Role, check_ca, inspect_inventory, inspect_named_instance,
@@ -270,6 +271,8 @@ def _client_report(client: Client, instance: Instance, ccd_verified: bool) -> _R
         report.menu[0] = c_menu_item(text_color(TXT_VPN_GUARDED, en_color.BRIGHT_YELLOW))
 
         def action(item: c_menu_item) -> onSelReturn:
+            if item.choice == "t":
+                return client_routes_dialog(instance, client.common_name)
             if item.choice == "m":
                 return mail_dialog(instance, client)
             if item.choice == "u":
@@ -285,6 +288,7 @@ def _client_report(client: Client, instance: Instance, ccd_verified: bool) -> _R
         report.menu.append(None)
         current = current_record(client.certificates)
         if current and client.ccd and client.ccd.fixed_ip:
+            report.menu.append(c_menu_item(text_color(TXT_VPN_ROUTES_PICK, en_color.BRIGHT_CYAN), "t", action))
             report.menu.append(c_menu_item(text_color(TXT_VPN_RENEW, en_color.BRIGHT_CYAN), "u", action))
             if current.state is CertificateState.VALID:
                 report.menu.append(c_menu_item(text_color(TXT_VPN_MAIL, en_color.BRIGHT_CYAN), "m", action))
@@ -308,6 +312,9 @@ class _InstanceReport(_Report):
                 c_menu_item(text_color(TXT_VPN_CA_CHECK, en_color.BRIGHT_CYAN), "a", self._ca_check),
                 c_menu_item(text_color(TXT_VPN_BACKUPS, en_color.BRIGHT_CYAN), "b", self._backups),
                 c_menu_item(text_color(TXT_VPN_SVC_MENU, en_color.BRIGHT_CYAN), "s", self._service),
+                c_menu_item(text_color(TXT_VPN_MAINTENANCE, en_color.BRIGHT_CYAN), "m", self._operations, data=MaintenanceMenu),
+                c_menu_item(text_color(TXT_VPN_ROUTES_CATALOGUE, en_color.BRIGHT_CYAN), "t", self._operations, data=RouteCatalogueMenu),
+                c_menu_item(text_color(TXT_VPN_LOGROTATE, en_color.BRIGHT_CYAN), "g", self._operations, data=LogrotateMenu),
             ))
 
     def _backups(self, item: c_menu_item) -> onSelReturn:
@@ -315,6 +322,10 @@ class _InstanceReport(_Report):
 
     def _service(self, item: c_menu_item) -> onSelReturn:
         ServerServiceMenu(self.unit).run()
+        return onSelReturn()
+
+    def _operations(self, item: c_menu_item) -> onSelReturn:
+        item.data(self.unit).run()
         return onSelReturn()
 
     def _configuration(self, item: c_menu_item) -> onSelReturn:
@@ -440,7 +451,7 @@ def _diagnostics_report(inventory: Inventory) -> _Report:
 class menu(c_menu):
     """OpenVPN inventory and explicitly confirmed client operations."""
 
-    _VERSION_: str = "0.9.0"
+    _VERSION_: str = "0.10.0"
     inventory: Inventory
 
     def onEnterMenu(self) -> None:
