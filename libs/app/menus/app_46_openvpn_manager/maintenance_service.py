@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tempfile
 
 from libs.JBLibs.managed_fs import ensure_managed_file, restore_managed_path, snapshot_managed_path
 from libs.JBLibs.systemdService import c_service, c_timer
@@ -23,12 +26,29 @@ def unit_contents(root: Path) -> tuple[str, str]:
         raise ValueError("unsupported SysApps runtime path for systemd")
     service = (MARKER + "[Unit]\nDescription=SysApps OpenVPN CRL and server certificate renewal\n"
                "After=local-fs.target\n\n[Service]\nType=oneshot\nUser=root\nGroup=root\n"
-               f'WorkingDirectory="{value}"\nExecStart="{value}/run.sh" --openvpn-maintain\n'
+               f'WorkingDirectory={value}\nExecStart="{value}/run.sh" --openvpn-maintain\n'
                "TimeoutStartSec=5min\nNoNewPrivileges=true\nUMask=0077\n")
     timer = (MARKER + "[Unit]\nDescription=Check approved OpenVPN renewal every hour\n\n"
              "[Timer]\nOnCalendar=hourly\nPersistent=true\nRandomizedDelaySec=60\nAccuracySec=30s\n"
              f"Unit={UNIT}.service\n\n[Install]\nWantedBy=timers.target\n")
     return service, timer
+
+
+def verify_unit_files(root: Path) -> None:
+    """Use the installed systemd parser before any unit or enable-state mutation."""
+    executable = shutil.which("systemd-analyze", path=os.defpath + ":/usr/sbin:/sbin")
+    if executable is None:
+        raise RuntimeError("systemd-analyze is required to verify the renewal timer")
+    with tempfile.TemporaryDirectory(prefix="sysapps-openvpn-units-") as temporary:
+        paths = []
+        for extension, content in zip(("service", "timer"), unit_contents(root), strict=True):
+            path = Path(temporary) / f"{UNIT}.{extension}"
+            path.write_text(content, encoding="utf-8")
+            paths.append(str(path))
+        result = subprocess.run([executable, "verify", *paths], capture_output=True, text=True,
+                                env={"PATH": os.defpath + ":/usr/sbin:/sbin", "LC_ALL": "C"}, timeout=30, check=False)
+    if result.returncode:
+        raise RuntimeError("systemd rejected the proposed OpenVPN renewal units")
 
 
 def ensure_maintenance_timer(*, root: Path = APP_ROOT, unit_dir: Path = Path("/etc/systemd/system")) -> None:
@@ -41,6 +61,7 @@ def ensure_maintenance_timer(*, root: Path = APP_ROOT, unit_dir: Path = Path("/e
         if row.kind != "missing" and (row.kind != "file" or row.uid != 0 or row.mode is None
                                       or row.mode & 0o022 or not row.data.startswith(MARKER.encode())):
             raise ValueError("refusing to replace an unmanaged OpenVPN renewal unit")
+    verify_unit_files(root)
     service, timer = c_service(UNIT), c_timer(UNIT, checkService=False)
     was_enabled, was_running = timer.enabled(), timer.running()
     contents = tuple(value.encode() for value in unit_contents(root))

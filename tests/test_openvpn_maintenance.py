@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import unittest
 from unittest.mock import Mock, patch
 
@@ -181,6 +182,18 @@ class OpenVpnMaintenanceTests(unittest.TestCase):
             service.return_value.running.return_value = True
             maintenance.restart_instance(self.draft.unit)
             service.assert_called_once_with("openvpn", "sysapps-test")
+
+    @unittest.skipUnless(shutil.which("systemd-analyze"), "real systemd unit parser")
+    def test_real_systemd_parser_accepts_units_and_rejects_quoted_working_directory(self) -> None:
+        runner = self.roots.config / "run.sh"
+        runner.write_text("#!/bin/sh\nexit 0\n")
+        runner.chmod(0o755)
+        maintenance_service.verify_unit_files(self.roots.config)
+        service, timer = maintenance_service.unit_contents(self.roots.config)
+        invalid = service.replace(f"WorkingDirectory={self.roots.config}\n", f'WorkingDirectory="{self.roots.config}"\n')
+        with patch.object(maintenance_service, "unit_contents", return_value=(invalid, timer)):
+            with self.assertRaises(RuntimeError):
+                maintenance_service.verify_unit_files(self.roots.config)
 
     def test_backup_captures_catalogue_but_protects_renewal_approval_and_binding(self) -> None:
         from libs.app.menus.app_46_openvpn_manager import backup, routes

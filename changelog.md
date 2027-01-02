@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.26-rc.3
+
+- OpenVPN Manager 0.10.1 opravuje cestu WorkingDirectory v jednotce automatické obnovy. Před instalací provádí skutečný systemd-analyze verify nad službou a časovačem. Regresní test ověřuje i odmítnutí chybné varianty s uvozovkami. Změny z neúspěšné aktivace RC.2 se vrátily bez zápisu CA či certifikátů (#3853).
+
 ## v2.26.26-rc.2
 
 - OpenVPN Manager 0.10.0 nabízí schválenou hodinovou obnovu CRL a serverového certifikátu se stejnou CA a serverovým klíčem. Zachovává odvolání, klientské profily a CCD. Výměna serverového certifikátu zahrnuje výslovně schválený restart konkrétní instance, vrácení po chybě a zotavení z přerušeného zápisu (#3853).
